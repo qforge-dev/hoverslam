@@ -9,6 +9,7 @@ import { World } from "./world.js";
 import { Booster, Effects, Particles, FOOT_DROP } from "./booster.js";
 import { Run, listRuns, findMilestones, formatSteps, formatDuration, OUTCOME_NAMES, MILESTONE_KINDS } from "./data.js";
 import { LearningPanel, SCENARIO_COLORS } from "./charts.js";
+import { WorldControls } from "./controls.js";
 import { Sound } from "./audio.js";
 import * as Sim from "./sim.js";
 import { Recorder } from "./recorder.js";
@@ -97,42 +98,13 @@ async function loadParamTable() {
   sandbox.P = Object.fromEntries(sandbox.table.map((p) => [p.name, p.nominal]));
 }
 
-function sliderRange(p) {
-  if (p.unit === "deg" && p.hi >= 360) return [0, 360];
-  const lo = Math.min(p.lo, p.nominal, p.easy), hi = Math.max(p.hi, p.nominal, p.easy);
-  if (lo === hi) return p.name === "gravity" ? [1.0, 25] : [lo * 0.5, hi * 1.5 || 1];
-  const span = hi - lo;
-  return [lo >= 0 ? Math.max(0, lo - span * 0.25) : lo - span * 0.25, hi + span * 0.5];
-}
-
-function formatValue(v) {
-  const a = Math.abs(v);
-  return a >= 10000 ? (v / 1000).toFixed(0) + "k" : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
-}
-
 function buildSandboxPanel() {
-  const groups = {};
-  for (const p of sandbox.table) (groups[p.group] ??= []).push(p);
-  const html = LIVE_GROUPS.filter((g) => groups[g]).map((g) => {
-    const rows = groups[g].map((p) => {
-      const [lo, hi] = sliderRange(p);
-      const step = (hi - lo) / 400;
-      return `<label class="slider" title="${p.help}${START_ONLY.has(p.name) || p.group === "start" ? " (applies at the next launch)" : " (changes the flight live)"}">
-        <span class="name">${p.name.replaceAll("_", " ")}${START_ONLY.has(p.name) || p.group === "start" ? " ⟲" : ""}</span>
-        <input type="range" min="${lo}" max="${hi}" step="${step}" value="${sandbox.P[p.name]}" data-param="${p.name}" />
-        <span class="val" id="val-${p.name}">${formatValue(sandbox.P[p.name])} ${p.unit === "-" ? "" : p.unit}</span>
-      </label>`;
-    }).join("");
-    return `<details ${["wind", "weather", "sea"].includes(g) ? "open" : ""}><summary>${g}</summary>${rows}</details>`;
-  }).join("");
-  $("sandbox-sliders").innerHTML = html;
-  $("sandbox-sliders").querySelectorAll("input[type=range]").forEach((input) => {
-    input.oninput = () => {
-      const name = input.dataset.param, p = sandbox.table.find((q) => q.name === name);
-      sandbox.P[name] = +input.value;
-      $(`val-${name}`).textContent = `${formatValue(+input.value)} ${p.unit === "-" ? "" : p.unit}`;
+  sandbox.controls = new WorldControls($("sandbox-sliders"), sandbox.table, sandbox.P, {
+    nextLaunch: (name) => START_ONLY.has(name) || sandbox.table.find((p) => p.name === name)?.group === "start",
+    onChange: (name) => {
+      const p = sandbox.table.find((q) => q.name === name);
       if (["weather", "sea", "planet"].includes(p.group) || name.startsWith("wind")) scheduleWorldUpdate();
-    };
+    },
   });
   $("sandbox-preset").innerHTML = state.run.scenarios.map((sc, i) => `<option value="${i}">${sc.title}</option>`).join("");
 }
@@ -1134,6 +1106,11 @@ function animate() {
   smoke.update(dt, windThree);
   effects.update(dt, windThree);
   updateCamera(dt, f);
+  if (sandbox.on && sandbox.controls) {
+    // The compasses turn with the view: world angles run counter-clockwise from x, with three.js z = -y.
+    const look = camera.getWorldDirection(tmp);
+    if (Math.hypot(look.x, look.z) > 0.05) sandbox.controls.turn(THREE.MathUtils.radToDeg(Math.atan2(-look.z, look.x)));
+  }
   updateHud(f);
   {
     const vAir = Math.hypot(f.vx - f.wind_x, f.vy - f.wind_y, f.vz - f.wind_z);
