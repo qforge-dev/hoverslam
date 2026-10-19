@@ -90,6 +90,9 @@ let ghostBoosters = [];
 
 // ------------------------------------------------------------------ live sandbox: the policy flies in the browser
 const sandbox = { on: false, table: [], P: {}, sim: null, policy: null, acc: 0, out: null, confidence: [] };
+// Scenarios left out of the pickers for now (the planet choice is hidden); their exam data stays.
+const HIDDEN_SCENARIOS = new Set(["mars"]);
+const pickable = (run) => run.scenarios.map((sc, i) => [sc, i]).filter(([sc]) => !HIDDEN_SCENARIOS.has(sc.key));
 const START_ONLY = new Set(["fuel_mass", "max_ignitions", "rcs_gas", "thrust_misalignment", "com_offset", "microburst_chance"]);
 const LIVE_GROUPS = ["wind", "weather", "sea", "planet", "booster", "engine", "controls", "sensors", "start"];
 
@@ -106,7 +109,7 @@ function buildSandboxPanel() {
       if (["weather", "sea", "planet"].includes(p.group) || name.startsWith("wind")) scheduleWorldUpdate();
     },
   });
-  $("sandbox-preset").innerHTML = state.run.scenarios.map((sc, i) => `<option value="${i}">${sc.title}</option>`).join("");
+  $("sandbox-preset").innerHTML = pickable(state.run).map(([sc, i]) => `<option value="${i}">${sc.title}</option>`).join("");
 }
 
 let worldTimer = null;
@@ -194,15 +197,15 @@ async function buildSupercut(scenarioIndex = null) {
   let s = scenarioIndex ?? run.scenarios.findIndex((sc) => sc.key === "calm");
   if (s < 0 || !firstLanding(flights, s)) {
     let best = null;
-    run.scenarios.forEach((_, i) => {
+    pickable(run).forEach(([, i]) => {
       const h = firstLanding(flights, i);
       if (h && (!best || h.exam < best.h.exam)) best = { i, h };
     });
     s = best ? best.i : Math.max(s, 0);
   }
   const hero = firstLanding(flights, s) ?? { exam: run.exams.length - 1, attempt: 0, none: true };
-  $("supercut-scenario").innerHTML = run.scenarios
-    .map((sc, i) => `<option value="${i}" ${firstLanding(flights, i) ? "" : "disabled"}>${sc.title}${firstLanding(flights, i) ? "" : " · no landing yet"}</option>`)
+  $("supercut-scenario").innerHTML = pickable(run)
+    .map(([sc, i]) => `<option value="${i}" ${firstLanding(flights, i) ? "" : "disabled"}>${sc.title}${firstLanding(flights, i) ? "" : " · no landing yet"}</option>`)
     .join("");
   $("supercut-scenario").value = s;
 
@@ -412,7 +415,7 @@ async function loadRun(name) {
   $("loading").textContent = `Loading ${name}…`;
   state.run = await Run.load(name);
   const run = state.run;
-  $("scenario").innerHTML = run.scenarios.map((s, i) => `<option value="${i}">${s.title}</option>`).join("");
+  $("scenario").innerHTML = pickable(run).map(([s, i]) => `<option value="${i}">${s.title}</option>`).join("");
   $("exam").max = run.exams.length - 1;
   state.milestones = findMilestones(run);
   renderMilestones();
