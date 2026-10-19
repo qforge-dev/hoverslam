@@ -640,6 +640,9 @@ export class Effects {
     this.fire = new Particles(scene, 1600, true);
     this.smoke = new Particles(scene, 6000, false);
     this.debris = [];
+    // surface(position) -> { deck: boolean, y }: what a falling piece meets below it. Set by the viewer;
+    // without it, pieces meet a flat sea at y = 0.
+    this.surface = null;
     this.light = new THREE.PointLight(0xff7a30, 0, 2000, 1.5);
     scene.add(this.light);
     this.shake = 0;
@@ -667,7 +670,7 @@ export class Effects {
       mesh.position.copy(p);
       mesh.castShadow = true;
       this.scene.add(mesh);
-      this.debris.push({ mesh, v: rnd().multiplyScalar(15 + Math.random() * 40).add(new THREE.Vector3(0, 10, 0)), w: rnd().multiplyScalar(6), life: 8 });
+      this.debris.push({ mesh, v: rnd().multiplyScalar(15 + Math.random() * 40).add(new THREE.Vector3(0, 10, 0)), w: rnd().multiplyScalar(6), state: "flying", age: 0 });
     }
     this.light.position.copy(p);
     this.light.intensity = Math.max(this.light.intensity, 3e6 * scale);
@@ -684,10 +687,32 @@ export class Effects {
     this.shake = Math.max(this.shake, 0.6 * scale);
   }
 
+  // A small splash where a piece of wreckage hits the water.
+  plop(p, size) {
+    // A spout thrown up, then a low skirt of spray rolling outwards.
+    for (let i = 0; i < 30 + 30 * size; i++) {
+      const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 3;
+      this.smoke.emit(p.clone(), new THREE.Vector3(Math.cos(a) * s, 6 + Math.random() * 10 * (0.6 + size * 0.4), Math.sin(a) * s), {
+        life: 1.1 + Math.random() * 1.0, size0: 0.6, size1: 4 + 2 * size, alpha: 0.7, color: [0.93, 0.96, 0.98], drag: 0.5, buoy: -9.8,
+      });
+    }
+    for (let i = 0; i < 16 + 12 * size; i++) {
+      const a = Math.random() * Math.PI * 2, s = 4 + Math.random() * 5;
+      this.smoke.emit(p.clone(), new THREE.Vector3(Math.cos(a) * s, 1 + Math.random() * 2, Math.sin(a) * s), {
+        life: 1.2 + Math.random() * 0.8, size0: 1, size1: 5 + 2 * size, alpha: 0.45, color: [0.9, 0.94, 0.96], drag: 1.2, buoy: -3,
+      });
+    }
+  }
+
+  removeDebris(d) {
+    this.scene.remove(d.mesh);
+    d.mesh.geometry.dispose();
+  }
+
   clear() {
     this.fire.clear();
     this.smoke.clear();
-    for (const d of this.debris) this.scene.remove(d.mesh);
+    for (const d of this.debris) this.removeDebris(d);
     this.debris = [];
     this.light.intensity = 0;
   }
@@ -697,14 +722,37 @@ export class Effects {
     this.smoke.update(dt, wind);
     this.light.intensity *= Math.exp(-dt * 3);
     this.shake *= Math.exp(-dt * 2.5);
+    // Wreckage flies, then either settles on the deck (and is cleared away after a while) or hits the sea
+    // with a small splash and sinks out of sight.
+    const gone = [];
     for (const d of this.debris) {
-      if (d.mesh.position.y <= 0.3) { d.v.multiplyScalar(0.9); d.v.y = 0; d.mesh.position.y = 0.3; continue; }
-      d.v.y -= 9.81 * dt;
-      d.mesh.position.addScaledVector(d.v, dt);
-      d.mesh.rotation.x += d.w.x * dt; d.mesh.rotation.y += d.w.y * dt;
-      if (Math.random() < 0.3) {
-        this.smoke.emit(d.mesh.position, new THREE.Vector3(), { life: 2.5, size0: 1.5, size1: 7, alpha: 0.35, color: [0.15, 0.13, 0.12], color1: [0.4, 0.4, 0.4], drag: 1, buoy: 2 });
+      d.age += dt;
+      const p = d.mesh.position;
+      if (d.state === "flying") {
+        d.v.y -= 9.81 * dt;
+        p.addScaledVector(d.v, dt);
+        d.mesh.rotation.x += d.w.x * dt; d.mesh.rotation.y += d.w.y * dt;
+        if (Math.random() < 0.3) {
+          this.smoke.emit(p, new THREE.Vector3(), { life: 2.5, size0: 1.5, size1: 7, alpha: 0.35, color: [0.15, 0.13, 0.12], color1: [0.4, 0.4, 0.4], drag: 1, buoy: 2 });
+        }
+        const below = this.surface?.(p) ?? { deck: false, y: 0 };
+        if (d.v.y < 0 && p.y <= below.y) {
+          if (below.deck) { p.y = below.y + 0.15; d.state = "resting"; d.age = 0; }
+          else { this.plop(new THREE.Vector3(p.x, below.y + 0.2, p.z), Math.min(d.mesh.geometry.parameters.depth, 2)); d.state = "sinking"; d.age = 0; d.v.set(d.v.x * 0.1, -1.2, d.v.z * 0.1); }
+        }
+      } else if (d.state === "sinking") {
+        p.addScaledVector(d.v, dt);
+        d.mesh.scale.setScalar(Math.max(1 - d.age / 1.5, 0.01));
+        if (d.age > 1.5) gone.push(d);
+      } else if (d.age > 6) {
+        // Resting on the deck: shrink away after a few seconds so wreckage doesn't pile up between loops.
+        d.mesh.scale.setScalar(Math.max(1 - (d.age - 6) / 1.5, 0.01));
+        if (d.age > 7.5) gone.push(d);
       }
+    }
+    if (gone.length) {
+      for (const d of gone) this.removeDebris(d);
+      this.debris = this.debris.filter((d) => !gone.includes(d));
     }
   }
 }

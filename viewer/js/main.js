@@ -53,6 +53,16 @@ window.hoverslam = { scene, world, renderer, camera, composer };
 const booster = new Booster(world.root);
 booster.camera = camera;
 const effects = new Effects(scene);
+// What falling wreckage meets: the droneship's deck where it is above it, else the rendered sea.
+const deckProbe = new THREE.Vector3();
+effects.surface = (p) => {
+  const local = world.ship.worldToLocal(deckProbe.copy(p));
+  const hw = world.halfWidth ?? 26, hl = hw * 1.75;
+  if (Math.abs(local.x) <= hl && Math.abs(local.y) <= hw && local.z > -2) {
+    return { deck: true, y: world.ship.localToWorld(deckProbe.set(local.x, local.y, 0)).y };
+  }
+  return { deck: false, y: world.waterLevel(p.x, -p.z) };
+};
 const sound = new Sound();
 world.onLightning = (distance) => sound.thunder(distance);
 const fire = new Particles(scene, 3000, true);
@@ -422,6 +432,7 @@ window.hoverslam.state = state;
 window.hoverslam.booster = booster;
 window.hoverslam.sound = sound;
 window.hoverslam.ghosts = () => ghostBoosters;
+window.hoverslam.effects = effects;
 window.hoverslam.pose = (p, t, fov = 50) => {
   state.camera = "fixed";
   camera.position.set(...p);
