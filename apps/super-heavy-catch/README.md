@@ -18,8 +18,8 @@ real figures behind every constant are in [RESEARCH.md](RESEARCH.md).
 bun test apps/super-heavy-catch
 ```
 
-- **To come:** [src/scene/](src/scene) (the 3D booster and Starbase) and [training/](training) (the Python twin
-  and PPO on Labqoat).
+- **To come:** [src/scene/](src/scene) (the 3D booster and Starbase, on this app's own website, built on the
+  shared `packages/viewer`) and [training/](training) (the Python twin and PPO on Labqoat).
 
 ## The interface is fixed
 

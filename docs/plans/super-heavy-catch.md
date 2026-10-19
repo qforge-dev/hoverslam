@@ -96,9 +96,10 @@ Python package (a uv workspace member, e.g. `packages/rl`), the way `packages/si
   were in morning light).
 - **Cameras**: the classic views of a catch (tower-top, chase drone, beach-side long lens, a view from
   the arm).
-- **Mission plug-in**: implement `Mission`, `VehicleModel`, `LandingSite` from `packages/viewer`. Some of
-  the viewer assumes a sea and a ship (`Ocean`, deck surfaces); make those optional rather than special-
-  casing the new mission.
+- **Mission plug-in**: the catch app has its own website (as `apps/falcon-9-hoverslam` has), built on
+  `packages/viewer` by implementing its `Mission`, `VehicleModel` and `LandingSite`. Some of the viewer
+  assumes a sea and a ship (`Ocean`, deck surfaces); make those optional in the package rather than
+  special-casing the new mission.
 - **Sound, as real as possible, legally**: real recordings of Raptor engines, Super Heavy's sonic booms
   on return, the catch. Only recordings whose licence allows it: public domain, CC0 or CC BY (Wikimedia
   Commons, Freesound, Internet Archive with an explicit licence), credited in `public/sounds/credits.json`
@@ -125,8 +126,11 @@ the cluster of 33 engines and the arms add simulation cost: measure before plann
   Block 1 otherwise. For V3, no booster has been caught yet; its dry mass, grid fin size and catch points are
   unpublished or conflicting; and its Pad 2 tower is different and has no catch. Block 1 has three catches at
   Pad 1 (Flights 5, 7, 8). The reasoning is in `apps/super-heavy-catch/RESEARCH.md`.
-- **Site: one viewer.** The catch mission lives in the same viewer as Falcon 9, picked as a mission. It has its
-  own environment: the tower and the land, not the sea and a ship.
+- **Site: a separate website per app, sharing the common packages.**
+  - `apps/falcon-9-hoverslam` keeps its own site, and `apps/super-heavy-catch` gets a second one.
+  - Both build on the shared `packages/sim`, `packages/data` and `packages/viewer`.
+  - The catch site has its own environment: the tower and the land, not the sea and a ship.
+  - Whatever both missions need belongs in the packages, not copied into either app.
 - **Tower pilot: a must.** The second, learned pilot driving the tower is part of the mission, not a stretch
   goal. Phase 3 is required.
 - **The interface is fixed from the start** (the user's rule). Every parameter, observation slot and action slot
