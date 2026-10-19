@@ -15,7 +15,7 @@ import numpy as np
 
 from rocket import env as E
 from rocket import physics, ppo
-from rocket.params import COUNT, NAMES, PARAMS, vector
+from rocket.params import COUNT, NAMES, PARAMS, columns, vector
 
 
 @dataclass(frozen=True)
@@ -111,6 +111,10 @@ SCENARIOS: tuple[Scenario, ...] = (
 )
 
 SEEDS = 24  # attempts per scenario for the statistics
+# Besides the named scenarios, random worlds from the training range at fixed difficulties (statistics only,
+# not filmed): progress beyond the hand-picked cases. Each checkpoint meets the same worlds.
+RANGE_DIFFICULTIES = (0.5, 1.0)
+RANGE_SEEDS = 120
 RECORDED = 2  # attempts per scenario saved frame by frame
 FRAME_EVERY = 2  # control steps per recorded frame (10 Hz)
 STEPS = round(physics.MAX_TIME / physics.CONTROL_DT) + FRAME_EVERY
@@ -128,6 +132,19 @@ FRAME_FIELDS = (
 
 def scenario_params() -> np.ndarray:
     return np.stack([vector(s.overrides) for s in SCENARIOS])
+
+
+def range_key(difficulty: float) -> str:
+    """How a random-world set is named in the records: d50 for difficulty 0.5."""
+    return f"d{round(difficulty * 100)}"
+
+
+def range_params() -> np.ndarray:
+    """The random worlds of the exam, [len(RANGE_DIFFICULTIES) × RANGE_SEEDS, parameters], always the same."""
+    table = jnp.asarray(columns())
+    keys = jax.random.split(jax.random.PRNGKey(20261021), len(RANGE_DIFFICULTIES) * RANGE_SEEDS)
+    difficulty = jnp.repeat(jnp.asarray(RANGE_DIFFICULTIES, jnp.float32), RANGE_SEEDS)
+    return np.asarray(jax.vmap(lambda k, d: E.sample_params(k, table, d))(keys, difficulty))
 
 
 def frame(env: E.Env, action: jax.Array, value: jax.Array, confidence: jax.Array) -> jax.Array:
@@ -183,9 +200,15 @@ def final_info(env: E.Env) -> jax.Array:
 
 def make_exam(population: bool = False):
     """A jitted function (params, norm) -> (frames, outcome, info, ignition altitude, ignitions)."""
-    table = jnp.asarray(np.repeat(scenario_params(), SEEDS, axis=0))
+    named = len(SCENARIOS) * SEEDS
+    table = jnp.asarray(np.concatenate([np.repeat(scenario_params(), SEEDS, axis=0), range_params()]))
     n = table.shape[0]
-    keys = jax.random.split(jax.random.PRNGKey(20261019), n)
+    keys = jnp.concatenate(
+        [
+            jax.random.split(jax.random.PRNGKey(20261019), named),
+            jax.random.split(jax.random.PRNGKey(20261022), n - named),
+        ]
+    )
 
     def run(params: ppo.Params, norm: ppo.Normalizer):
         envs, obs = jax.vmap(E.reset)(keys, table)
@@ -211,7 +234,7 @@ def make_exam(population: bool = False):
         init = (envs, obs, jnp.zeros(n, bool), -jnp.ones(n), jnp.zeros(n))
         (envs, _, _, ignition_alt, ignitions), frames = jax.lax.scan(body, init, jnp.arange(STEPS))
         # Frames are [steps, envs, fields]; keep every FRAME_EVERY-th step of the recorded attempts.
-        recorded = frames[::FRAME_EVERY].reshape(FRAMES, len(SCENARIOS), SEEDS, -1)[:, :, :RECORDED]
+        recorded = frames[::FRAME_EVERY, :named].reshape(FRAMES, len(SCENARIOS), SEEDS, -1)[:, :, :RECORDED]
         return (
             recorded.transpose(1, 2, 0, 3),
             envs.outcome,
@@ -225,13 +248,14 @@ def make_exam(population: bool = False):
 
 def summarise(outcome, info, ignition_alt, ignitions, table: np.ndarray) -> dict[str, dict[str, float]]:
     """Per-scenario statistics over all SEEDS attempts."""
-    outcome = np.asarray(outcome).reshape(len(SCENARIOS), SEEDS)
-    miss = np.asarray(info)[:, 0].reshape(len(SCENARIOS), SEEDS)
-    secs = np.asarray(info)[:, 3].reshape(len(SCENARIOS), SEEDS)
-    impact = np.asarray(info)[:, 1].reshape(len(SCENARIOS), SEEDS)
-    fuel = np.asarray(info)[:, 2].reshape(len(SCENARIOS), SEEDS)
-    ign_alt = np.asarray(ignition_alt).reshape(len(SCENARIOS), SEEDS)
-    ign = np.asarray(ignitions).reshape(len(SCENARIOS), SEEDS)
+    named = len(SCENARIOS) * SEEDS
+    outcome = np.asarray(outcome)[:named].reshape(len(SCENARIOS), SEEDS)
+    miss = np.asarray(info)[:named, 0].reshape(len(SCENARIOS), SEEDS)
+    secs = np.asarray(info)[:named, 3].reshape(len(SCENARIOS), SEEDS)
+    impact = np.asarray(info)[:named, 1].reshape(len(SCENARIOS), SEEDS)
+    fuel = np.asarray(info)[:named, 2].reshape(len(SCENARIOS), SEEDS)
+    ign_alt = np.asarray(ignition_alt)[:named].reshape(len(SCENARIOS), SEEDS)
+    ign = np.asarray(ignitions)[:named].reshape(len(SCENARIOS), SEEDS)
     fuel0 = table[:, NAMES.index("fuel_mass")]  # one row per scenario
     out: dict[str, dict[str, float]] = {}
     for i, sc in enumerate(SCENARIOS):
@@ -252,7 +276,20 @@ def summarise(outcome, info, ignition_alt, ignitions, table: np.ndarray) -> dict
     return out
 
 
-def headline(stats: dict[str, dict[str, float]]) -> dict[str, float]:
+def summarise_range(outcome) -> dict[str, dict[str, float]]:
+    """Landing and outcome rates of each random-world set."""
+    outcome = np.asarray(outcome)[len(SCENARIOS) * SEEDS :].reshape(len(RANGE_DIFFICULTIES), RANGE_SEEDS)
+    out = {}
+    for i, difficulty in enumerate(RANGE_DIFFICULTIES):
+        stats = {"landing_rate": float((outcome[i] == E.LANDED).mean())}
+        for code, name in enumerate(E.OUTCOMES):
+            if code:
+                stats[f"rate_{name}"] = float((outcome[i] == code).mean())
+        out[range_key(difficulty)] = stats
+    return out
+
+
+def headline(stats: dict[str, dict[str, float]], worlds: dict[str, dict[str, float]] | None = None) -> dict[str, float]:
     """The numbers logged as val/*: means over in-training scenarios, plus one per scenario."""
     inside = [s.key for s in SCENARIOS if s.in_training]
     result = {"landing_rate": float(np.mean([stats[k]["landing_rate"] for k in inside]))}
@@ -262,6 +299,10 @@ def headline(stats: dict[str, dict[str, float]]) -> dict[str, float]:
             result[key] = float(np.mean(vals))
     for sc in SCENARIOS:
         result[f"landing_rate_{sc.key}"] = stats[sc.key]["landing_rate"]
+    if worlds:
+        for key, w in worlds.items():
+            result[f"landing_rate_range_{key}"] = w["landing_rate"]
+        result["landing_rate_range"] = float(np.mean([w["landing_rate"] for w in worlds.values()]))
     return result
 
 
@@ -303,6 +344,7 @@ class Recorder:
                 "frames": FRAMES,
                 "recorded": RECORDED,
                 "seeds": SEEDS,
+                "range_exam": {"difficulties": list(RANGE_DIFFICULTIES), "seeds": RANGE_SEEDS},
                 "params": [p.__dict__ for p in PARAMS],
                 "scenarios": [
                     {
@@ -328,6 +370,7 @@ class Recorder:
         stats,
         params,
         norm,
+        worlds=None,
     ):
         name = f"exam_{len(self.index['exams']):04d}"
         flights = np.asarray(frames, dtype=np.float32)
@@ -344,6 +387,7 @@ class Recorder:
                 "difficulty": difficulty,
                 "shape": list(flights.shape),
                 "stats": clean(stats),
+                **({"range": clean(worlds)} if worlds else {}),
             }
         )
         self.flush()

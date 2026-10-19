@@ -24,12 +24,17 @@ lab run --detach app.py::benchmark --run NAME     # the final check, as a run of
 
 ### Benchmark
 
-The final check of a trained pilot ([training/rocket/benchmark.py](training/rocket/benchmark.py)): every
-trained scenario plus `full_range` (worlds drawn from the whole training range), 500 fixed attempts each,
-landing rates with 95% confidence intervals. It runs as its own Labqoat run on a finished training run,
-benchmarks the best checkpoints by their training exams, marks the winner as the run's best model and keeps
-every result in the run's `benchmark.json`. Scores carry fingerprints of the suite and the physics and only
-compare when those match. Locally:
+The final check of a trained pilot ([training/rocket/benchmark.py](training/rocket/benchmark.py)), about
+40,000 fixed attempts: 4,000 realistic Falcon 9 landing conditions; 20,000 worlds from the whole training
+range at difficulty 0.25, 0.5, 0.75 and 1; 14 factors swept edge to edge across their training range (8
+levels × 100 attempts); and the 9 named scenarios × 500. The score is the mean of the realistic and ladder
+landing rates, with a 95% confidence interval; scores carry fingerprints of the suite and the physics and only
+compare when those match.
+
+It runs as its own Labqoat run on a finished training run: the best checkpoints by their training exams fly
+it, every number goes to the run's test metrics (`test/score`, `test/ladder_0.5/landing_rate`,
+`test/sweep_wind_speed/level_3`, ... with the checkpoint's exam number as the step), the winner becomes the
+run's best model and the full results stay in its `benchmark.json`. Locally:
 
 ```bash
 PYTHONPATH=. uv run python scripts/benchmark.py --run ../public/runs/NAME --mark

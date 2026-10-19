@@ -13,6 +13,7 @@ viewer with `bun run fetch NAME-AGENT` (in apps/falcon-9-hoverslam).
 import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from labqoat import Artifact, Checkpoint, Resources, RunContext, compute
 
@@ -257,15 +258,42 @@ async def continue_best(
     return results
 
 
+def benchmark_metrics(result: dict) -> list[tuple[str | None, dict[str, float]]]:
+    """Every number of one benchmark result as (slice, scores) for Labqoat's test metrics: test/<name> for the
+    headline, test/<slice>/<name> for each part, ladder level, scenario and sweep."""
+
+    def details(r: dict) -> dict[str, float]:
+        keep = ("landing_rate", "legs_torn", "miss_distance", "touchdown_speed", "fuel_left")
+        scores = {k: v for k, v in r.items() if k.startswith("rate_") or k in keep}
+        return scores | {"ci95_low": r["ci95"][0], "ci95_high": r["ci95"][1]}
+
+    headline = {
+        "score": result["score"],
+        "score_ci95_low": result["ci95"][0],
+        "score_ci95_high": result["ci95"][1],
+        "realistic": result["realistic"]["landing_rate"],
+        "ladder": result["ladder_rate"],
+        "scenarios": result["scenario_rate"],
+    }
+    rows: list[tuple[str | None, dict[str, float]]] = [(None, headline), ("realistic", details(result["realistic"]))]
+    rows += [(f"ladder_{k}", details(v)) for k, v in result["ladder"].items()]
+    rows += [(f"scenario_{k}", details(v)) for k, v in result["scenarios"].items()]
+    for name, sweep in result["sweeps"].items():
+        rows.append((f"sweep_{name}", {f"level_{i}": r for i, r in enumerate(sweep["landing_rate"])}))
+    return rows
+
+
 @app.function(
     gpu="any", gpu_memory=16000, memory=16384, timeout=4 * 3600, queue_timeout=21600, volumes={"/flights": flights}
 )
 def benchmark(
-    context: RunContext, run: str, exams: list[str] | None = None, top: int = 8, attempts: int = 0, mark: bool = True
+    context: RunContext, run: str, exams: list[str] | None = None, top: int = 8, scale: float = 1.0, mark: bool = True
 ) -> Benchmarked:
     """The final check of a finished training run, as a run of its own: its best checkpoints by their training
-    exams (or EXAMS) fly the fixed benchmark; the winner becomes the run's best model (MARK) and every result is
-    kept in the run's benchmark.json in the volume."""
+    exams (or EXAMS) fly the fixed benchmark (rocket/benchmark.py; SCALE < 1 shrinks it for a quick check).
+    Every number is recorded as test metrics, step = the checkpoint's exam number, with the suite and the
+    winner as milestones; the winner becomes the run's best model (MARK) and every result is kept in the run's
+    benchmark.json in the volume."""
     import json
     import logging
 
@@ -281,24 +309,48 @@ def benchmark(
     index = json.loads((run_dir / "index.json").read_text())
     chosen = exams or bench.candidates(index, top)
     numbers = {e["name"]: i for i, e in enumerate(index["exams"])}
-    tester = bench.Benchmark(attempts or bench.ATTEMPTS)
-    log.info("Benchmark %s on %s: %s, fingerprints %s", bench.VERSION, run, chosen, tester.fingerprints)
+    tester = bench.Benchmark(scale)
+    groups = tester.suite.groups
+    suite: dict[str, Any] = {
+        "run": run,
+        "version": bench.VERSION,
+        "attempts": tester.suite.attempts,
+        "fingerprints": tester.fingerprints,
+        "parts": {
+            p: sum(g.stop - g.start for g in groups if g.part == p)
+            for p in ("realistic", "ladder", "sweep", "scenario")
+        },
+        "sweep_levels": {
+            n: [g.level for g in groups if g.part == "sweep" and g.key.startswith(f"{n}@")] for n in bench.SWEEPS
+        },
+        "checkpoints": chosen,
+    }
+    context.milestone("Benchmark suite", suite)
+    log.info("Benchmark %s on %s: %s", bench.VERSION, run, json.dumps(suite))
+    track = context.training()
     results = []
-    for name in chosen:
+    for done, name in enumerate(chosen):
         result = tester.policy(run_dir / f"{name}.policy.bin")
         results.append(result)
-        metrics = {"benchmark/score": result["score"]}
-        metrics |= {f"benchmark/{k}": v["landing_rate"] for k, v in result["scenarios"].items()}
-        context.log_metrics(metrics, step=numbers[name])
+        for group, scores in benchmark_metrics(result):
+            track.test(scores, group=group, step=numbers[name])
+        context.progress(done + 1, total=len(chosen))
         log.info("%s", bench.table([result]).splitlines()[-1])
+        log.info("where it breaks:\n%s", bench.sweep_report(result))
     log.info("\n%s", bench.table(sorted(results, key=lambda r: -r["score"])))
     winner = max(results, key=lambda r: r["score"])
+    exam_number = numbers[winner["policy"].split("/")[-1]]
+    context.milestone(
+        "Benchmark winner",
+        {"checkpoint": winner["policy"], "exam": exam_number, "score": winner["score"], "ci95": winner["ci95"]},
+    )
     if mark:
         bench.mark_best(run_dir, results)
         flights.commit()
+        source = run_dir / "benchmark.json"
     else:
-        (context.scratch / "benchmark.json").write_text(json.dumps({"best": winner["policy"], "results": results}))
-    source = run_dir / "benchmark.json" if mark else context.scratch / "benchmark.json"
+        source = context.scratch / "benchmark.json"
+        source.write_text(json.dumps({"best": winner["policy"], "results": results}))
     artifact = context.assets.publish(source, media_type="application/json", name="benchmark.json", step=len(results))
     return Benchmarked(
         run=run,
@@ -312,7 +364,7 @@ def benchmark(
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
 async def benchmark_runs(
-    context: RunContext, runs: list[str], gpu_model: str = "a10g", top: int = 8, attempts: int = 0
+    context: RunContext, runs: list[str], gpu_model: str = "a10g", top: int = 8, scale: float = 1.0
 ) -> dict[str, dict[str, float | str]]:
     """One benchmark run per training run, side by side; returns each run's winner and its score."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=16000, gpu_model=gpu_model)
@@ -320,7 +372,7 @@ async def benchmark_runs(
     async def one(i: int, run: str) -> Benchmarked:
         handle = await context.runs.with_options(
             key=f"benchmark/{run}", seed=int(context.seed) + i, resources=gpu
-        ).submit_async(benchmark, run=run, top=top, attempts=attempts)
+        ).submit_async(benchmark, run=run, top=top, scale=scale)
         return await handle.result_async()
 
     done = await asyncio.gather(*(one(i, run) for i, run in enumerate(runs)), return_exceptions=True)

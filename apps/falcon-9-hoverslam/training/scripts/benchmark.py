@@ -19,7 +19,7 @@ def main() -> None:
     parser.add_argument("policies", nargs="*", type=Path)
     parser.add_argument("--run", type=Path, help="benchmark this run's best checkpoints by their training exams")
     parser.add_argument("--top", type=int, default=6)
-    parser.add_argument("--attempts", type=int, default=benchmark.ATTEMPTS)
+    parser.add_argument("--scale", type=float, default=1.0, help="shrink every part of the suite, for a quick look")
     parser.add_argument("--mark", action="store_true", help="mark the winner of --run as its best model")
     args = parser.parse_args()
     paths = list(args.policies)
@@ -28,12 +28,15 @@ def main() -> None:
         paths += [args.run / f"{name}.policy.bin" for name in benchmark.candidates(index, args.top)]
     if not paths:
         parser.error("give policies or --run")
-    bench = benchmark.Benchmark(args.attempts)
-    print(f"benchmark {benchmark.VERSION}, {args.attempts} attempts per scenario, fingerprints {bench.fingerprints}")
+    bench = benchmark.Benchmark(args.scale)
+    print(
+        f"benchmark {benchmark.VERSION}, {bench.suite.attempts} attempts per pilot, fingerprints {bench.fingerprints}"
+    )
     results = []
     for path in paths:
         results.append(bench.policy(path))
         print(benchmark.table(results[-1:]).splitlines()[-1], flush=True)
+        print(benchmark.sweep_report(results[-1]), flush=True)
     print()
     print(benchmark.table(sorted(results, key=lambda r: -r["score"])))
     if args.mark:

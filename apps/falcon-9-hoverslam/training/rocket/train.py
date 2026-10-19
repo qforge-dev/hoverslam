@@ -222,6 +222,7 @@ def run(
         heads = {}
         for a, label in enumerate(labels):
             stats = exam.summarise(outcome[a], info[a], ignition_alt[a], ignitions[a], exam_table)
+            worlds = exam.summarise_range(outcome[a])
             writes.append(
                 writer.submit(
                     recorders[a].write,
@@ -233,9 +234,10 @@ def run(
                     stats=stats,
                     params=jax.tree.map(lambda x, a=a: x[a], params),
                     norm=jax.tree.map(lambda x, a=a: x[a], norm),
+                    worlds=worlds,
                 )
             )
-            heads[label] = exam.headline(stats)
+            heads[label] = exam.headline(stats, worlds)
             # Labqoat steps are 32-bit: use the iteration as the step and report environment steps as a value.
             on_exam(label, {**heads[label], "env_steps_millions": steps / 1e6}, iteration)
         log.info(
