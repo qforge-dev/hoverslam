@@ -16,7 +16,7 @@ const TITLES = {
   leg_crush_speed: "Legs crush above", max_thrust: "Engine thrust", min_throttle: "Lowest throttle",
   throttle_lag: "Throttle lag", gimbal_range: "Engine gimbal", gimbal_rate: "Gimbal speed",
   thrust_misalignment: "Engine misalignment", isp: "Engine efficiency (Isp)", ignition_delay: "Ignition delay",
-  max_ignitions: "Engine starts", thrust_noise: "Thrust jitter", grid_fin_authority: "Grid fin power",
+  max_ignitions: "Engine ignitions", thrust_noise: "Thrust jitter", grid_fin_authority: "Grid fin power",
   fin_rate: "Grid fin speed", rcs_thrust: "Thruster force", rcs_gas: "Thruster gas",
   start_altitude: "Start height", start_speed: "Start descent speed", start_offset: "Start distance from ship",
   start_lateral_speed: "Start sideways speed", start_tilt: "Start tilt", start_spin: "Start tumble",
@@ -60,6 +60,7 @@ const num = (v) => {
 export function formatParam(p, v) {
   if (WORDS[p.name]) return `${words(WORDS[p.name], v)}${p.unit === "0-1" ? "" : ` · ${num(v)} ${p.unit}`}`;
   if (PERCENT.has(p.name)) return `${Math.round(v * 100)}%`;
+  if (p.name === "max_ignitions") return v === 1 ? "One shot" : `${v - 1} relight${v > 2 ? "s" : ""}`;
   if (p.name === "wind_veer") return Math.abs(v) < 0.5 ? "Steady" : `${v > 0 ? "↺ left" : "↻ right"} ${Math.abs(v).toFixed(0)}°/km`;
   if (p.name === "gps_dropout") return v < 1e-4 ? "Never" : `Every ~${Math.round(1 / v)} s`;
   if (p.unit === "kg") return `${(v / 1000).toFixed(1)} t`;
@@ -144,8 +145,11 @@ export class WorldControls {
     if (p.unit === "count") {
       const options = [];
       for (let v = Math.min(p.lo, p.nominal); v <= Math.max(p.hi, p.nominal); v++) options.push(v);
+      const note = p.name === "max_ignitions"
+        ? `<div class="sub">How many times the centre engine can be lit: igniter fluid is limited. Only the centre engine of nine fires for the landing, as on Falcon 9.</div>`
+        : "";
       return `<div class="ctl" title="${p.help}">${this.head(TITLES[p.name] ?? p.name, p.name)}
-        <div class="segmented" data-param="${p.name}">${options.map((v) => `<button data-value="${v}">${v}</button>`).join("")}</div></div>`;
+        <div class="segmented" data-param="${p.name}">${options.map((v) => `<button data-value="${v}">${v}</button>`).join("")}</div>${note}</div>`;
     }
     const title = TITLES[p.name] ?? p.name.replaceAll("_", " ");
     return `<div class="ctl" title="${p.help}">${this.head(title, p.name)}${this.slider(p)}</div>`;

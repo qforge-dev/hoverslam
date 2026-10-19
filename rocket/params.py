@@ -80,7 +80,7 @@ PARAMS: tuple[Param, ...] = (
     Param('thrust_misalignment', 'engine', 'deg', 0, 0, 0, 0.5, 'Fixed error in where the engine points'),
     Param('isp', 'engine', 's', 283, 283, 272, 290, 'Specific impulse: thrust per fuel burnt'),
     Param('ignition_delay', 'engine', 's', 0.5, 0.2, 0.2, 1.2, 'Time from ignition command to thrust'),
-    Param('max_ignitions', 'engine', 'count', 2, 4, 1, 3, 'Engine relights available (TEA-TEB)'),
+    Param('max_ignitions', 'engine', 'count', 2, 4, 1, 3, 'Engine ignitions available: TEA-TEB igniter fluid is limited'),
     Param('thrust_noise', 'engine', '-', 0.01, 0, 0, 0.04, 'Random thrust fluctuation'),
     # Control surfaces
     Param('grid_fin_authority', 'controls', 'x', 1, 1.2, 0.6, 1.4, 'Grid fin effectiveness'),

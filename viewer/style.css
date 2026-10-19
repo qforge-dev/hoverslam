@@ -209,7 +209,7 @@ body.test #sandbox { display: flex; }
 .segmented { display: flex; gap: 2px; }
 .segmented button { flex: 1; padding: 6px 0; }
 .compass-row { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: center; }
-.compass-side .sub { margin-top: 4px; font-size: 11px; line-height: 1.3; color: var(--muted); }
+.ctl > .sub, .compass-side .sub { margin-top: 4px; font-size: 11px; line-height: 1.3; color: var(--muted); }
 svg.dial { width: 72px; height: 72px; cursor: grab; touch-action: none; overflow: visible; }
 svg.dial.dragging { cursor: grabbing; }
 svg.dial .ring { fill: rgba(238, 244, 230, 0.04); stroke: var(--line-strong); stroke-width: 1; }

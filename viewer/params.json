@@ -457,7 +457,7 @@
   "easy": 4,
   "lo": 1,
   "hi": 3,
-  "help": "Engine relights available (TEA-TEB)"
+  "help": "Engine ignitions available: TEA-TEB igniter fluid is limited"
  },
  {
   "name": "thrust_noise",
