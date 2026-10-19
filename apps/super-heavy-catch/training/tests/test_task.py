@@ -14,7 +14,7 @@ from hoverslam_rl import ppo
 from app import SCRATCH
 from catch import benchmark, env, exam, physics
 from catch.params import INDEX, PARAMS, columns, vector
-from tests.world import QUIET, SETTLED, Flight, action, aligned, over_catch, quiet, yawed
+from tests.world import QUIET, SETTLED, Flight, action, aligned, over_catch, quiet, tilted_x, yawed
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -111,13 +111,20 @@ def test_a_catch_earns_more_with_more_propellant_left():
     assert bonus(60000) > bonus(20000)
 
 
-def test_failures_cost_more_the_faster_they_happen_and_most_at_the_tower():
+def test_failures_cost_more_the_faster_they_happen_and_less_at_the_arms():
     ground = Flight(quiet(), pos=(-200, 0, 2), vel=(0, 0, -10), quat=yawed(0)).fly(2)
     hard = Flight(quiet(), pos=(-200, 0, 2), vel=(0, 0, -40), quat=yawed(0)).fly(2)
     assert ground.outcome == hard.outcome == env.GROUND
-    assert hard.rewards[-1] < ground.rewards[-1] < -5
-    struck = Flight(quiet(), pos=(8, 0, 70), vel=(0, 0, -10), quat=yawed(0)).fly(2)
-    assert struck.outcome == env.STRUCK and struck.rewards[-1] < ground.rewards[-1]
+    assert hard.rewards[-1] < ground.rewards[-1] < -10
+    # Coming down on the mount, right under the catch point, costs less than the same crash far from it.
+    mount = Flight(quiet(), pos=over_catch(-62.5 + 0.5), vel=(0, 0, -10), quat=aligned()).fly(2)
+    assert mount.outcome == env.MOUNT and mount.rewards[-1] > ground.rewards[-1]
+
+
+def test_losing_control_and_hovering_out_the_clock_are_never_a_cheap_way_out():
+    lost = Flight(quiet(), pos=(3000, 0, 3000), vel=(0, 0, -10), quat=tilted_x(1.25)).fly(1)
+    ground = Flight(quiet(), pos=(-200, 0, 2), vel=(0, 0, -10), quat=yawed(0)).fly(2)
+    assert lost.outcome == env.LOST and lost.rewards[-1] < ground.rewards[-1] - 8
 
 
 def test_sliding_off_gently_costs_less_than_crushing_a_pin():

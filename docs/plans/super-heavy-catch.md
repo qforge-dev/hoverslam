@@ -112,7 +112,7 @@ Python package (a uv workspace member, e.g. `packages/rl`), the way `packages/si
 | Conversation | Delivers |
 |---|---|
 | 1 | Phase 0 research document; app skeleton; booster physics with tests (done: RESEARCH.md, `src/sim/`, 45 property tests; N grid fins in `packages/sim` `GridFins`) |
-| 2 | Python twin, parity, shared `packages/rl`; first training run (catch box) |
+| 2 | Python twin, parity, shared `packages/rl`; first training run (catch box) (done: JAX twin with float64 parity on 8 flights, `packages/rl`, exam, benchmark, Labqoat app, two 8-hour A10G runs; plus the local website from row 4) |
 | 3 | Phase 2 arms and contact; scripted tower; benchmark; viewer: booster and tower models |
 | 4 | Starbase scene, cameras, sounds (with approvals); training to a first real catch |
 | 5 | Phase 3 two pilots; comparison against the scripted tower; site |

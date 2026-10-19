@@ -76,3 +76,8 @@ class Flight:
             self.env, self.obs, r, _ = _step(self.env, a, k)
             self.rewards.append(float(r))
         return self
+
+
+def tilted_x(angle: float) -> list[float]:
+    """Tilted by `angle` radians about the world x axis."""
+    return [math.cos(angle / 2), math.sin(angle / 2), 0.0, 0.0]
