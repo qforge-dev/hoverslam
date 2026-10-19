@@ -1,0 +1,23 @@
+"""The Labqoat entry points' settings: every pilot asks only for settings the trainer knows."""
+
+from app import CONTINUE, SCRATCH, VARIANTS
+from rocket import ppo
+
+
+def test_every_lineup_uses_known_settings():
+    for agent in [*VARIANTS.values(), *CONTINUE.values(), *(a for a, _ in SCRATCH.values())]:
+        assert set(agent) <= set(ppo.HYPER_DEFAULTS), agent
+
+
+def test_the_scratch_lineup():
+    assert list(SCRATCH) == ["base", "decay", "big", "decay-seed2"]
+    assert {label: hidden for label, (_, hidden) in SCRATCH.items()} == {
+        "base": 256,
+        "decay": 256,
+        "big": 512,
+        "decay-seed2": 256,
+    }
+    assert SCRATCH["decay"] == SCRATCH["decay-seed2"]  # the same pilot, another seed
+    assert "lr_decay" not in SCRATCH["base"][0]
+    for agent, _ in SCRATCH.values():
+        assert agent["curriculum_threshold"] == 0.3 and agent["curriculum_step"] == 0.02

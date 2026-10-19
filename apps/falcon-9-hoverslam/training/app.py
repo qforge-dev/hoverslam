@@ -3,6 +3,7 @@
     lab run --detach app.py::train --name pop1 --minutes 60          # a small population on one GPU
     lab run --detach app.py::sweep --prefix wave2 --gpus 4           # VARIANTS spread over several GPUs
     lab run --detach app.py::continue_best --prefix cont1            # keep training the best model
+    lab run --detach app.py::scratch --prefix scratch1                # SCRATCH pilots from scratch, one GPU each
     lab run --detach app.py::benchmark --run NAME                    # the final check, as a run of its own
     lab run --detach app.py::benchmark_runs --runs '["A", "B"]'      # one benchmark run per training run
 
@@ -35,6 +36,17 @@ VARIANTS: dict[str, dict[str, float]] = {
     "cur25faster": {"curriculum_threshold": 0.25, "curriculum_step": 0.03},
 }
 POPULATION = dict(list(VARIANTS.items())[:2])
+
+# Pilots trained from scratch, one per GPU: label -> (PPO settings, network width). The curriculum steps up at
+# 30% landings (wave 2's best); `decay` eases the learning rate to a tenth by the end; `big` has a 512-wide
+# network; `decay-seed2` repeats `decay` with another seed, to tell real differences from luck.
+_CURRICULUM = {"curriculum_threshold": 0.3, "curriculum_step": 0.02}
+SCRATCH: dict[str, tuple[dict[str, float], int]] = {
+    "base": (_CURRICULUM, 256),
+    "decay": (_CURRICULUM | {"lr_decay": 0.1}, 256),
+    "big": (_CURRICULUM | {"lr_decay": 0.1}, 512),
+    "decay-seed2": (_CURRICULUM | {"lr_decay": 0.1}, 256),
+}
 
 # Settings to continue the best model with, one per GPU.
 CONTINUE: dict[str, dict[str, float]] = {
@@ -180,6 +192,13 @@ def train(
         settings, out, log_metrics=log_metrics, on_exam=on_exam, save=save, resume=restored, warm=warm
     )
     flights.commit()
+    stats = jax.devices()[0].memory_stats() or {}
+    if "peak_bytes_in_use" in stats:
+        logging.getLogger("rocket").info(
+            "GPU memory: peak %.1f GiB of %.1f GiB",
+            stats["peak_bytes_in_use"] / 2**30,
+            stats.get("bytes_limit", 0) / 2**30,
+        )
     best = max(heads, key=lambda k: heads[k]["landing_rate"])
     last = max(dirs[best].glob("exam_*.policy.bin"))
     policy = context.assets.publish(
@@ -377,6 +396,38 @@ async def benchmark_runs(
 
     done = await asyncio.gather(*(one(i, run) for i, run in enumerate(runs)), return_exceptions=True)
     results = {r.run: {"best": r.best, "score": r.score} for r in done if not isinstance(r, BaseException)}
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def scratch(
+    context: RunContext,
+    prefix: str = "scratch1",
+    gpu_model: str = "a10g",
+    minutes: float = 480.0,
+    only: list[str] | None = None,
+) -> dict[str, float]:
+    """Train SCRATCH pilots from scratch (or ONLY some of them), each on its own GPU for MINUTES, side by side.
+    Their flight logs land in the volume as PREFIX-LABEL; benchmark them afterwards with benchmark_runs."""
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
+    labels = only or list(SCRATCH)
+
+    async def one(i: int, label: str) -> Trained:
+        agent, hidden = SCRATCH[label]
+        handle = await context.runs.with_options(
+            key=f"{prefix}/{label}", seed=int(context.seed) + 1000 * i, resources=gpu
+        ).submit_async(train, name=f"{prefix}-{label}", minutes=minutes, hidden=hidden, agents={label: agent})
+        return await handle.result_async()
+
+    done = await asyncio.gather(*(one(i, label) for i, label in enumerate(labels)), return_exceptions=True)
+    results = {
+        f"{prefix}-{label}": r.landing_rates[label]
+        for label, r in zip(labels, done)
+        if not isinstance(r, BaseException)
+    }
     errors = [r for r in done if isinstance(r, BaseException)]
     if errors and not results:
         raise errors[0]
