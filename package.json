@@ -1,0 +1,19 @@
+{
+  "name": "hoverslam",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "bun run --filter @hoverslam/falcon-9-hoverslam dev",
+    "build": "bun run --filter @hoverslam/falcon-9-hoverslam build",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/bun": "1.3.10"
+  }
+}

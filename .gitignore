@@ -1,6 +1,15 @@
+# Python
 __pycache__/
 .venv/
 .ruff_cache/
+.pytest_cache/
 *.egg-info/
-viewer/runs/
+
+# Bun / TypeScript
+node_modules/
+dist/
+
+# Training runs fetched from the rocket-flights volume, and built sites
+apps/*/public/runs/
+apps/*/site/
 site/

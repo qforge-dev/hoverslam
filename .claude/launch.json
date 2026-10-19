@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "viewer",
-      "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "python", "viewer/serve.py"],
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "--cwd", "apps/falcon-9-hoverslam", "dev"],
       "port": 8765
     }
   ]

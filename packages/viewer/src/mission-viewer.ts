@@ -1,0 +1,717 @@
+// The viewer for one mission: Watch training (replay every exam checkpoint), Test the model (the trained
+// network flies live while the world changes) and Supercut (every filmed attempt at once, recordable). It
+// works from the Mission contract and the services it is given; the app's composition root builds both.
+
+import * as THREE from "three";
+import {
+  findMilestones, formatCount, formatDuration, formatSteps, practiceFlights,
+  type Flight, type Milestone, type Run, type RunStore,
+} from "@hoverslam/data";
+import { Policy, type CoreFrame, type Params, type ParamTable } from "@hoverslam/sim";
+import type { Sound, Volume } from "./audio";
+import { CameraDirector, type CameraMode, type CameraSubject } from "./cameras";
+import { all, byId, isTyping } from "./dom";
+import type { Effects } from "./effects";
+import type { Environment } from "./environment";
+import type { ExhaustEmitter } from "./exhaust";
+import type { Keyboard } from "./input";
+import { LiveFlight } from "./live-flight";
+import type { LandingSite, Mission, OutcomeSpec, ParamValues, VehicleModel } from "./mission";
+import type { Recorder, VideoFormat } from "./recorder";
+import type { Stage } from "./stage";
+import { heroFor, planSupercut, SupercutPresenter, type SupercutPlan } from "./supercut";
+import type { Announcer } from "./ui/announcer";
+import type { CameraHelp } from "./ui/camera-help";
+import type { Hud } from "./ui/hud";
+import { LearningPanel } from "./ui/learning-panel";
+import { Timeline } from "./ui/timeline";
+import { WorldControls } from "./ui/world-controls";
+
+export type ViewerMode = "watch" | "test" | "supercut";
+
+export interface ViewerServices {
+  stage: Stage;
+  environment: Environment;
+  effects: Effects;
+  exhaust: ExhaustEmitter;
+  sound: Sound;
+  recorder: Recorder;
+  runs: RunStore;
+  keyboard: Keyboard;
+  help: CameraHelp;
+  announcer: Announcer;
+  hud: Hud;
+}
+
+interface Ghost<F extends CoreFrame> {
+  exam: number;
+  /** Supercut ghosts fly their own attempt; watch-mode ghosts fly the one on screen. */
+  attempt: number | null;
+  label: string | null;
+  model: VehicleModel<F>;
+  flight: Flight;
+  ended: boolean;
+}
+
+/** Boosters on screen in a supercut besides the best model. */
+const SUPERCUT_LIMIT = 99;
+/** The older attempts' explosions and splashes, a quarter quieter than the best model's. */
+const GHOST_LOUDNESS = 0.75;
+
+export class MissionViewer<F extends CoreFrame, S, Name extends string> {
+  private readonly cameras: CameraDirector;
+  private readonly landing: LandingSite<F>;
+  private readonly model: VehicleModel<F>;
+  private readonly learning: LearningPanel;
+  private readonly timeline: Timeline;
+  private readonly supercutView: SupercutPresenter;
+  private readonly live: LiveFlight<F, S, Params<Name>>;
+  private controls: WorldControls | null = null;
+
+  // Playback
+  private mode: ViewerMode = "watch";
+  private run: Run<F> | null = null;
+  private exam = 0;
+  private scenario = 0;
+  private attempt = 0;
+  private t = 0;
+  private playing = true;
+  private speed = 1;
+  private flight: Flight | null = null;
+  private milestones: Milestone[] = [];
+  private ghostsOn = false;
+  private ghosts: Ghost<F>[] = [];
+  // The attempt on screen
+  private frame: Partial<F> = {};
+  private ghostFrame: Partial<F> = {};
+  private prev: F | null = null;
+  private lastIndex = -1;
+  private happened = new Set<string>();
+  private endHold = 0;
+  private fired = false;
+  /** An automatic loop rather than someone starting an attempt (no sonic boom). */
+  private autoRestart = false;
+  private confidence: ArrayLike<number> | null = null;
+  // Supercut
+  private plan: SupercutPlan | null = null;
+  private lastBoom = 0;
+  private labelLandedAt = 0;
+  private elapsed = 0;
+  private readonly clock = new THREE.Clock();
+  private worldTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly mission: Mission<F, S, Params<Name>>,
+    private readonly params: ParamTable<Name>,
+    private readonly services: ViewerServices,
+  ) {
+    const { stage, environment, effects, sound, keyboard, help } = services;
+    this.landing = mission.createSite(environment);
+    this.model = mission.createVehicle(environment.root);
+    effects.setSurface((p) => this.landing.surfaceAt(p));
+    environment.onLightning = (distance) => sound.thunder(distance);
+    const subject: CameraSubject = {
+      vehicle: (out) => this.model.group.getWorldPosition(out),
+      swarm: () => this.ghosts.filter((g) => g.model.group.visible).map((g) => g.model.group.getWorldPosition(new THREE.Vector3())),
+      site: (out) => this.landing.anchor(out),
+      floor: () => this.landing.floor(),
+      shake: () => effects.shake,
+    };
+    this.cameras = new CameraDirector(stage.camera, stage.canvas, keyboard, subject, help);
+    this.learning = new LearningPanel({ ...mission.learning, kinds: mission.milestones.kinds }, (i) => void this.setExam(i));
+    this.timeline = new Timeline(mission.milestones.kinds, (i) => void this.setExam(i));
+    this.supercutView = new SupercutPresenter(mission.tallies, mission.brand);
+    this.live = new LiveFlight(mission.simulator, params.values());
+    stage.onResize(() => this.learning.draw());
+    this.wire();
+    this.cameras.set("drone", true);
+  }
+
+  // ---------------------------------------------------------------- start
+
+  /** Open the run holding the best model (or ?run=NAME; ?runs shows a picker of every run). */
+  async start(): Promise<void> {
+    const loading = byId("loading");
+    const query = new URLSearchParams(location.search);
+    const all = await this.services.runs.list();
+    const wanted = all.find((r) => r.name === query.get("run"));
+    const runs = query.has("runs") ? all : [wanted ?? all.find((r) => r.best) ?? all[0]].filter((r) => r !== undefined);
+    const pick = byId("run", HTMLSelectElement);
+    pick.innerHTML = runs.map((r) => `<option value="${r.name}">${r.name} · ${r.exams} exams</option>`).join("");
+    pick.style.display = runs.length > 1 ? "" : "none";
+    const first = runs[0];
+    if (!first) {
+      loading.textContent = "No runs yet. Fetch one with `bun run fetch NAME`, then reload.";
+      return;
+    }
+    pick.value = first.name;
+    pick.onchange = () => {
+      void this.loadRun(pick.value);
+      pick.blur();
+    };
+    this.animate();
+    await this.loadRun(first.name);
+  }
+
+  private pickable(run: Run<F>): [number, string][] {
+    return run.scenarios.map((sc, i) => [i, sc.title] as [number, string]).filter(([i]) => !this.mission.hiddenScenarios.has(run.scenario(i).key));
+  }
+
+  private async loadRun(name: string): Promise<void> {
+    const loading = byId("loading");
+    loading.style.display = "flex";
+    loading.textContent = `Loading ${name}…`;
+    const run = await this.services.runs.open<F>(name);
+    this.run = run;
+    byId("scenario", HTMLSelectElement).innerHTML = this.pickable(run).map(([i, title]) => `<option value="${i}">${title}</option>`).join("");
+    this.milestones = findMilestones(run, this.mission.milestones.book, Object.keys(this.mission.milestones.kinds));
+    // The model in one line: its size, how much it practised, and on what.
+    const best = run.bestExam;
+    byId("model-facts").textContent =
+      `${formatCount(Policy.pilotParameters(run.index.policy_layout))}-parameter neural pilot · ` +
+      `~${formatCount(practiceFlights(run, best, this.mission.simulator.controlDt))} practice flights · ${formatDuration(run.exam(best).seconds)} on one GPU`;
+    this.timeline.load(run, this.milestones);
+    this.scenario = 0;
+    await run.loadScenario(0);
+    await this.setExam(0);
+    await this.setScenario(0);
+    loading.style.display = "none";
+    run.warmUp();
+  }
+
+  // ---------------------------------------------------------------- checkpoints and scenarios
+
+  private async setExam(i: number): Promise<void> {
+    const run = this.run;
+    if (!run) return;
+    this.exam = Math.max(0, Math.min(run.exams.length - 1, i));
+    this.flight = await run.flightsOf(this.exam);
+    this.restart();
+    this.timeline.show(run, this.exam, this.scenario, this.milestones);
+    this.learning.update(run, this.exam, this.scenario, this.milestones);
+    if (this.mode === "watch") {
+      const fresh = this.milestones.map((m, k) => ({ milestone: m, number: k + 1 })).filter(({ milestone }) => milestone.exam === this.exam);
+      this.services.announcer.milestones(fresh, this.milestones.length, this.mission.milestones.kinds);
+    }
+    if (this.ghostsOn) await this.buildGhosts();
+    if (this.mode === "test") await this.loadPolicy();
+  }
+
+  private scenarioParams(): ParamValues {
+    return this.run?.scenario(this.scenario).params ?? {};
+  }
+
+  private async setScenario(i: number): Promise<void> {
+    const run = this.run;
+    if (!run) return;
+    await run.loadScenario(i);
+    this.scenario = i;
+    byId("scenario", HTMLSelectElement).value = String(i);
+    const sc = run.scenario(i);
+    this.configureWorld(sc.params);
+    const com = this.mission.comHeight(null, sc.params);
+    this.model.setComHeight(com);
+    for (const g of this.ghosts) g.model.setComHeight(com);
+    byId("scenario-tag").textContent = sc.in_training ? "" : "NEVER TRAINED ON";
+    this.timeline.show(run, this.exam, this.scenario, this.milestones);
+    this.learning.update(run, this.exam, this.scenario, this.milestones);
+    this.restart();
+  }
+
+  private configureWorld(params: ParamValues): void {
+    this.services.environment.configure(this.mission.look(params));
+    this.landing.configure(params);
+  }
+
+  private restart(): void {
+    if (this.mode === "test") {
+      this.launch();
+      return;
+    }
+    this.restartVisuals();
+  }
+
+  private restartVisuals(): void {
+    const { effects, exhaust, announcer } = this.services;
+    this.t = 0;
+    this.landing.resetEffects();
+    this.endHold = 0;
+    this.fired = false;
+    this.lastIndex = -1;
+    this.happened = new Set();
+    effects.clear();
+    exhaust.clear();
+    this.model.group.visible = true;
+    this.model.reset();
+    announcer.clear();
+    this.prev = null;
+    if (this.flight && this.run && this.mode !== "test") this.confidence = this.run.series(this.flight, this.scenario, this.attempt, "confidence");
+    if (this.plan) this.resetSupercut();
+  }
+
+  // ---------------------------------------------------------------- modes
+
+  private async setMode(mode: ViewerMode): Promise<void> {
+    const wasSupercut = this.mode === "supercut";
+    this.mode = mode;
+    for (const m of ["watch", "test", "supercut"]) document.body.classList.toggle(m, m === mode);
+    for (const b of all("[data-mode]")) b.classList.toggle("on", b.dataset.mode === mode);
+    byId("charts").classList.remove("open");
+    byId("charts-toggle").classList.remove("on");
+    if (mode !== "test") this.live.stop();
+    if (mode === "supercut") {
+      await this.buildSupercut();
+      return;
+    }
+    if (wasSupercut) {
+      this.plan = null;
+      this.cameras.setSwarmShot(false);
+      await this.setExam(this.exam);
+      await this.buildGhosts();
+    }
+    if (mode === "test") {
+      this.fillPilots(true);
+      this.applyPreset(this.scenario);
+      await this.loadPolicy();
+      this.launch();
+    } else {
+      await this.setScenario(this.scenario);
+    }
+  }
+
+  // ---------------------------------------------------------------- test: the model flies live
+
+  /** The pilot list: the best model selected; a packed (published) run ships only that one. */
+  private fillPilots(selectBest: boolean): void {
+    const run = this.run;
+    if (!run) return;
+    const last = run.exams.length - 1;
+    const best = run.bestExam;
+    const label = (i: number) => (i === best ? "Best model" : i === last ? "Final checkpoint" : `Checkpoint ${i + 1}`);
+    const pilot = byId("pilot", HTMLSelectElement);
+    pilot.innerHTML = run.exams
+      .map((e, i) => ({ e, i }))
+      .filter(({ i }) => !run.packed || i === best)
+      .reverse()
+      .map(({ e, i }) => `<option value="${i}">${label(i)} · ${formatSteps(e.steps)} steps</option>`)
+      .join("");
+    if (selectBest) this.exam = best;
+    const field = pilot.closest("label");
+    if (field) field.style.display = run.packed ? "none" : "";
+    pilot.value = String(this.exam);
+  }
+
+  private async loadPolicy(): Promise<void> {
+    const run = this.run;
+    if (!run) return;
+    const res = await fetch(run.policyUrl(this.exam));
+    if (!res.ok) throw new Error(`Cannot load the model: ${res.status}`);
+    this.live.policy = Policy.fromBuffer(await res.arrayBuffer(), run.index.policy_layout);
+    byId("pilot", HTMLSelectElement).value = String(this.exam);
+  }
+
+  private applyPreset(i: number): void {
+    const run = this.run;
+    if (!run) return;
+    this.live.params = this.params.values(run.scenario(i).params);
+    this.controls = new WorldControls(byId("sandbox-sliders"), this.params.specs, this.live.params, this.mission.controls, {
+      nextLaunch: (name) => this.mission.startOnly.has(name) || this.params.spec(name)?.group === "start",
+      onChange: (name) => {
+        const group = this.params.spec(name)?.group ?? "";
+        if (this.mission.worldGroups.has(group) || name.startsWith("wind")) this.scheduleWorldUpdate();
+      },
+    });
+    const preset = byId("sandbox-preset", HTMLSelectElement);
+    preset.innerHTML = this.pickable(run).map(([k, title]) => `<option value="${k}">${title}</option>`).join("");
+    preset.value = String(i);
+    this.configureWorld(this.live.params);
+  }
+
+  private scheduleWorldUpdate(): void {
+    if (this.worldTimer) clearTimeout(this.worldTimer);
+    this.worldTimer = setTimeout(() => this.configureWorld(this.live.params), 150);
+  }
+
+  private launch(): void {
+    this.live.launch();
+    this.model.setComHeight(this.mission.comHeight(null, this.live.params));
+    this.restartVisuals();
+  }
+
+  // ---------------------------------------------------------------- ghosts: other checkpoints flying the same attempt
+
+  private clearGhosts(): void {
+    for (const g of this.ghosts) g.model.dispose();
+    this.ghosts = [];
+  }
+
+  private async buildGhosts(): Promise<void> {
+    this.clearGhosts();
+    const run = this.run;
+    if (!this.ghostsOn || !run) return;
+    const n = Math.min(10, this.exam + 1);
+    const picks = [...new Set(Array.from({ length: n }, (_, k) => Math.round((k / Math.max(n - 1, 1)) * this.exam)))];
+    const com = this.mission.comHeight(null, this.scenarioParams());
+    for (const e of picks) {
+      if (e === this.exam) continue;
+      const progress = this.exam ? e / this.exam : 0;
+      const model = this.mission.createVehicle(this.services.environment.root, { ghost: true, tint: new THREE.Color().setHSL(0.33 * progress, 0.9, 0.55) });
+      model.setComHeight(com);
+      this.ghosts.push({ exam: e, attempt: null, label: null, model, flight: await run.flightsOf(e), ended: false });
+    }
+  }
+
+  // ---------------------------------------------------------------- supercut
+
+  private async buildSupercut(scenarioIndex: number | null = null): Promise<void> {
+    const run = this.run;
+    if (!run) return;
+    const loading = byId("loading");
+    loading.style.display = "flex";
+    loading.textContent = "Gathering every attempt…";
+    const flights = await Promise.all(run.exams.map((_, i) => run.flightsOf(i)));
+    loading.style.display = "none";
+    const best = run.bestExam;
+    // The scenario: the one asked for, else the mission's favourite if it has a landing, else the first that does.
+    const has = (i: number) => heroFor(run, flights, i, best) !== null;
+    let s = scenarioIndex ?? run.scenarios.findIndex((sc) => sc.key === this.mission.supercutScenario);
+    if (s < 0 || !has(s)) s = this.pickable(run).find(([i]) => has(i))?.[0] ?? Math.max(s, 0);
+    const select = byId("supercut-scenario", HTMLSelectElement);
+    select.innerHTML = this.pickable(run).map(([i, title]) => `<option value="${i}" ${has(i) ? "" : "disabled"}>${title}${has(i) ? "" : " · no landing yet"}</option>`).join("");
+    select.value = String(s);
+
+    const plan = planSupercut(run, flights, s, SUPERCUT_LIMIT);
+    await run.loadScenario(s);
+    this.scenario = s;
+    this.attempt = plan.hero.attempt;
+    this.exam = plan.hero.exam;
+    this.flight = flights[plan.hero.exam] ?? null;
+    const sc = run.scenario(s).params;
+    this.configureWorld(sc);
+    const com = this.mission.comHeight(null, sc);
+    this.model.setComHeight(com);
+
+    this.clearGhosts();
+    for (const pick of plan.others) {
+      const progress = plan.hero.exam > 1 ? pick.exam / (plan.hero.exam - 1) : 0;
+      const tint = pick.label
+        ? new THREE.Color().setHSL(0.33, 0.55, 0.62) // a landing worth noticing
+        : new THREE.Color().setHSL(0.11 * progress, 0.85, 0.55); // red early, amber later
+      const model = this.mission.createVehicle(this.services.environment.root, { ghost: true, tint, opacity: pick.label ? 0.8 : 0.55 });
+      model.setComHeight(com);
+      const flight = flights[pick.exam];
+      if (flight) this.ghosts.push({ exam: pick.exam, attempt: pick.attempt, label: pick.label ?? null, model, flight, ended: false });
+    }
+    this.plan = plan;
+    // The attempts on screen are the ones the exams filmed; training flew far more in between.
+    const dt = this.mission.simulator.controlDt;
+    this.supercutView.show(run, plan, practiceFlights(run, plan.hero.exam, dt), plan.first ? practiceFlights(run, plan.first.exam, dt) : 0);
+    this.speed = 1;
+    byId("speed", HTMLSelectElement).value = "1";
+    this.playing = true;
+    this.cameras.setSwarmShot(true);
+    this.restart();
+  }
+
+  private resetSupercut(): void {
+    this.supercutView.reset();
+    for (const g of this.ghosts) {
+      g.ended = false;
+      g.model.group.visible = true;
+    }
+  }
+
+  private outcome(code: number): OutcomeSpec | undefined {
+    return this.mission.outcomes[Math.round(code)];
+  }
+
+  private ghostEnded(g: Ghost<F>, f: F): void {
+    const spec = this.outcome(f.outcome);
+    if (!spec) return;
+    this.supercutView.add(spec.tally);
+    const { effects, sound } = this.services;
+    const position = g.model.group.getWorldPosition(new THREE.Vector3());
+    const now = performance.now();
+    const distance = this.services.stage.camera.position.distanceTo(position);
+    if (spec.effect === "splash") {
+      effects.splash(new THREE.Vector3(position.x, 0.5, position.z), 0.35);
+      if (now - this.lastBoom > 220) sound.splash(distance * 1.5, GHOST_LOUDNESS);
+    } else if (spec.effect !== "none") {
+      effects.explode(position, new THREE.Vector3(f.vx, f.vz, -f.vy), 0.3);
+      if (now - this.lastBoom > 220) sound.explosion(distance * 1.5, GHOST_LOUDNESS);
+    }
+    this.lastBoom = now;
+    if (g.label && spec.name === "landed") {
+      this.services.announcer.callout(g.label, "good");
+      this.labelLandedAt = now;
+    }
+  }
+
+  private async startRecording(format: VideoFormat): Promise<void> {
+    const { recorder, sound } = this.services;
+    if (recorder.active || !this.run) return;
+    if (!sound.enabled) byId("sound").click(); // record with sound: the click is the user gesture audio needs
+    await new Promise((r) => setTimeout(r, 300));
+    document.body.classList.add("recording");
+    this.supercutView.status.textContent = "Recording… it stops by itself after the landing";
+    recorder.start(format, {
+      audio: sound.recordingStream(),
+      overlay: this.supercutView.overlay,
+      filename: `${this.mission.brand.split("/").pop()?.trim().toLowerCase() ?? "video"}-${this.run.name}-${this.run.scenario(this.scenario).key}`,
+    });
+    this.cameras.set("drone");
+    this.playing = true;
+    this.restart();
+  }
+
+  private async finishRecording(): Promise<void> {
+    const result = await this.services.recorder.stop();
+    document.body.classList.remove("recording");
+    if (result) this.supercutView.status.textContent = `Saved ${result.name} · ${result.seconds.toFixed(0)} s · ${(result.blob.size / 1e6).toFixed(1)} MB`;
+  }
+
+  // ---------------------------------------------------------------- the page's controls
+
+  private wire(): void {
+    const { sound } = this.services;
+    const play = byId("play");
+    const togglePlay = () => {
+      this.playing = !this.playing;
+      play.textContent = this.playing ? "❚❚" : "▶";
+    };
+    play.onclick = togglePlay;
+    byId("restart").onclick = () => this.restart();
+    const scenario = byId("scenario", HTMLSelectElement);
+    scenario.onchange = () => {
+      void this.setScenario(Number(scenario.value));
+      scenario.blur();
+    };
+    const attempt = byId("attempt", HTMLSelectElement);
+    attempt.onchange = () => {
+      this.attempt = Number(attempt.value);
+      this.restart();
+    };
+    const speed = byId("speed", HTMLSelectElement);
+    speed.onchange = () => {
+      this.speed = Number(speed.value);
+    };
+    const ghosts = byId("ghosts", HTMLInputElement);
+    ghosts.onchange = async () => {
+      this.ghostsOn = ghosts.checked;
+      await this.buildGhosts();
+      this.restart();
+    };
+    const charts = byId("charts");
+    const chartsToggle = byId("charts-toggle");
+    chartsToggle.onclick = () => {
+      charts.classList.toggle("open");
+      chartsToggle.classList.toggle("on", charts.classList.contains("open"));
+      setTimeout(() => this.learning.draw(), 380);
+    };
+    for (const b of all("[data-mode]")) b.onclick = () => void this.setMode((b.dataset.mode as ViewerMode) ?? "watch");
+    const supercutScenario = byId("supercut-scenario", HTMLSelectElement);
+    supercutScenario.onchange = () => {
+      void this.buildSupercut(Number(supercutScenario.value));
+      supercutScenario.blur();
+    };
+    byId("rec-vertical").onclick = () => void this.startRecording("vertical");
+    byId("rec-landscape").onclick = () => void this.startRecording("landscape");
+    const pilot = byId("pilot", HTMLSelectElement);
+    pilot.onchange = async () => {
+      await this.setExam(Number(pilot.value));
+      this.launch();
+      pilot.blur();
+    };
+    byId("sandbox-launch").onclick = () => this.launch();
+    const preset = byId("sandbox-preset", HTMLSelectElement);
+    preset.onchange = () => {
+      this.applyPreset(Number(preset.value));
+      preset.blur();
+    };
+    window.addEventListener("keydown", (e) => {
+      if (isTyping(e)) return;
+      if (e.key === "1") this.cameras.set("drone");
+      if (e.key === "2") this.cameras.set("free");
+      if (e.code === "KeyF" && this.cameras.mode === "free") this.cameras.faceVehicle();
+      if (e.key === " ") {
+        e.preventDefault();
+        togglePlay();
+      }
+      if (e.key === "ArrowRight" && this.mode !== "test") void this.setExam(this.exam + 1);
+      if (e.key === "ArrowLeft" && this.mode !== "test") void this.setExam(this.exam - 1);
+      if (e.key === "r") this.restart();
+      if (e.key === "g") {
+        ghosts.checked = !ghosts.checked;
+        ghosts.dispatchEvent(new Event("change"));
+      }
+    });
+    const soundButton = byId("sound");
+    soundButton.onclick = () => {
+      if (sound.enabled) {
+        sound.stop();
+        soundButton.textContent = "🔇 Sound";
+      } else {
+        sound.start();
+        soundButton.textContent = "🔊 Sound";
+      }
+      soundButton.classList.toggle("on", sound.enabled);
+    };
+    byId("mix").onclick = () => byId("mixer").classList.toggle("open");
+    for (const input of all<HTMLInputElement>("#mixer input")) {
+      input.oninput = () => {
+        sound.setVolume(input.dataset.bus as Volume, Number(input.value));
+        const label = input.nextElementSibling;
+        if (label) label.textContent = `${Math.round(Number(input.value) * 100)}%`;
+      };
+    }
+  }
+
+  /** Console helpers for screenshots and debugging. */
+  debug(): Record<string, unknown> {
+    return {
+      viewer: this,
+      pose: (p: THREE.Vector3Tuple, t: THREE.Vector3Tuple, fov?: number) => this.cameras.pose(p, t, fov),
+      camera: (mode: CameraMode) => this.cameras.set(mode),
+    };
+  }
+
+  // ---------------------------------------------------------------- the frame loop
+
+  private detectEvents(prev: F | null, f: F, height: number): void {
+    const { announcer, sound } = this.services;
+    const distance = this.cameras.distanceToVehicle();
+    if (!prev) {
+      const start = this.mission.attemptStart;
+      announcer.callout(start.callout);
+      // Only when someone starts an attempt, not on automatic loops.
+      if (!this.autoRestart) start.sound?.(sound, distance);
+      this.autoRestart = false;
+      return;
+    }
+    const context = { height, happened: (key: string) => this.happened.has(key) };
+    for (const ev of this.mission.events) {
+      if (ev.once && this.happened.has(ev.key)) continue;
+      if (!ev.happens(prev, f, context)) continue;
+      this.happened.add(ev.key);
+      if (ev.callout) announcer.callout(ev.callout, ev.tone ?? "");
+      ev.sound?.(sound, distance, prev, f);
+    }
+  }
+
+  private attemptEnded(f: F): void {
+    const { effects, sound, announcer } = this.services;
+    const spec = this.outcome(f.outcome);
+    if (!spec) return;
+    if (this.plan) {
+      this.supercutView.add(spec.tally);
+      if (spec.name === "landed") this.supercutView.heroLanded(this.t);
+    }
+    announcer.showBanner(spec.banner, spec.tone, this.plan && spec.name === "landed" ? this.supercutView.heroDetail() : undefined);
+    const where = this.model.group.getWorldPosition(new THREE.Vector3());
+    const vel = new THREE.Vector3(f.vx, f.vz, -f.vy);
+    const distance = this.services.stage.camera.position.distanceTo(where);
+    if (spec.effect === "none") return;
+    this.model.group.visible = false;
+    if (spec.effect === "splash") {
+      effects.splash(new THREE.Vector3(where.x, 0.5, where.z));
+      sound.splash(distance);
+    } else {
+      effects.explode(spec.effect === "explode-low" ? where.add(new THREE.Vector3(0, -8, 0)) : where, vel);
+      sound.explosion(distance);
+    }
+  }
+
+  private animate = (): void => {
+    requestAnimationFrame(this.animate);
+    const { stage, environment, effects, exhaust, sound, recorder, hud } = this.services;
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.elapsed += dt;
+    const run = this.run;
+    if (!run || !this.flight) {
+      stage.render();
+      return;
+    }
+    if (this.playing) this.t += dt * this.speed;
+    const testing = this.mode === "test" && this.live.active;
+    const f = testing ? this.live.frame(dt, this.playing, this.speed) : run.frame(this.flight, this.scenario, this.attempt, this.t, this.frame);
+    if (!f) {
+      stage.render();
+      return;
+    }
+    const params: ParamValues = testing ? this.live.params : this.scenarioParams();
+    if (testing) this.confidence = this.live.confidenceSeries;
+    this.model.setComHeight(this.mission.comHeight(f, params));
+    const readout = this.mission.readout(f, params);
+    this.landing.update(f, this.elapsed);
+    const wind = new THREE.Vector3(f.wind_x, f.wind_z, -f.wind_y);
+    environment.update(dt, this.elapsed, f.t + this.endHold, stage.camera.position, wind, this.landing.anchor(new THREE.Vector3()));
+    const airDensity = this.mission.airDensity(f, params);
+    this.model.update(f, dt, this.elapsed, airDensity, params);
+    environment.root.updateMatrixWorld(true);
+
+    if (f.index !== this.lastIndex) {
+      this.detectEvents(this.prev, f, readout.altitude);
+      this.prev = { ...f };
+      this.lastIndex = f.index;
+    }
+    const look = environment.look;
+    if (!f.ended && this.playing) {
+      exhaust.emit(this.model, this.landing, f, dt * this.speed, look.mars);
+      if (exhaust.puffs(this.model, f) && Math.random() < 0.08) sound.rcs(this.cameras.distanceToVehicle());
+    }
+
+    // The end of the attempt: effects and banner, then (after a pause) the next loop.
+    if (f.ended && !this.fired) {
+      this.fired = true;
+      this.attemptEnded(f);
+    }
+    if (f.ended) {
+      this.endHold += dt;
+      // In the supercut, the landings it points out may still be on their way down: wait for them.
+      const waiting = this.plan !== null && this.endHold < 25 && (this.ghosts.some((g) => g.label && !g.ended) || performance.now() - this.labelLandedAt < 4000);
+      if (recorder.active && this.endHold > 4.5 && !waiting) void this.finishRecording();
+      if (this.endHold > (this.plan ? 7 : 5) && !waiting) {
+        this.autoRestart = true;
+        this.restart();
+      }
+    }
+
+    if (!testing) {
+      for (const g of this.ghosts) {
+        const gf = run.frame(g.flight, this.scenario, g.attempt ?? this.attempt, this.t, this.ghostFrame);
+        if (!gf) continue;
+        g.model.update(gf, dt, this.elapsed, airDensity, params);
+        const spec = this.outcome(gf.outcome);
+        if (gf.ended && !g.ended) {
+          g.ended = true;
+          if (this.plan) this.ghostEnded(g, gf);
+        }
+        g.model.group.visible = !gf.ended || spec?.name === "landed";
+      }
+    }
+
+    if (this.playing) this.landing.emitEffects(dt * this.speed, exhaust.smoke);
+    exhaust.update(dt, wind);
+    effects.update(dt, wind);
+    this.cameras.update(dt);
+    if (testing && this.controls) {
+      const heading = this.cameras.headingDegrees();
+      if (heading !== null) this.controls.turn(heading);
+    }
+    hud.update(f, readout, this.confidence);
+    sound.update({
+      time: this.elapsed,
+      thrust: f.ended ? 0 : f.thrust,
+      distance: this.cameras.distanceToVehicle(),
+      airspeed: f.ended ? 0 : Math.hypot(f.vx - f.wind_x, f.vy - f.wind_y, f.vz - f.wind_z),
+      windSpeed: Math.hypot(f.wind_x, f.wind_y),
+      rain: look.rain,
+      waveHeight: look.waveHeight,
+      storm: look.storm,
+      timeScale: this.playing ? this.speed : 0,
+    });
+    stage.render();
+    recorder.capture();
+  };
+}
+

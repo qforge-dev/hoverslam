@@ -1,0 +1,171 @@
+// The supercut: every filmed attempt before the best model flies at once from the same starts, ending on
+// the best model's own landing. Of the landings before it only the first ever and two in between are
+// kept (the rest would pile up on the deck); failures are spread over training.
+
+import { formatCount, formatDuration, type Flight, type Run } from "@hoverslam/data";
+import { byId } from "./dom";
+import type { TallySpec } from "./mission";
+
+export interface Pick {
+  exam: number;
+  attempt: number;
+  /** A landing worth pointing out, e.g. "Checkpoint 33 · first landing ever". */
+  label?: string;
+}
+
+export interface SupercutPlan {
+  scenario: number;
+  /** The landing the camera follows; `none` when this scenario has no landing yet. */
+  hero: Pick & { none?: boolean };
+  first: Pick | null;
+  /** Everyone else on screen. */
+  others: Pick[];
+}
+
+const LANDED = 1;
+
+const landed = (run: Run, f: Flight, s: number, r: number) => run.outcomeOf(f, s, r) === LANDED;
+
+/** The landing a supercut ends on: the best model's, else the latest landing before it. */
+export function heroFor(run: Run, flights: readonly Flight[], s: number, best: number): Pick | null {
+  for (let e = Math.min(best, flights.length - 1); e >= 0; e--) {
+    const f = flights[e];
+    if (!f) continue;
+    for (let r = 0; r < f.R; r++) if (landed(run, f, s, r)) return { exam: e, attempt: r };
+  }
+  return null;
+}
+
+export function planSupercut(run: Run, flights: readonly Flight[], scenario: number, limit: number): SupercutPlan {
+  const best = run.bestExam;
+  const hero = heroFor(run, flights, scenario, best) ?? { exam: run.exams.length - 1, attempt: 0, none: true };
+  const failures: Pick[] = [];
+  const landings: Pick[] = [];
+  for (let e = 0; e < hero.exam; e++) {
+    const f = flights[e];
+    if (!f) continue;
+    for (let r = 0; r < f.R; r++) (landed(run, f, scenario, r) ? landings : failures).push({ exam: e, attempt: r });
+  }
+  const first = landings[0] ?? null;
+  const kept: Pick[] = [];
+  if (first) {
+    kept.push({ ...first, label: `Checkpoint ${first.exam + 1} · first landing ever` });
+    // The landings in between should touch down before the best model does, so the story ends on it.
+    const endOf = (p: Pick) => {
+      const f = flights[p.exam];
+      return f ? run.endOf(f, scenario, p.attempt) : 0;
+    };
+    const heroEnd = endOf(hero);
+    const before = landings.filter((l) => endOf(l) <= heroEnd);
+    const pool = before.length >= 2 ? before : landings;
+    for (const share of [1 / 3, 2 / 3]) {
+      const target = first.exam + share * (hero.exam - first.exam);
+      const pick = pool
+        .filter((l) => !kept.some((k) => k.exam === l.exam && k.attempt === l.attempt))
+        .sort((a, b) => Math.abs(a.exam - target) - Math.abs(b.exam - target))[0];
+      if (pick) kept.push({ ...pick, label: `Checkpoint ${pick.exam + 1} lands` });
+    }
+  }
+  const room = limit - kept.length;
+  const shown =
+    failures.length <= room
+      ? failures
+      : [...new Set(Array.from({ length: room }, (_, k) => Math.round((k / (room - 1)) * (failures.length - 1))))].map((i) => failures[i]).filter((p): p is Pick => !!p);
+  return { scenario, hero, first, others: [...shown, ...kept] };
+}
+
+/** The supercut's headline, tallies and video titles. */
+export class SupercutPresenter {
+  private readonly count = byId("sc-count");
+  private readonly sub = byId("sc-sub");
+  private readonly talliesEl = byId("sc-tallies");
+  readonly status = byId("sc-status");
+  private tallies: Record<string, number> = {};
+  /** Facts for the titles. */
+  private story = { count: 0, practice: 0, seconds: 0, hero: 0, landedAt: null as number | null };
+
+  constructor(
+    private readonly specs: readonly TallySpec[],
+    private readonly brand: string,
+  ) {}
+
+  /** A new plan: the headline numbers. practice: flights up to the hero; firstPractice: up to the first landing. */
+  show(run: Run, plan: SupercutPlan, practice: number, firstPractice: number): void {
+    const e = run.exam(plan.hero.exam);
+    this.story = { count: plan.others.length + 1, practice, seconds: e.seconds, hero: plan.hero.exam, landedAt: null };
+    this.count.textContent = `${this.story.count} attempts`;
+    this.sub.innerHTML = plan.hero.none
+      ? `No landing yet in ${run.scenario(plan.scenario).title.toLowerCase()}`
+      : `Filmed out of <b>~${formatCount(practice)} practice flights</b> up to the best model<br>` +
+        (plan.first ? `First landing after ~${formatCount(firstPractice)} flights (${formatDuration(run.exam(plan.first.exam).seconds)}) · ` : "") +
+        `best model after ${formatDuration(e.seconds)} of training`;
+  }
+
+  reset(): void {
+    this.tallies = Object.fromEntries(this.specs.map((t) => [t.key, 0]));
+    this.story.landedAt = null;
+    this.render();
+  }
+
+  add(tally: string): void {
+    if (!tally) return;
+    this.tallies[tally] = (this.tallies[tally] ?? 0) + 1;
+    this.render();
+  }
+
+  heroLanded(t: number): void {
+    this.story.landedAt = t;
+  }
+
+  /** The line under the banner when the best model lands. */
+  heroDetail(): string {
+    return `Best model · checkpoint ${this.story.hero + 1} · after ~${formatCount(this.story.practice)} practice flights · ${formatDuration(this.story.seconds)} of training`;
+  }
+
+  private render(): void {
+    this.talliesEl.innerHTML = this.specs.map((t) => `<span class="${t.tone}"><b>${this.tallies[t.key] ?? 0}</b>${t.label}</span>`).join("");
+  }
+
+  /** Titles burned into the recorded video, in Labqoat's style. */
+  readonly overlay = (ctx: CanvasRenderingContext2D, w: number, h: number): void => {
+    const s = w / 1080;
+    const { landedAt, practice, seconds, count } = this.story;
+    ctx.save();
+    const top = ctx.createLinearGradient(0, 0, 0, 360 * s);
+    top.addColorStop(0, "rgba(16,23,19,0.75)");
+    top.addColorStop(1, "rgba(16,23,19,0)");
+    ctx.fillStyle = top;
+    ctx.fillRect(0, 0, w, 360 * s);
+    ctx.fillStyle = "#a3aca4";
+    ctx.font = `500 ${26 * s}px "Geist Mono", monospace`;
+    ctx.fillText(`✳ ${this.brand}`, 60 * s, 96 * s);
+    ctx.fillStyle = "#f1f2e9";
+    ctx.font = `400 ${64 * s}px Geist, sans-serif`;
+    ctx.fillText(landedAt !== null ? "Best model lands." : "From the first try", 60 * s, 180 * s);
+    if (landedAt === null) ctx.fillText("to the best model", 60 * s, 252 * s);
+    ctx.fillStyle = "#b5d7b4";
+    ctx.font = `400 ${34 * s}px Geist, sans-serif`;
+    ctx.fillText(
+      landedAt !== null ? `After ~${formatCount(practice)} practice flights · ${formatDuration(seconds)} of training` : `${count} of ~${formatCount(practice)} practice flights · one AI pilot learning`,
+      60 * s,
+      (landedAt !== null ? 240 : 316) * s,
+    );
+    // Tallies along the bottom.
+    const bottom = ctx.createLinearGradient(0, h - 260 * s, 0, h);
+    bottom.addColorStop(0, "rgba(16,23,19,0)");
+    bottom.addColorStop(1, "rgba(16,23,19,0.8)");
+    ctx.fillStyle = bottom;
+    ctx.fillRect(0, h - 260 * s, w, 260 * s);
+    const colW = (w - 120 * s) / Math.max(this.specs.length, 1);
+    this.specs.forEach((t, i) => {
+      const x = 60 * s + i * colW;
+      ctx.fillStyle = t.color;
+      ctx.font = `400 ${72 * s}px Geist, sans-serif`;
+      ctx.fillText(String(this.tallies[t.key] ?? 0), x, h - 110 * s);
+      ctx.fillStyle = "#a3aca4";
+      ctx.font = `500 ${22 * s}px "Geist Mono", monospace`;
+      ctx.fillText(t.label.toUpperCase(), x, h - 66 * s);
+    });
+    ctx.restore();
+  };
+}

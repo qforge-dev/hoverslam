@@ -1,0 +1,235 @@
+"""Train boosters to land on Labqoat.
+
+    lab run --detach app.py::train --name pop1 --minutes 60          # a small population on one GPU
+    lab run --detach app.py::sweep --prefix wave2 --gpus 4           # VARIANTS spread over several GPUs
+    lab run --detach app.py::continue_best --prefix cont1            # keep training the best model
+
+Each agent's exam flights land in the `rocket-flights` volume as NAME-AGENT; fetch them for the
+viewer with `bun run fetch NAME-AGENT` (in apps/falcon-9-hoverslam).
+"""
+
+import asyncio
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from labqoat import Artifact, Checkpoint, Resources, RunContext, compute
+
+image = compute.Image.debian_slim(python_version="3.13").uv_sync(".")
+app = compute.App("labqoat-rl-rocket", image=image)
+flights = compute.Volume("rocket-flights")
+
+# Variants a sweep spreads over its GPUs, a few per GPU: one GPU's throughput is shared by its agents,
+# so few agents per GPU train deep and many GPUs train wide.
+VARIANTS: dict[str, dict[str, float]] = {
+    # Wave 2's best: faster curricula and a slightly higher learning rate; the rest explore around them.
+    "cur30fast-lr5": {"curriculum_threshold": 0.3, "curriculum_step": 0.02, "learning_rate": 5e-4},
+    "cur25fast": {"curriculum_threshold": 0.25, "curriculum_step": 0.02},
+    "cur30fast": {"curriculum_threshold": 0.3, "curriculum_step": 0.02},
+    "cur25fast-lr5": {"curriculum_threshold": 0.25, "curriculum_step": 0.02, "learning_rate": 5e-4},
+    "cur20fast": {"curriculum_threshold": 0.2, "curriculum_step": 0.02},
+    "cur30fast-lr7": {"curriculum_threshold": 0.3, "curriculum_step": 0.02, "learning_rate": 7e-4},
+    "cur35-lr5": {"curriculum_threshold": 0.35, "curriculum_step": 0.015, "learning_rate": 5e-4},
+    "cur25faster": {"curriculum_threshold": 0.25, "curriculum_step": 0.03},
+}
+POPULATION = dict(list(VARIANTS.items())[:2])
+
+# Settings to continue the best model with, one per GPU.
+CONTINUE: dict[str, dict[str, float]] = {
+    "base": {},  # as it was trained
+    "lr1": {"learning_rate": 1e-4},  # gentler steps: fine-tuning
+    "cur30fast": {"curriculum_threshold": 0.3, "curriculum_step": 0.02},  # harder weather sooner
+    "lr1-cur30": {"learning_rate": 1e-4, "curriculum_threshold": 0.3, "curriculum_step": 0.01},
+}
+
+
+@dataclass(frozen=True)
+class Meta:
+    """Where a saved training state stands."""
+
+    iteration: int
+    steps: int
+    seconds: float
+    next_exam: int
+
+
+@dataclass(frozen=True)
+class Trained:
+    """The best agent's final policy and every agent's last exam score."""
+
+    policy: Artifact
+    best: str  # flight-log directory of the best agent in the rocket-flights volume
+    steps: int
+    landing_rates: dict[str, float] = field(default_factory=dict)
+
+
+@app.function(
+    gpu="any",
+    gpu_memory=20000,
+    memory=16384,
+    timeout=86400,
+    queue_timeout=21600,
+    volumes={"/flights": flights},
+)
+def train(
+    context: RunContext,
+    name: str = "pop1",
+    minutes: float = 60.0,
+    max_steps: int = 0,
+    num_envs: int = 8192,
+    rollout: int = 32,
+    hidden: int = 256,
+    agents: dict[str, dict[str, float]] | None = None,
+    ranges: dict[str, list[float]] | None = None,
+    fixed: dict[str, float] | None = None,
+    resume: Checkpoint[Meta] | None = None,
+    warm_run: str = "",
+    warm_exam: str = "",
+    warm_checkpoint: str = "",
+    exam_growth: float = 1.12,
+) -> Trained:
+    """Train a population of agents with PPO on one GPU, recording every agent's exam flights."""
+    import logging
+    import math
+
+    import jax
+
+    from rocket import train as trainer
+    from rocket.exam import Recorder
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    logging.getLogger("rocket").info("JAX devices: %s", jax.devices())
+    population = agents or POPULATION
+    out = Path("/flights") / name
+    settings = trainer.Settings(
+        minutes=minutes,
+        max_steps=max_steps,
+        num_envs=num_envs,
+        rollout=rollout,
+        hidden=hidden,
+        seed=context.seed,
+        agents=population,
+        ranges=ranges or {},
+        fixed=fixed or {},
+        exam_growth=exam_growth,
+    )
+    state_path = context.scratch / "state.pkl"
+
+    # Continue a trained model: its weights from the exam files in the volume (WARM_RUN/WARM_EXAM), its
+    # exploration noise from a full training checkpoint, which the exam files leave out.
+    warm = None
+    if warm_run:
+        log_std = None
+        if warm_checkpoint:
+            try:
+                path, _ = context.checkpoints.restore(warm_checkpoint, metadata_type=Meta, destination=context.scratch / "warm.pkl")
+                log_std = trainer.find_log_std(path.read_bytes())
+            except Exception as error:  # noqa: BLE001 - any unreadable older state falls back to a typical trained noise
+                logging.getLogger("rocket").warning("No exploration noise from %s: %s", warm_checkpoint, error)
+        warm = trainer.load_warm_start(Path("/flights") / warm_run, warm_exam, log_std)
+        logging.getLogger("rocket").info("Warm start from %s/%s, log_std %s", warm_run, warm_exam, log_std)
+    dirs = dict(zip(population, trainer.agent_dirs(out, list(population))))
+
+    restored = None
+    if resume is not None:
+        path, meta = context.checkpoints.restore(resume.id, metadata_type=Meta, destination=state_path)
+        restored = trainer.load_state(path)
+        for d in dirs.values():  # exams recorded after this checkpoint will be flown again
+            recorder = Recorder(d, d.name, {})
+            recorder.index["exams"] = [e for e in recorder.index["exams"] if e["steps"] <= meta.steps]
+            recorder.flush()
+
+    track = context.training()
+    pending: dict[str, float] = {}
+
+    # Every Labqoat step below is the training iteration: environment steps pass 2^31 within an hour,
+    # beyond what a metric or checkpoint step can hold, so they are reported as a value instead.
+    def log_metrics(agent: str, metrics: dict[str, float], step: int) -> None:
+        context.log_metrics({f"train/{agent}/{k}": v for k, v in metrics.items() if not math.isnan(v)}, step=step)
+
+    def on_exam(agent: str, headline: dict[str, float], step: int) -> None:
+        track.validation(step, headline, group=agent)
+        pending[agent] = headline["landing_rate"]
+        if len(pending) == len(population):  # every agent flew this exam: rank the run by its best
+            track.validation(step, {"landing_rate": max(pending.values())})
+            pending.clear()
+            # The volume commits in the background every 30 s; no blocking commit per exam.
+
+    def save(ts, progress) -> None:
+        trainer.save_state(state_path, ts, progress)
+        meta = Meta(progress.iteration, progress.steps, progress.seconds, progress.next_exam)
+        context.checkpoints.publish(state_path, meta, step=progress.iteration, key=f"checkpoint-{progress.iteration}")
+
+    _, progress, heads = trainer.run(
+        settings, out, log_metrics=log_metrics, on_exam=on_exam, save=save, resume=restored, warm=warm
+    )
+    flights.commit()
+    best = max(heads, key=lambda k: heads[k]["landing_rate"])
+    last = max(dirs[best].glob("exam_*.policy.bin"))
+    policy = context.assets.publish(
+        last, media_type="application/octet-stream", name="policy.bin", step=progress.iteration
+    )
+    return Trained(
+        policy=policy,
+        best=dirs[best].name,
+        steps=progress.steps,
+        landing_rates={k: h["landing_rate"] for k, h in heads.items()},
+    )
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def sweep(
+    context: RunContext, prefix: str = "wave3", gpus: int = 4, per_gpu: int = 2, minutes: float = 120.0
+) -> dict[str, float]:
+    """Spread VARIANTS over several GPUs, PER_GPU agents on each, all training at the same time."""
+    names = list(VARIANTS)
+
+    async def one(i: int) -> Trained:
+        chosen = {n: VARIANTS[n] for n in (names[(i * per_gpu + j) % len(names)] for j in range(per_gpu))}
+        handle = await context.runs.with_options(key=f"{prefix}/{i}", seed=int(context.seed) + 1000 * i).submit_async(
+            train, name=f"{prefix}g{i}", minutes=minutes, agents=chosen
+        )
+        return await handle.result_async()
+
+    done = await asyncio.gather(*(one(i) for i in range(gpus)), return_exceptions=True)
+    results: dict[str, float] = {}
+    for i, r in enumerate(done):
+        if not isinstance(r, BaseException):
+            results.update({f"{prefix}g{i}-{agent}": rate for agent, rate in r.landing_rates.items()})
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def continue_best(
+    context: RunContext,
+    prefix: str = "cont1",
+    gpu_model: str = "a10g",
+    minutes: float = 120.0,
+    warm_run: str = "first-flight",
+    warm_exam: str = "exam_0052",
+    warm_checkpoint: str = "491db808-4fd6-4349-915e-f046badbe2c4",
+) -> dict[str, float]:
+    """Keep training the best model on one GPU per CONTINUE setting, all at the same time."""
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
+
+    async def one(i: int, label: str) -> Trained:
+        handle = await context.runs.with_options(key=f"{prefix}/{label}", seed=int(context.seed) + 1000 * i, resources=gpu).submit_async(
+            train,
+            name=f"{prefix}-{label}",
+            minutes=minutes,
+            agents={label: CONTINUE[label]},
+            warm_run=warm_run,
+            warm_exam=warm_exam,
+            warm_checkpoint=warm_checkpoint,
+            exam_growth=1.05,  # the continuation starts at billions of steps: exams every 5% keep the timeline dense
+        )
+        return await handle.result_async()
+
+    done = await asyncio.gather(*(one(i, label) for i, label in enumerate(CONTINUE)), return_exceptions=True)
+    results = {f"{prefix}-{label}": r.landing_rates[label] for label, r in zip(CONTINUE, done) if not isinstance(r, BaseException)}
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results
