@@ -61,9 +61,11 @@ function worst(name: string, ported: number | readonly number[], python: number 
 }
 
 describe("parity with the Python physics", () => {
-  test("flies the recorded cases from every ending", () => {
+  test("covers landing, crashing, losing control and the transonic range", () => {
     const endings = Object.values(recorded.cases).map((c) => OUTCOME_NAMES[c.frames.at(-1)!.outcome as number]);
-    expect(new Set(endings)).toEqual(new Set(["landed", "crashed", "lost"]));
+    for (const ending of ["landed", "crashed", "lost"] as const) expect(endings).toContain(ending);
+    const fastest = Math.max(...Object.values(recorded.cases).flatMap((c) => c.frames.map((f) => Math.hypot(...(f.vel as number[])))));
+    expect(fastest).toBeGreaterThan(330);
   });
 
   for (const [name, c] of Object.entries(recorded.cases)) {

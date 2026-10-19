@@ -26,7 +26,7 @@ export const DRONESHIP_VOCABULARY: ControlsVocabulary = {
     throttle_lag: "Throttle lag", gimbal_range: "Engine gimbal", gimbal_rate: "Gimbal speed",
     thrust_misalignment: "Engine misalignment", isp: "Engine efficiency (Isp)", ignition_delay: "Ignition delay",
     max_ignitions: "Engine ignitions", thrust_noise: "Thrust jitter", grid_fin_authority: "Grid fin power",
-    fin_rate: "Grid fin speed", rcs_thrust: "Thruster force", rcs_gas: "Thruster gas",
+    fin_rate: "Grid fin speed", fin_stall_angle: "Grid fin stall angle", rcs_thrust: "Thruster force", rcs_gas: "Thruster gas",
     start_altitude: "Start height", start_speed: "Start descent speed", start_offset: "Start distance from ship",
     start_lateral_speed: "Start sideways speed", start_tilt: "Start tilt", start_spin: "Start tumble",
     gps_noise: "GPS noise", velocity_noise: "Velocity noise", attitude_noise: "Attitude noise",

@@ -3,7 +3,7 @@
 // changes under it. Keep the two in step; tests/droneship.test.ts checks the port against recorded flights.
 
 import {
-  Aerodynamics, add, advanceWeather, airDensity, clamp, col, cross, dot, FLYING, mtv, mul, mv, norm, quatMul, quatToMat, rad, startAir,
+  Aerodynamics, add, advanceWeather, airDensity, clamp, col, cross, dot, FLYING, mtv, mul, mv, norm, quatMul, quatToMat, rad, speedOfSound, startAir,
   startMicroburst, StandardRandom, sub, windAt,
   type CoreFrame, type Mat3, type Quat, type Random, type Simulator, type Vec2, type Vec3, type WeatherState,
 } from "@hoverslam/sim";
@@ -25,7 +25,10 @@ export const MAX_TIME = 60.0;
 const LATENCY_SLOTS = 5;
 export const CONTROL_DT = PHYSICS_DT * SUBSTEPS;
 /** The booster as the air sees it. */
-export const BODY = new Aerodynamics({ length: LENGTH, axialArea: 12.0, lateralArea: LENGTH * 2 * RADIUS, cpFraction: 0.62, finArea: 6.0, finDrop: 1 });
+export const BODY = new Aerodynamics({
+  length: LENGTH, axialArea: 12.0, lateralArea: LENGTH * 2 * RADIUS, cpFraction: 0.62, cpBroadside: 0.5, crossflowDrag: 1.2,
+  finArea: 6.0, finDrop: 1, finMaxDeflection: rad(20), finStallFalloff: rad(4),
+});
 const FEET: readonly Vec2[] = [[LEG_SPAN, 0], [-LEG_SPAN, 0], [0, LEG_SPAN], [0, -LEG_SPAN]];
 
 export const Outcome = { FLYING, LANDED: 1, CRASHED: 2, TIPPED: 3, SPLASHED: 4, LOST: 5, TIMEOUT: 6 } as const;
@@ -420,7 +423,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     const burnt = Math.min((thrust / (P.isp * G0)) * dt, s.fuel);
 
     const vAirB = mtv(rot, sub(s.vel, windAt(s.pos[2], s.t, s, P)));
-    const aero = BODY.loads(vAirB, airDensity(s.pos[2], P), s.fins, h, s.comXY, P);
+    const aero = BODY.loads(vAirB, airDensity(s.pos[2], P), speedOfSound(s.pos[2]), s.fins, h, s.comXY, P);
     force = add(force, mv(rot, aero.drag));
     torque = add(torque, aero.dragTorque);
     force = add(force, mv(rot, aero.fins));

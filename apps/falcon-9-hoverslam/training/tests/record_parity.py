@@ -90,6 +90,12 @@ CASES = {
         engine_after=1.5,
         gain=1.0,
     ),
+    "transonic": Case(
+        at={"pos": [0.0, 0.0, 5800.0], "vel": [25.0, 0.0, -330.0], "quat": tilt(3, 0.0), "omega": [0.0, 0.02, 0.0]},
+        engine_after=6.0,
+        gain=0.8,
+        seconds=20.0,
+    ),
     "gentle": Case(
         overrides={"wind_speed": 6, "wind_direction": 200},
         at={"pos": [40.0, 30.0, 2500.0], "vel": [-3.0, -2.0, -150.0], "quat": tilt(2, 4.0)},

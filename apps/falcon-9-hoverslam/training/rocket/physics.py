@@ -5,6 +5,7 @@ the world frame is z-up with the droneship's mean position at the origin, and th
 booster's body frame has +z pointing from the engine to the grid fins.
 """
 
+import math
 from typing import NamedTuple
 
 import jax
@@ -21,6 +22,10 @@ FIN_AREA = 6.0  # effective grid fin area, m²
 AXIAL_AREA = 12.0  # frontal area with legs folded, m²
 LATERAL_AREA = LENGTH * 2 * RADIUS
 CP_FRACTION = 0.62  # centre of pressure of lateral drag, fraction of length from the engine
+CP_BROADSIDE = 0.5  # where it moves to with the air arriving side on
+CROSSFLOW_DRAG = 1.2  # drag coefficient of a cylinder in crossflow
+FIN_MAX_DEFLECTION = math.radians(20)  # grid fin deflection at a command of 1
+FIN_STALL_FALLOFF = math.radians(4)  # how quickly lift drops past the stall
 DECK_HEIGHT = 3.0  # deck above the barge's still waterline (freeboard), m
 G0 = 9.80665
 # Propellant left for landing lies at the bottoms of the RP-1 (low) and LOX (higher) tanks.
@@ -241,6 +246,12 @@ def air_density(z: jax.Array, prm: jax.Array) -> jax.Array:
     return p_(prm, "air_density") * jnp.exp(-jnp.maximum(z, 0.0) / p_(prm, "scale_height"))
 
 
+def speed_of_sound(z: jax.Array) -> jax.Array:
+    """In the standard atmosphere: 340 m/s at sea level, falling as the air cools 6.5 K per km up to 11 km."""
+    temperature = 288.15 - 0.0065 * jnp.clip(z, 0.0, 11000.0)
+    return jnp.sqrt(1.4 * 287.05 * temperature)
+
+
 def wind_at(z: jax.Array, t: jax.Array, s: State) -> jax.Array:
     """Wind velocity at altitude z: sheared, veering mean wind plus gusts, turbulence, updrafts, microburst."""
     prm = s.params
@@ -294,25 +305,69 @@ class AeroLoads(NamedTuple):
     fins_torque: jax.Array  # (3,)
 
 
+def smoothstep(x: jax.Array) -> jax.Array:
+    """0 below 0, 1 above 1, an S-curve between."""
+    x = jnp.clip(x, 0.0, 1.0)
+    return x * x * (3 - 2 * x)
+
+
+def drag_rise(mach: jax.Array) -> jax.Array:
+    """Body drag relative to subsonic: it climbs 60% through the transonic range, M 0.75 to 1.1."""
+    return 1 + 0.6 * smoothstep((mach - 0.75) / 0.35)
+
+
+def fin_choke(mach: jax.Array) -> jax.Array:
+    """Grid fin effectiveness relative to subsonic: the cells choke near Mach 1 and lose half their bite."""
+    return 1 - 0.5 * smoothstep((mach - 0.75) / 0.15) * (1 - smoothstep((mach - 1.1) / 0.2))
+
+
+def fin_lift(alpha: jax.Array, stall: jax.Array) -> jax.Array:
+    """Lift of a grid fin at angle of attack `alpha` (rad), 1 at full deflection: linear up to `stall`,
+    then it drops to 60% within a few degrees and fades towards broadside."""
+    slope = 1 / FIN_MAX_DEFLECTION
+    beyond = jnp.abs(alpha) - stall
+    post = slope * stall * (0.6 + 0.4 * jnp.exp(-beyond / FIN_STALL_FALLOFF)) * jnp.maximum(jnp.cos(beyond), 0.0)
+    return jnp.where(beyond <= 0, slope * alpha, jnp.sign(alpha) * post)
+
+
 def aerodynamics(
-    v_air_b: jax.Array, air: jax.Array, fins: jax.Array, h: jax.Array, com_xy: jax.Array, prm: jax.Array
+    v_air_b: jax.Array,
+    air: jax.Array,
+    sound: jax.Array,
+    fins: jax.Array,
+    h: jax.Array,
+    com_xy: jax.Array,
+    prm: jax.Array,
 ) -> AeroLoads:
     """Drag and grid fin loads for air flowing past at v_air_b (body frame, the stage's velocity through
-    the air), density `air`, fin deflections `fins` (-1..1) and centre of mass h above the engine plane."""
+    the air), density `air`, speed of sound `sound`, fin deflections `fins` (-1..1) and centre of mass h
+    above the engine plane. A port of packages/sim/src/aerodynamics.ts; keep the two in step."""
     cx, cy = com_xy
     speed = jnp.linalg.norm(v_air_b) + 1e-6
-    cd = p_(prm, "drag_coefficient")
-    # Axial and lateral drag; the lateral part acts at the centre of pressure.
+    mach = speed / sound
+    # Angle of attack: 0 with the air arriving along the axis from the base, as falling engine first.
+    side2 = (v_air_b[0] ** 2 + v_air_b[1] ** 2) / (speed * speed)  # sin² of it
+    cd = p_(prm, "drag_coefficient") * drag_rise(mach)
+    # Axial drag, and side drag that grows towards a cylinder's crossflow drag as the stage turns broadside;
+    # the side drag acts at a centre of pressure that moves from CP_FRACTION towards the middle.
+    cd_side = cd + (CROSSFLOW_DRAG - cd) * side2
     axial = -0.5 * air * cd * AXIAL_AREA * speed * v_air_b[2]
-    lateral = -0.5 * air * cd * LATERAL_AREA * speed * v_air_b[:2]
-    cp_r = jnp.array([-cx, -cy, CP_FRACTION * LENGTH - h])
+    lateral = -0.5 * air * cd_side * LATERAL_AREA * speed * v_air_b[:2]
+    cp = (CP_FRACTION + (CP_BROADSIDE - CP_FRACTION) * side2) * LENGTH
+    cp_r = jnp.array([-cx, -cy, cp - h])
     lateral_b = jnp.array([lateral[0], lateral[1], 0.0])
     drag_b = jnp.array([lateral[0], lateral[1], axial])
-    # Grid fins work only with air flowing up past them (engine-first descent).
-    flow = jnp.clip(-v_air_b[2] / speed, 0.0, 1.0)
+    # Each pair of grid fins meets the air at its deflection plus the airflow's sideways angle in its plane,
+    # and stalls past fin_stall_angle. They only work with air flowing up past them (engine-first descent),
+    # fading out as the flow turns broadside.
+    w = -v_air_b  # the air as the stage feels it
+    inflow = jnp.arctan2(w[:2], w[2])
+    alpha = fins * FIN_MAX_DEFLECTION + inflow
+    lift = fin_lift(alpha, jnp.deg2rad(p_(prm, "fin_stall_angle")))
+    reach = jnp.clip(4 * w[2] / speed, 0.0, 1.0)
     q = 0.5 * air * speed**2
-    fin_force = p_(prm, "grid_fin_authority") * q * FIN_AREA * flow
-    fins_b = jnp.array([fins[0] * fin_force, fins[1] * fin_force, 0.0])
+    fin_force = p_(prm, "grid_fin_authority") * q * FIN_AREA * reach * fin_choke(mach)
+    fins_b = jnp.array([lift[0] * fin_force, lift[1] * fin_force, 0.0])
     fin_r = jnp.array([-cx, -cy, LENGTH - h - 1.0])
     return AeroLoads(drag_b, jnp.cross(cp_r, lateral_b), fins_b, jnp.cross(fin_r, fins_b))
 
@@ -403,7 +458,8 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
 
     # Aerodynamics: drag and grid fins.
     v_air_b = rot.T @ (s.vel - wind_at(s.pos[2], s.t, s))
-    aero = aerodynamics(v_air_b, air_density(s.pos[2], prm), fins, h, s.com_xy, prm)
+    air = air_density(s.pos[2], prm)
+    aero = aerodynamics(v_air_b, air, speed_of_sound(s.pos[2]), fins, h, s.com_xy, prm)
     force = force + rot @ aero.drag
     torque_b = torque_b + aero.drag_torque
     force = force + rot @ aero.fins

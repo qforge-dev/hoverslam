@@ -490,6 +490,16 @@
   "help": "How fast the fins reach their commanded angle"
  },
  {
+  "name": "fin_stall_angle",
+  "group": "controls",
+  "unit": "deg",
+  "nominal": 22,
+  "easy": 26,
+  "lo": 16,
+  "hi": 28,
+  "help": "Grid fin angle to the airflow where lift breaks down"
+ },
+ {
   "name": "rcs_thrust",
   "group": "controls",
   "unit": "N",

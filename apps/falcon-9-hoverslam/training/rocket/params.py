@@ -85,6 +85,7 @@ PARAMS: tuple[Param, ...] = (
     # Control surfaces
     Param('grid_fin_authority', 'controls', 'x', 1, 1.2, 0.6, 1.4, 'Grid fin effectiveness'),
     Param('fin_rate', 'controls', '1/s', 3, 4, 1.5, 4, 'How fast the fins reach their commanded angle'),
+    Param('fin_stall_angle', 'controls', 'deg', 22, 26, 16, 28, 'Grid fin angle to the airflow where lift breaks down'),
     Param('rcs_thrust', 'controls', 'N', 4000, 5000, 2000, 6000, 'Cold gas thruster force'),
     Param('rcs_gas', 'controls', 's', 30, 60, 10, 60, 'Cold gas budget, in seconds of full firing'),
     # Initial conditions

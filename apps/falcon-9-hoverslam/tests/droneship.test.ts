@@ -72,7 +72,7 @@ describe("droneship simulator", () => {
   });
 
   const run = join(here, "../public/runs/first-flight");
-  test.skipIf(!existsSync(join(run, "exam_0052.policy.bin")))("lands, tips and splashes as recorded when the best model flies", () => {
+  test.skipIf(!existsSync(join(run, "exam_0052.policy.bin")))("flies as recorded when a trained model flies", () => {
     const recorded = read<{ exam: string; cases: Record<string, FlightCase> }>("fixtures/model-flights.json");
     const index = JSON.parse(readFileSync(join(run, "index.json"), "utf8")) as { policy_layout: TensorLayout[] };
     const policy = Policy.fromBuffer(readFileSync(join(run, `${recorded.exam}.policy.bin`)).buffer as ArrayBuffer, index.policy_layout);

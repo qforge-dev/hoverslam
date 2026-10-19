@@ -34,6 +34,11 @@ export function airDensity(z: number, P: Params<AtmosphereParam>): number {
   return P.air_density * Math.exp(-Math.max(z, 0) / P.scale_height);
 }
 
+/** In the standard atmosphere: 340 m/s at sea level, falling as the air cools 6.5 K per km up to 11 km. */
+export function speedOfSound(z: number): number {
+  return Math.sqrt(1.4 * 287.05 * (288.15 - 0.0065 * clamp(z, 0, 11000)));
+}
+
 /** The wind at height z (m) and time t (s), in the simulator frame. */
 export function windAt(z: number, t: number, w: WeatherState, P: Params<AtmosphereParam>): Vec3 {
   const storm = P.storm;

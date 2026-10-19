@@ -14,7 +14,7 @@ export const DRONESHIP_PARAMS = [
   "leg_stiffness", "leg_damping", "leg_crush_speed",
   "max_thrust", "min_throttle", "throttle_lag", "gimbal_range", "gimbal_rate", "thrust_misalignment", "isp", "ignition_delay",
   "max_ignitions", "thrust_noise",
-  "grid_fin_authority", "fin_rate", "rcs_thrust", "rcs_gas",
+  "grid_fin_authority", "fin_rate", "fin_stall_angle", "rcs_thrust", "rcs_gas",
   "start_altitude", "start_speed", "start_offset", "start_lateral_speed", "start_tilt", "start_spin",
   "gps_noise", "velocity_noise", "attitude_noise", "sensor_latency", "gps_dropout", "actuator_noise",
 ] as const;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { advanceWeather, airDensity, mulberry32, norm, StandardRandom, startMicroburst, windAt, type AtmosphereParam, type Params, type WeatherState } from "../src";
+import { advanceWeather, airDensity, speedOfSound, mulberry32, norm, StandardRandom, startMicroburst, windAt, type AtmosphereParam, type Params, type WeatherState } from "../src";
 
 const CALM: Params<AtmosphereParam> = {
   air_density: 1.225, scale_height: 8500, storm: 0, wind_speed: 0, wind_shear: 0.14, wind_direction: 0, wind_veer: 0,
@@ -12,6 +12,14 @@ describe("air density", () => {
     expect(airDensity(0, CALM)).toBe(1.225);
     expect(airDensity(8500, CALM)).toBeCloseTo(1.225 / Math.E, 12);
     expect(airDensity(-5, CALM)).toBe(1.225);
+  });
+});
+
+describe("speed of sound", () => {
+  test("is 340 m/s at sea level and falls with the temperature up to 11 km", () => {
+    expect(speedOfSound(0)).toBeCloseTo(340.3, 1);
+    expect(speedOfSound(11000)).toBeCloseTo(295.1, 1);
+    expect(speedOfSound(20000)).toBe(speedOfSound(11000));
   });
 });
 
