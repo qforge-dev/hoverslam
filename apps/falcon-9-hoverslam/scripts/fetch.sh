@@ -5,5 +5,6 @@ set -euo pipefail
 name="${1:?usage: fetch.sh NAME}"
 cd "$(dirname "$0")/.."
 mkdir -p "public/runs/$name"
-lab volume get rocket-flights "$name" "public/runs/$name"
+# The Labqoat project is set in training/pyproject.toml.
+(cd training && lab volume get rocket-flights "$name" "../public/runs/$name")
 echo "Fetched $name into public/runs/$name"
