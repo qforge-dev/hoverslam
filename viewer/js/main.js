@@ -7,7 +7,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { World } from "./world.js";
 import { Booster, Effects, Particles, FOOT_DROP } from "./booster.js";
-import { Run, listRuns, findMilestones, formatSteps, formatDuration, OUTCOME_NAMES, MILESTONE_KINDS } from "./data.js";
+import { Run, listRuns, findMilestones, formatSteps, formatDuration, OUTCOME_NAMES, MILESTONE_KINDS, practiceFlights, pilotParameters, formatCount } from "./data.js";
 import { LearningPanel, SCENARIO_COLORS } from "./charts.js";
 import { WorldControls } from "./controls.js";
 import { Sound } from "./audio.js";
@@ -238,10 +238,13 @@ async function buildSupercut(scenarioIndex = null) {
   const e = run.exams[hero.exam];
   supercut.steps = e.steps;
   supercut.seconds = e.seconds;
+  // The attempts on screen are the ones the exams filmed; training flew far more in between.
+  supercut.practice = practiceFlights(run, hero.exam);
   $("sc-count").textContent = `${supercut.count} attempts`;
-  $("sc-sub").textContent = hero.none
+  $("sc-sub").innerHTML = hero.none
     ? `No landing yet in ${run.scenarios[s].title.toLowerCase()} · ${formatSteps(e.steps)} steps`
-    : `First landing after ${formatDuration(e.seconds)} of training · ${formatSteps(e.steps)} steps` + (supercut.skipped ? ` · ${supercut.skipped} more not shown` : "");
+    : `Filmed out of <b>~${formatCount(supercut.practice)} practice flights</b> before the first landing<br>` +
+      `${formatDuration(e.seconds)} of training · ${formatSteps(e.steps)} steps` + (supercut.skipped ? ` · ${supercut.skipped} more filmed, not shown` : "");
   state.speed = 1;
   $("speed").value = "1";
   state.playing = true;
@@ -302,7 +305,7 @@ function drawVideoOverlay(ctx, w, h) {
   if (!supercut.landedAt) ctx.fillText("the first landing", 60 * s, 252 * s);
   ctx.fillStyle = "#b5d7b4";
   ctx.font = `400 ${34 * s}px Geist, sans-serif`;
-  ctx.fillText(supercut.landedAt ? `After ${supercut.count - 1} failed attempts · ${formatDuration(supercut.seconds)} of training` : `${supercut.count} attempts · one AI pilot learning`, 60 * s, (supercut.landedAt ? 240 : 316) * s);
+  ctx.fillText(supercut.landedAt ? `After ~${formatCount(supercut.practice)} practice flights · ${formatDuration(supercut.seconds)} of training` : `${supercut.count} of ~${formatCount(supercut.practice)} practice flights · one AI pilot learning`, 60 * s, (supercut.landedAt ? 240 : 316) * s);
   // Tallies along the bottom.
   const bottom = ctx.createLinearGradient(0, h - 260 * s, 0, h);
   bottom.addColorStop(0, "rgba(16,23,19,0)");
@@ -418,6 +421,11 @@ async function loadRun(name) {
   $("scenario").innerHTML = pickable(run).map(([s, i]) => `<option value="${i}">${s.title}</option>`).join("");
   $("exam").max = run.exams.length - 1;
   state.milestones = findMilestones(run);
+  // The model in one line: its size, how much it practised, and on what.
+  const best = run.index.best_exam ?? run.exams.length - 1;
+  $("model-facts").textContent =
+    `${formatCount(pilotParameters(run))}-parameter neural pilot · ~${formatCount(practiceFlights(run, best))} practice flights · ` +
+    `${formatDuration(run.exams[best].seconds)} on one GPU`;
   renderMilestones();
   state.scenario = 0;
   await run.loadScenario(0);

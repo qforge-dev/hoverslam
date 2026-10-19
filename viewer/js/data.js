@@ -240,6 +240,33 @@ export function findMilestones(run) {
   return found.sort((a, b) => a.exam - b.exam || Object.keys(MILESTONE_KINDS).indexOf(a.kind) - Object.keys(MILESTONE_KINDS).indexOf(b.kind));
 }
 
+// How many practice flights the model had flown by a checkpoint. Training logs steps, not flights, so this
+// divides the steps between exams by how long flights lasted then (the exams' mean flight time): an estimate.
+export function practiceFlights(run, upto) {
+  const inside = run.scenarios.filter((s) => s.in_training).map((s) => s.key);
+  const dt = 0.05; // the flight computer's step
+  let total = 0, previous = 0;
+  for (const e of run.exams.slice(0, upto + 1)) {
+    const seconds = inside.reduce((a, k) => a + (e.stats[k]?.flight_time ?? 0), 0) / inside.length;
+    total += (e.steps - previous) / Math.max(seconds / dt, 1);
+    previous = e.steps;
+  }
+  return total;
+}
+
+// The weights of the part that flies (the actor; the critic only judges during training).
+export function pilotParameters(run) {
+  return (run.index.policy_layout ?? [])
+    .filter((p) => p.name.startsWith("actor."))
+    .reduce((a, p) => a + p.shape.reduce((x, y) => x * y, 1), 0);
+}
+
+export function formatCount(n) {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e4) return `${Math.round(n / 1e3)}k`;
+  return `${Math.round(n)}`;
+}
+
 export function formatSteps(n) {
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
   if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;

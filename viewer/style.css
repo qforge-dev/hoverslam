@@ -41,6 +41,8 @@ button i { font-style: normal; opacity: 0.5; margin-left: 6px; font-size: 10px; 
 .wordmark b { font-weight: 400; }
 .brand .eyebrow { margin-top: 4px; display: flex; align-items: center; gap: 6px; }
 .brand .eyebrow select { padding: 3px 6px; font-size: 11px; }
+.brand .eyebrow.facts { margin-top: 3px; font-size: 10px; letter-spacing: 0.1em; color: rgba(163, 172, 164, 0.75); }
+#sc-sub b { font-weight: 500; color: var(--paper); }
 .modes { flex: 1; display: flex; justify-content: center; gap: 2px; }
 .modes button { padding: 9px 16px; font-size: 12px; }
 .mission { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: auto; }
