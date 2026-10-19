@@ -36,10 +36,11 @@ flights = compute.Volume("catch-flights")
 # A catch attempt runs 30 to 90 s of 50 ms steps: a discount of 0.998 looks about 25 s ahead.
 _CURRICULUM = {"curriculum_threshold": 0.3, "curriculum_step": 0.02, "gamma": 0.998}
 # Pilots trained from scratch, one per GPU: label -> (PPO settings, network width). Both step the curriculum up at
-# 30% successes and ease the learning rate to a tenth by the end; `wide` has a 512-wide network.
+# 30% successes and ease the learning rate to a tenth by the end, with steps gentler than Falcon 9's: a catch is
+# decided by a few tens of centimetres. `wide` has a 512-wide network and smaller steps still.
 SCRATCH: dict[str, tuple[dict[str, float], int]] = {
-    "base": (_CURRICULUM | {"lr_decay": 0.1}, 256),
-    "wide": (_CURRICULUM | {"lr_decay": 0.1}, 512),
+    "base": (_CURRICULUM | {"learning_rate": 2e-4, "lr_decay": 0.1}, 256),
+    "wide": (_CURRICULUM | {"learning_rate": 1.5e-4, "lr_decay": 0.1}, 512),
 }
 
 

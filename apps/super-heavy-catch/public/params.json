@@ -34,7 +34,7 @@
   "group": "wind",
   "unit": "m/s",
   "nominal": 5,
-  "easy": 0,
+  "easy": 2,
   "lo": 0,
   "hi": 15,
   "help": "Mean wind 10 m above the ground: the onshore sea breeze (§7)"
@@ -74,7 +74,7 @@
   "group": "wind",
   "unit": "m/s",
   "nominal": 1,
-  "easy": 0,
+  "easy": 0.5,
   "lo": 0,
   "hi": 6,
   "help": "Spread of slow horizontal gusts"
@@ -594,7 +594,7 @@
   "group": "start",
   "unit": "m",
   "nominal": 1500,
-  "easy": 0,
+  "easy": 30,
   "lo": 200,
   "hi": 3000,
   "help": "Horizontal distance offshore from the catch point (§4, §10, estimated)"
@@ -614,7 +614,7 @@
   "group": "start",
   "unit": "m/s",
   "nominal": 20,
-  "easy": 0,
+  "easy": 3,
   "lo": 0,
   "hi": 60,
   "help": "Horizontal speed at the start"
@@ -624,7 +624,7 @@
   "group": "start",
   "unit": "deg",
   "nominal": 3,
-  "easy": 0,
+  "easy": 1,
   "lo": 0,
   "hi": 10,
   "help": "Tilt from vertical at the start"
@@ -634,7 +634,7 @@
   "group": "start",
   "unit": "deg/s",
   "nominal": 0.5,
-  "easy": 0,
+  "easy": 0.2,
   "lo": 0,
   "hi": 3,
   "help": "Tumble rate at the start"
@@ -644,7 +644,7 @@
   "group": "start",
   "unit": "deg",
   "nominal": 10,
-  "easy": 0,
+  "easy": 5,
   "lo": 0,
   "hi": 90,
   "help": "Roll error at the start: how far the catch pins are turned from facing the arms"
@@ -654,7 +654,7 @@
   "group": "sensors",
   "unit": "m",
   "nominal": 0.3,
-  "easy": 0,
+  "easy": 0.1,
   "lo": 0,
   "hi": 3,
   "help": "Position measurement noise"
@@ -664,7 +664,7 @@
   "group": "sensors",
   "unit": "m/s",
   "nominal": 0.1,
-  "easy": 0,
+  "easy": 0.05,
   "lo": 0,
   "hi": 0.8,
   "help": "Velocity measurement noise"
@@ -674,7 +674,7 @@
   "group": "sensors",
   "unit": "deg",
   "nominal": 0.1,
-  "easy": 0,
+  "easy": 0.05,
   "lo": 0,
   "hi": 1,
   "help": "Attitude measurement noise"
