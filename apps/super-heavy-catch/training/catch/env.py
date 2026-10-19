@@ -335,6 +335,18 @@ def roll_error(s: State) -> jax.Array:
     return jnp.arccos(jnp.clip(across, 0.0, 1.0))
 
 
+def profile_error(s: State, target_rel: jax.Array, height: jax.Array, go: jax.Array) -> jax.Array:
+    """(sideways, vertical) error from the approach the real catches fly: a hover-slam down to 30 m above the rails,
+    then a slow final descent (0.8 m/s at the rails, 5.3 m/s at 30 m), closing on the target sideways meanwhile."""
+    v_target_z = -jnp.minimum(jnp.where(go, 0.8, 1.5) + 0.15 * jnp.minimum(height, 30.0) + jnp.sqrt(2 * 10.0 * jnp.maximum(height - 30.0, 0.0)), 350.0)
+    v_target_h = -target_rel * 0.12
+    v_target_h = v_target_h * jnp.minimum(1.0, 80.0 / (jnp.linalg.norm(v_target_h) + 1e-6))
+    # Right at the rails a metre per second too fast decides between a catch and a crushed pin: the vertical error
+    # weighs ten times more there than high up.
+    vertical_scale = 30 - 27 * jnp.exp(-height / 10)
+    return jnp.stack([jnp.linalg.norm(s.vel[:2] - v_target_h) / 20, jnp.abs(s.vel[2] - v_target_z) / vertical_scale])
+
+
 def potential(s: State) -> jax.Array:
     """How good the situation looks; rewards are its improvements (potential shaping), as Falcon 9's.
 
@@ -354,11 +366,7 @@ def potential(s: State) -> jax.Array:
     target_rel = jnp.where(go, rel[:2], abort_rel)
     height = jnp.where(go, jnp.maximum(rel[2], 0.0), jnp.maximum(s.pos[2] + ph.GROUND_ELEVATION, 0.0))
     dist = jnp.linalg.norm(target_rel)
-    # A hover-slam down to 30 m above the rails, then a slow final descent: 0.8 m/s at the rails, 5.3 m/s at 30 m.
-    v_target_z = -jnp.minimum(jnp.where(go, 0.8, 1.5) + 0.15 * jnp.minimum(height, 30.0) + jnp.sqrt(2 * 10.0 * jnp.maximum(height - 30.0, 0.0)), 350.0)
-    v_target_h = -target_rel * 0.12
-    v_target_h = v_target_h * jnp.minimum(1.0, 80.0 / (jnp.linalg.norm(v_target_h) + 1e-6))
-    v_err = jnp.linalg.norm(s.vel[:2] - v_target_h) / 20 + jnp.abs(s.vel[2] - v_target_z) / 30
+    v_err = profile_error(s, target_rel, height, go).sum()
     near = 1 + 3 * jnp.exp(-height / 50)
     tilt = ph.tilt_of(s.quat)
     roll = jnp.where(go, (0.3 + 2 * jnp.exp(-height / 150)) * roll_error(s) / 0.5, 0.0)
@@ -381,6 +389,15 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     prm = s.params
     go = s.go > 0
     r = new_potential - old_potential - 0.3 * s.propellant_used / 10000 - 0.01
+    # Every step spent off the approach profile above the catch zone costs: potential shaping alone cannot make a
+    # pilot that looks ~25 s ahead prefer an attempt to hovering out the clock. Below the zone's 25 m, waiting for
+    # the arms is free.
+    go_ = s.go > 0
+    rel_ = relative(s)
+    height_ = jnp.where(go_, jnp.maximum(rel_[2], 0.0), jnp.maximum(s.pos[2] + ph.GROUND_ELEVATION, 0.0))
+    target_ = jnp.where(go_, rel_[:2], s.pos[:2] - jnp.array(ABORT_XY))
+    err = profile_error(s, target_, height_, go_)
+    r = r - jnp.where(height_ > 25.0, 0.03 * jnp.minimum(err[1], 1.0) + 0.01 * jnp.minimum(err[0], 1.0), 0.0)
     rel = relative(s)
     across = jnp.abs(rel[0] * ph.TOWER_V[0] + rel[1] * ph.TOWER_V[1])
     along = jnp.abs(rel[0] * ph.TOWER_U[0] + rel[1] * ph.TOWER_U[1])
@@ -396,7 +413,7 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     # hovering until the clock runs out is no way out. The pins reaching the rails gently but out of the catch's
     # limits still earns a little: it was nearly a catch.
     cost = 5.0 + jnp.minimum(speed, 40.0) / 4 + jnp.where((outcome == STRUCK) | (outcome == MOUNT) | (outcome == TIMEOUT), 5.0, 0.0)
-    nearly = jnp.where(outcome == SLID, 3 * jnp.exp(-sink), 0.0)
+    nearly = jnp.where(outcome == SLID, 3 * jnp.exp(-sink / 1.5), 0.0)
     failed = (outcome != FLYING) & ~caught & ~splashed
     return r + jnp.where(caught, catch_bonus, 0.0) + jnp.where(splashed, splash_bonus, 0.0) + jnp.where(failed, nearly - cost, 0.0)
 

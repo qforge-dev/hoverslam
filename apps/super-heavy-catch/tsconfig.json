@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": ["bun"] },
-  "include": ["src", "tests"]
+  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["bun"] },
+  "include": ["src", "scripts", "tests"]
 }

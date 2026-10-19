@@ -4,8 +4,8 @@
 
 import * as THREE from "three";
 import {
-  findMilestones, formatCount, formatDuration, formatSteps, practiceFlights,
-  type Flight, type Milestone, type Run, type RunStore,
+  findMilestones, formatCount, formatDuration, formatSteps, LANDING, practiceFlights,
+  type Flight, type Milestone, type Run, type RunStore, type SuccessWords,
 } from "@hoverslam/data";
 import { Policy, type CoreFrame, type Params, type ParamTable } from "@hoverslam/sim";
 import type { Sound, Volume } from "./audio";
@@ -99,6 +99,8 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
   private elapsed = 0;
   private readonly clock = new THREE.Clock();
   private worldTimer: ReturnType<typeof setTimeout> | null = null;
+  /** How the mission names success. */
+  private readonly success: SuccessWords;
 
   constructor(
     private readonly mission: Mission<F, S, Params<Name>>,
@@ -106,6 +108,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     private readonly services: ViewerServices,
   ) {
     const { stage, environment, effects, sound, keyboard, help } = services;
+    this.success = mission.success ?? LANDING;
     this.landing = mission.createSite(environment);
     this.model = mission.createVehicle(environment.root);
     effects.setSurface((p) => this.landing.surfaceAt(p));
@@ -118,8 +121,8 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       shake: () => effects.shake,
     };
     this.cameras = new CameraDirector(stage.camera, stage.canvas, keyboard, subject, help);
-    this.learning = new LearningPanel({ ...mission.learning, kinds: mission.milestones.kinds }, (i) => void this.setExam(i));
-    this.timeline = new Timeline(mission.milestones.kinds, (i) => void this.setExam(i));
+    this.learning = new LearningPanel({ ...mission.learning, kinds: mission.milestones.kinds, success: this.success }, (i) => void this.setExam(i));
+    this.timeline = new Timeline(mission.milestones.kinds, (i) => void this.setExam(i), this.success);
     this.supercutView = new SupercutPresenter(mission.tallies, mission.brand);
     this.live = new LiveFlight(mission.simulator, params.values());
     stage.onResize(() => this.learning.draw());
@@ -164,7 +167,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     const run = await this.services.runs.open<F>(name);
     this.run = run;
     byId("scenario", HTMLSelectElement).innerHTML = this.pickable(run).map(([i, title]) => `<option value="${i}">${title}</option>`).join("");
-    this.milestones = findMilestones(run, this.mission.milestones.book, Object.keys(this.mission.milestones.kinds));
+    this.milestones = findMilestones(run, this.mission.milestones.book, Object.keys(this.mission.milestones.kinds), this.success.stat);
     // The model in one line: its size, how much it practised, and on what.
     const best = run.bestExam;
     byId("model-facts").textContent =
@@ -441,7 +444,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       if (now - this.lastBoom > 220) sound.explosion(distance * 1.5, GHOST_LOUDNESS);
     }
     this.lastBoom = now;
-    if (g.label && spec.name === "landed") {
+    if (g.label && spec.name === this.success.outcome) {
       this.services.announcer.callout(g.label, "good");
       this.labelLandedAt = now;
     }
@@ -604,9 +607,9 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     if (!spec) return;
     if (this.plan) {
       this.supercutView.add(spec.tally);
-      if (spec.name === "landed") this.supercutView.heroLanded(this.t);
+      if (spec.name === this.success.outcome) this.supercutView.heroLanded(this.t);
     }
-    announcer.showBanner(spec.banner, spec.tone, this.plan && spec.name === "landed" ? this.supercutView.heroDetail() : undefined);
+    announcer.showBanner(spec.banner, spec.tone, this.plan && spec.name === this.success.outcome ? this.supercutView.heroDetail() : undefined);
     const where = this.model.group.getWorldPosition(new THREE.Vector3());
     const vel = new THREE.Vector3(f.vx, f.vz, -f.vy);
     const distance = this.services.stage.camera.position.distanceTo(where);
@@ -686,7 +689,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
           g.ended = true;
           if (this.plan) this.ghostEnded(g, gf);
         }
-        g.model.group.visible = !gf.ended || spec?.name === "landed";
+        g.model.group.visible = !gf.ended || spec?.name === this.success.outcome;
       }
     }
 

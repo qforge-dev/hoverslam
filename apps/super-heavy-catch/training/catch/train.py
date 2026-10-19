@@ -36,7 +36,7 @@ def main() -> None:
         num_envs=args.num_envs,
         rollout=args.rollout,
         seed=args.seed,
-        agents={f"s{i}": {"curriculum_threshold": 0.3, "curriculum_step": 0.02} for i in range(args.agents)},
+        agents={f"s{i}": {"curriculum_threshold": 0.3, "curriculum_step": 0.02, "gamma": 0.998} for i in range(args.agents)},
         exam_min_gap=max(args.num_envs * args.rollout * 4, 100_000),
     )
     noise = None if args.warm_log_std is None else np.full(E.ACTION_SIZE, args.warm_log_std)

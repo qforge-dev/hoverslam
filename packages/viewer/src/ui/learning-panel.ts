@@ -3,7 +3,7 @@
 // checkpoint, click jumps the 3D view to it. What the outcome and strategy views show comes from the
 // mission.
 
-import { formatDuration, formatSteps, type Milestone, type MilestoneKind, type Run, type ScenarioStats } from "@hoverslam/data";
+import { formatDuration, formatSteps, LANDING, type Milestone, type MilestoneKind, type Run, type ScenarioStats, type SuccessWords } from "@hoverslam/data";
 import { byId, store } from "../dom";
 
 // Muted, distinguishable hues that sit with Labqoat's sage-and-paper palette.
@@ -31,14 +31,16 @@ export interface LearningPanelConfig {
   readonly outcomes: readonly OutcomeSeries[];
   readonly metrics: readonly StrategyMetric[];
   readonly kinds: Readonly<Record<string, MilestoneKind>>;
+  /** How the mission names success (landing, when left out). */
+  readonly success?: SuccessWords;
 }
 
 type View = "skill" | "outcomes" | "strategy";
-const VIEWS: Record<View, string> = {
-  skill: "How often it lands, in every exam scenario, with the training curriculum behind it",
-  outcomes: "How each exam attempt ends: watch the ways of failing give way to landings",
-  strategy: "How it flies the scenario: when it lights the engine, how hard it lands, how much fuel it saves",
-};
+const views = (w: SuccessWords): Record<View, string> => ({
+  skill: `How often it ${w.itDoes}, in every exam scenario, with the training curriculum behind it`,
+  outcomes: `How each exam attempt ends: watch the ways of failing give way to ${w.nouns}`,
+  strategy: w === LANDING ? "How it flies the scenario: when it lights the engine, how hard it lands, how much fuel it saves" : "How it flies the scenario: when it lights the engines, how it arrives, how much propellant it saves",
+});
 const isView = (v: string | undefined): v is View => v === "skill" || v === "outcomes" || v === "strategy";
 
 const MONO = '"Geist Mono", ui-monospace, monospace';
@@ -115,10 +117,13 @@ export class LearningPanel {
   private focus = 0;
   private viewerScenario = -1;
 
+  private readonly words: SuccessWords;
+
   constructor(
     private readonly config: LearningPanelConfig,
     private readonly onSeek: (exam: number) => void,
   ) {
+    this.words = config.success ?? LANDING;
     const saved = prefs.get<string>("view", "skill");
     this.view = isView(saved) ? saved : "skill";
     this.hidden = {
@@ -172,7 +177,7 @@ export class LearningPanel {
   render(): void {
     if (!this.run) return;
     for (const b of document.querySelectorAll<HTMLElement>("[data-view]")) b.classList.toggle("on", b.dataset.view === this.view);
-    this.caption.textContent = VIEWS[this.view];
+    this.caption.textContent = views(this.words)[this.view];
     this.renderKpis(this.run);
     this.renderLegend(this.run);
     this.draw();
@@ -192,7 +197,7 @@ export class LearningPanel {
     const exam = this.exam;
     const sc = run.scenario(this.focus);
     const e = run.exam(exam);
-    const rate = (i: number) => run.exams[i]?.stats[sc.key]?.landing_rate ?? 0;
+    const rate = (i: number) => run.exams[i]?.stats[sc.key]?.[this.words.stat] ?? 0;
     const now = rate(exam);
     const delta = exam > 0 ? now - rate(exam - 1) : 0;
     let best = 0;
@@ -204,10 +209,10 @@ export class LearningPanel {
       }
     }
     const trained = run.scenarios.filter((s) => s.in_training);
-    const overall = trained.reduce((a, s) => a + (e.stats[s.key]?.landing_rate ?? 0), 0) / Math.max(trained.length, 1);
+    const overall = trained.reduce((a, s) => a + (e.stats[s.key]?.[this.words.stat] ?? 0), 0) / Math.max(trained.length, 1);
     const arrow = Math.abs(delta) < 0.005 ? "" : `<i class="${delta > 0 ? "up" : "down"}">${delta > 0 ? "▲" : "▼"} ${Math.round(100 * Math.abs(delta))}</i>`;
     this.kpis.innerHTML = [
-      [`${pct(now)}${arrow}`, `${sc.title} lands`],
+      [`${pct(now)}${arrow}`, `${sc.title} ${this.words.scenarioDoes}`],
       [pct(best), best > 0 ? `best so far · ckpt ${bestAt + 1}` : "best so far"],
       [pct(overall), "all trained scenarios"],
       [pct(e.difficulty), "curriculum level"],
@@ -232,7 +237,7 @@ export class LearningPanel {
     let html = "";
     if (this.view === "skill") {
       html += `<div class="lc-quick"><button data-quick="all">All</button><button data-quick="trained">Trained</button><button data-quick="none">None</button></div>`;
-      html += run.scenarios.map((s, i) => chip(s.key, colorOf(i), s.title, pct(e.stats[s.key]?.landing_rate ?? 0), !s.in_training)).join("");
+      html += run.scenarios.map((s, i) => chip(s.key, colorOf(i), s.title, pct(e.stats[s.key]?.[this.words.stat] ?? 0), !s.in_training)).join("");
       html += `<button class="chip${this.curriculum ? "" : " off"}" data-curriculum title="The difficulty the self-paced curriculum trains at"><em class="area"></em><span>Curriculum</span><b>${pct(e.difficulty)}</b></button>`;
     } else if (this.view === "outcomes") {
       const st = this.focusStats(run, this.exam);
@@ -484,7 +489,7 @@ export class LearningPanel {
     run.scenarios.forEach((s, i) => {
       if (this.hidden.skill.has(s.key)) return;
       const color = colorOf(i);
-      const values = smoothed(run.exams.map((e) => e.stats[s.key]?.landing_rate ?? 0), this.smooth);
+      const values = smoothed(run.exams.map((e) => e.stats[s.key]?.[this.words.stat] ?? 0), this.smooth);
       const focus = this.highlight ? this.highlight === s.key : i === this.focus;
       this.path(g, run, cell, values, { color, width: focus ? 2.6 : 1.4, alpha: this.highlight && !focus ? 0.25 : focus ? 1 : 0.7, dash: s.in_training ? [] : [4, 3] });
       dots.push([values, color]);
@@ -618,7 +623,7 @@ export class LearningPanel {
     let rows = "";
     if (this.view === "skill") {
       rows = run.scenarios
-        .map((s, k) => ({ s, k, v: e.stats[s.key]?.landing_rate ?? 0 }))
+        .map((s, k) => ({ s, k, v: e.stats[s.key]?.[this.words.stat] ?? 0 }))
         .filter(({ s }) => !this.hidden.skill.has(s.key))
         .sort((a, b) => b.v - a.v)
         .map(({ s, k, v }) => row(colorOf(k), s.title, pct(v)))
@@ -630,7 +635,7 @@ export class LearningPanel {
     } else {
       const st = this.focusStats(run, i);
       rows = this.config.metrics.filter((m) => !this.hidden.strategy.has(m.key)).map((m) => row(m.color, m.title, st[m.key] !== undefined ? m.format(st[m.key] ?? 0) : "–")).join("");
-      rows += row("#b5d7b4", "Lands", pct(st.landing_rate ?? 0));
+      rows += row("#b5d7b4", this.words.title, pct(st[this.words.stat] ?? 0));
     }
     const ms = this.milestones
       .map((m, n) => ({ m, n }))

@@ -3,7 +3,7 @@
 // (watching training, flying the model live, the supercut) works from this.
 
 import type * as THREE from "three";
-import type { MilestoneBook, MilestoneKind } from "@hoverslam/data";
+import type { MilestoneBook, MilestoneKind, SuccessWords } from "@hoverslam/data";
 import type { CoreFrame, Simulator } from "@hoverslam/sim";
 import type { Sound } from "./audio";
 import type { Surface } from "./effects";
@@ -108,6 +108,8 @@ export interface Mission<F extends CoreFrame, S, P extends ParamValues> {
   readonly paramNames: readonly string[];
   /** Indexed by outcome code. */
   readonly outcomes: readonly OutcomeSpec[];
+  /** How the mission names success (landing, when left out). */
+  readonly success?: SuccessWords;
   readonly tallies: readonly TallySpec[];
   /** Called out (and maybe heard) as an attempt begins. */
   readonly attemptStart: { readonly callout: string; sound?(sound: Sound, distance: number): void };

@@ -28,12 +28,33 @@ export interface Milestone {
   readonly exam: number;
 }
 
+/** How a mission names success: its outcome, the exam statistic of its rate, and the words for it. */
+export interface SuccessWords {
+  /** The outcome that is a success, e.g. "landed". */
+  readonly outcome: string;
+  /** The exam statistic holding the success rate, e.g. "landing_rate". */
+  readonly stat: string;
+  /** What attempts do when they succeed, as in "40% of exam attempts land", and what "it" does, as in "how often it lands". */
+  readonly attemptsDo: string;
+  readonly itDoes: string;
+  /** What a scenario does, as in "Calm day lands", and its heading, as in "Lands 40%". */
+  readonly scenarioDoes: string;
+  readonly title: string;
+  /** The plural noun, as in "failing gives way to landings". */
+  readonly nouns: string;
+}
+
+export const LANDING: SuccessWords = { outcome: "landed", stat: "landing_rate", attemptsDo: "land", itDoes: "lands", scenarioDoes: "lands", title: "Lands", nouns: "landings" };
+
 /** What a rule book can ask about a run. */
 export class MilestoneContext {
   /** Keys of the scenarios training practised. */
   readonly trained: readonly string[];
 
-  constructor(private readonly scenarios: readonly ScenarioRecord[]) {
+  constructor(
+    private readonly scenarios: readonly ScenarioRecord[],
+    private readonly stat: string = LANDING.stat,
+  ) {
     this.trained = scenarios.filter((s) => s.in_training).map((s) => s.key);
   }
 
@@ -50,9 +71,14 @@ export class MilestoneContext {
     return exam.stats[key] ?? {};
   }
 
-  /** Whether more than `share` of the scenario's attempts landed. */
+  /** Whether more than `share` of the scenario's attempts succeeded (landed, for the droneship). */
   lands(exam: ExamRecord, key: string, share = 0): boolean {
-    return (this.stats(exam, key).landing_rate ?? 0) > share;
+    return this.rate(exam, key) > share;
+  }
+
+  /** The scenario's success rate at a checkpoint. */
+  rate(exam: ExamRecord, key: string): number {
+    return this.stats(exam, key)[this.stat] ?? 0;
   }
 
   /** How many trained scenarios had a landing. */
@@ -62,16 +88,16 @@ export class MilestoneContext {
 
   /** The landing rate averaged over the trained scenarios. */
   trainedLandingRate(exam: ExamRecord): number {
-    return this.trained.reduce((a, k) => a + (this.stats(exam, k).landing_rate ?? 0), 0) / Math.max(this.trained.length, 1);
+    return this.trained.reduce((a, k) => a + this.rate(exam, k), 0) / Math.max(this.trained.length, 1);
   }
 }
 
 export type MilestoneBook = (context: MilestoneContext) => readonly MilestoneRule[];
 
 /** Every milestone the run reached, in training order; at one checkpoint, in the order of `kindOrder`. */
-export function findMilestones(run: Run, book: MilestoneBook, kindOrder: readonly string[]): Milestone[] {
+export function findMilestones(run: Run, book: MilestoneBook, kindOrder: readonly string[], stat: string = LANDING.stat): Milestone[] {
   const found: Milestone[] = [];
-  for (const rule of book(new MilestoneContext(run.scenarios))) {
+  for (const rule of book(new MilestoneContext(run.scenarios, stat))) {
     const exam = run.exams.findIndex((e) => {
       try {
         return rule.reached(e);

@@ -4,8 +4,24 @@
     {
       "name": "viewer",
       "runtimeExecutable": "bun",
-      "runtimeArgs": ["run", "--cwd", "apps/falcon-9-hoverslam", "dev"],
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "apps/falcon-9-hoverslam",
+        "dev"
+      ],
       "port": 8765
+    },
+    {
+      "name": "catch-viewer",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "apps/super-heavy-catch",
+        "dev"
+      ],
+      "port": 8766
     }
   ]
 }

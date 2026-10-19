@@ -1,7 +1,7 @@
 // The training timeline: the checkpoint slider with its milestone marks, the checkpoint label, and the
 // numbered list of milestones.
 
-import { formatDuration, formatSteps, type Milestone, type MilestoneKind, type Run } from "@hoverslam/data";
+import { formatDuration, formatSteps, LANDING, type Milestone, type MilestoneKind, type Run, type SuccessWords } from "@hoverslam/data";
 import { byId } from "../dom";
 
 export class Timeline {
@@ -15,6 +15,7 @@ export class Timeline {
   constructor(
     private readonly kinds: Readonly<Record<string, MilestoneKind>>,
     private readonly onSeek: (exam: number) => void,
+    private readonly words: SuccessWords = LANDING,
   ) {
     this.slider.oninput = () => onSeek(Number(this.slider.value));
   }
@@ -48,7 +49,7 @@ export class Timeline {
       `<b>Checkpoint ${exam + 1}</b> / ${run.exams.length} · ${formatSteps(e.steps)} steps · ` +
       `${formatDuration(e.seconds)} of training · curriculum ${(100 * e.difficulty).toFixed(0)}%`;
     const s = e.stats[run.scenario(scenario).key] ?? {};
-    this.score.textContent = `${Math.round(100 * (s.landing_rate ?? 0))}% of ${run.index.seeds} exam attempts land`;
+    this.score.textContent = `${Math.round(100 * (s[this.words.stat] ?? 0))}% of ${run.index.seeds} exam attempts ${this.words.attemptsDo}`;
     const reached = milestones.filter((m) => m.exam <= exam);
     const latest = reached.at(-1);
     for (const li of this.list.querySelectorAll<HTMLElement>("li[data-exam]")) {
