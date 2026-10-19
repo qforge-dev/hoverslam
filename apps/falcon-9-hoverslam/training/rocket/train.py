@@ -152,7 +152,7 @@ def run(
     log_metrics: Callable[[str, dict[str, float], int], None] = lambda agent, metrics, step: None,
     on_exam: Callable[[str, dict[str, float], int], None] = lambda agent, headline, step: None,
     save: Callable[[ppo.TrainState, Progress], None] | None = None,
-    save_every_minutes: float = 10.0,
+    save_every_minutes: float = 30.0,  # a full training state to Labqoat for resuming; exams are separate
     resume: tuple[ppo.TrainState, Progress] | None = None,
     warm: WarmStart | None = None,
 ) -> tuple[ppo.TrainState, Progress, dict[str, dict[str, float]]]:
