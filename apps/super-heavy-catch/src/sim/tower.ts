@@ -7,7 +7,7 @@
 // so u points from the tower to the launch mount (the way the arms reach) and v across the arms.
 
 import { clamp, rad, type Vec2, type Vec3 } from "@hoverslam/sim";
-import { PIN_HEIGHT, RADIUS } from "./booster";
+import { LENGTH, PIN_HEIGHT, RADIUS } from "./booster";
 
 export interface TowerGeometry {
   /** Direction from the tower's centre to the mount, rad from east anticlockwise. */
@@ -28,8 +28,10 @@ export interface TowerGeometry {
   readonly closedFace: number;
   /** How far each arm swings out when fully open. */
   readonly openAngle: number;
-  /** Gap kept by the bumpers when an arm closes onto the booster's skin. */
+  /** Gap kept by the bumpers when an arm closes onto the booster's skin... */
   readonly bumper: number;
+  /** ...and how far they give before the skin is pressed into the steel: deeper is a strike. */
+  readonly bumperTravel: number;
   /** Height of the rails' top with the carriage at its catch position. */
   readonly railTop: number;
   /** How far the carriage can travel below and above its catch position. */
@@ -58,6 +60,7 @@ export const PAD_1: TowerGeometry = {
   closedFace: RADIUS + 0.1,
   openAngle: rad(15),
   bumper: 0.1,
+  bumperTravel: 0.4,
   railTop: MOUNT_TOP + MOUNT_CLEARANCE + PIN_HEIGHT,
   carriageRange: [-60, 30],
   shoreDistance: 420,
@@ -202,6 +205,21 @@ export class Tower {
     if (c > r) return open;
     const theta = Math.asin(c / r) - Math.atan2(d, a);
     return clamp(theta / g.openAngle, 0, open);
+  }
+
+  /**
+   * Opening at which a closing arm first meets the booster anywhere in its depth: where the booster's axis (from
+   * `base` along `up`) crosses the arm's top and bottom, whichever stops it first.
+   */
+  bodyStall(base: Vec3, up: Vec3, side: 0 | 1, carriage: number, open: number): number {
+    const top = this.g.railTop + carriage;
+    let stall = 0;
+    for (const z of [top, top - this.g.armDepth]) {
+      const t = (z - base[2]) / Math.max(up[2], 0.1);
+      if (t < 0 || t > LENGTH) continue;
+      stall = Math.max(stall, this.stallOpening([base[0] + up[0] * t, base[1] + up[1] * t, z], side, carriage, open));
+    }
+    return stall;
   }
 
   private world(local: Vec2): Vec2 {

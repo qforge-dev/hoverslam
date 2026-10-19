@@ -291,7 +291,8 @@ def judge(s: State) -> tuple[jax.Array, State]:
     outcome = jnp.where(first != ph.AIR, down, outcome)
 
     hit_arm = lambda p, r, top: jnp.any(jax.vmap(lambda pose: ph.touches_arm(p, r, pose, top))(poses))
-    struck = jnp.any(jax.vmap(lambda p: ph.touches_tower(p, ph.RADIUS) | hit_arm(p, ph.RADIUS, rail_top))(axis))
+    # The arms' bumpers give a little before the skin meets their steel.
+    struck = jnp.any(jax.vmap(lambda p: ph.touches_tower(p, ph.RADIUS) | hit_arm(p, ph.RADIUS - ph.BUMPER_TRAVEL, rail_top))(axis))
     struck = struck | jnp.any(jax.vmap(lambda p: ph.touches_tower(p, 0.0) | hit_arm(p, 0.0, rail_top))(fin_tips))
     struck = struck | jnp.any(jax.vmap(lambda p: ph.touches_tower(p, 0.0) | hit_arm(p, 0.0, rail_top - ph.CONTACT_BAND))(pins))
     outcome = jnp.where(struck, STRUCK, outcome)
@@ -303,8 +304,9 @@ def judge(s: State) -> tuple[jax.Array, State]:
     touching = jnp.any(on_rail)
     sink = -s.vel[2]
     drift = jnp.hypot(s.vel[0], s.vel[1])
-    centre = ph.pin_centre(s)
-    held = (s.arm_open[0] <= ph.stall_opening(centre, 0, jnp.ones(())) + 0.02) & (s.arm_open[1] <= ph.stall_opening(centre, 1, jnp.ones(())) + 0.02)
+    up = rot[:, 2]
+    one = jnp.ones(())
+    held = (s.arm_open[0] <= ph.body_stall(s.pos, up, 0, s.carriage, one) + 0.02) & (s.arm_open[1] <= ph.body_stall(s.pos, up, 1, s.carriage, one) + 0.02)
     steady = (
         (sink <= p_(prm, "catch_sink_speed"))
         & (drift <= p_(prm, "catch_drift_speed"))
@@ -336,10 +338,12 @@ def roll_error(s: State) -> jax.Array:
 def potential(s: State) -> jax.Array:
     """How good the situation looks; rewards are its improvements (potential shaping), as Falcon 9's.
 
-    The vertical target follows a constant-deceleration profile down to a gentle 0.8 m/s at the rails, so falling fast
-    high up is fine and the reward teaches a late, hard landing burn, then a slow, precise descent onto the arms.
+    The vertical target follows a constant-deceleration profile down to 30 m above the rails, then slows to a gentle
+    0.8 m/s at the rails, so falling fast high up is fine and the reward teaches a late, hard landing burn, then a
+    slow, precise descent onto the arms, as the real catches fly.
     Near the arms the pins must lie across them and be centred between them; the catch box is tight across the arms
-    (the pins overhang the rails by 0.4 m) and loose along them. With the catch called off, the target is a soft
+    (the pins overhang the rails by 0.4 m) and loose along them. Arms closed around the booster count as progress:
+    they only close around a booster waiting in the catch zone. With the catch called off, the target is a soft
     touchdown on the water offshore instead.
     """
     go = s.go > 0
@@ -350,7 +354,8 @@ def potential(s: State) -> jax.Array:
     target_rel = jnp.where(go, rel[:2], abort_rel)
     height = jnp.where(go, jnp.maximum(rel[2], 0.0), jnp.maximum(s.pos[2] + ph.GROUND_ELEVATION, 0.0))
     dist = jnp.linalg.norm(target_rel)
-    v_target_z = -jnp.minimum(jnp.sqrt(2 * 10.0 * height) + jnp.where(go, 0.8, 1.5), 350.0)
+    # A hover-slam down to 30 m above the rails, then a slow final descent: 0.8 m/s at the rails, 5.3 m/s at 30 m.
+    v_target_z = -jnp.minimum(jnp.where(go, 0.8, 1.5) + 0.15 * jnp.minimum(height, 30.0) + jnp.sqrt(2 * 10.0 * jnp.maximum(height - 30.0, 0.0)), 350.0)
     v_target_h = -target_rel * 0.12
     v_target_h = v_target_h * jnp.minimum(1.0, 80.0 / (jnp.linalg.norm(v_target_h) + 1e-6))
     v_err = jnp.linalg.norm(s.vel[:2] - v_target_h) / 20 + jnp.abs(s.vel[2] - v_target_z) / 30
@@ -358,7 +363,9 @@ def potential(s: State) -> jax.Array:
     tilt = ph.tilt_of(s.quat)
     roll = jnp.where(go, (0.3 + 2 * jnp.exp(-height / 150)) * roll_error(s) / 0.5, 0.0)
     precise = jnp.where(go, jnp.exp(-height / 30) * (jnp.minimum(jnp.abs(across), 5.0) + jnp.minimum(jnp.abs(along), 10.0) / 5), 0.0)
-    return -(dist / 100 + v_err + near * tilt / 0.6 + jnp.linalg.norm(s.omega) * 0.5 + jnp.sqrt(height) / 5 + roll + precise)
+    # The arms close only around a booster waiting in the catch zone: holding it there until they have is progress.
+    embraced = jnp.where(go, 1.5 * (1 - 0.5 * (s.arm_open[0] + s.arm_open[1])), 0.0)
+    return embraced - (dist / 100 + v_err + near * tilt / 0.6 + jnp.linalg.norm(s.omega) * 0.5 + jnp.sqrt(height) / 5 + roll + precise)
 
 
 def final_info(s: State) -> jax.Array:
@@ -373,7 +380,7 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     catch growing with precision, gentleness, steadiness and propellant left, or graded costs for every failure."""
     prm = s.params
     go = s.go > 0
-    r = new_potential - old_potential - 0.3 * s.propellant_used / 10000 - 0.005
+    r = new_potential - old_potential - 0.3 * s.propellant_used / 10000 - 0.01
     rel = relative(s)
     across = jnp.abs(rel[0] * ph.TOWER_V[0] + rel[1] * ph.TOWER_V[1])
     along = jnp.abs(rel[0] * ph.TOWER_U[0] + rel[1] * ph.TOWER_U[1])
@@ -385,10 +392,11 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     splash_bonus = 10 + 3 * jnp.exp(-speed / 2) + 3 * left
     caught = go & (outcome == CAUGHT)
     splashed = ~go & (outcome == SPLASHDOWN)
-    # Failures cost more the faster they happen; striking the tower or the mount wrecks the pad and costs most. The
-    # pins reaching the rails gently but out of the catch's limits still earns a little: it was nearly a catch.
-    cost = 5.0 + jnp.minimum(speed, 40.0) / 4 + jnp.where((outcome == STRUCK) | (outcome == MOUNT), 3.0, 0.0)
-    nearly = jnp.where(outcome == SLID, 2 * jnp.exp(-sink), 0.0)
+    # Failures cost more the faster they happen; striking the tower or the mount wrecks the pad and costs most, and
+    # hovering until the clock runs out is no way out. The pins reaching the rails gently but out of the catch's
+    # limits still earns a little: it was nearly a catch.
+    cost = 5.0 + jnp.minimum(speed, 40.0) / 4 + jnp.where((outcome == STRUCK) | (outcome == MOUNT) | (outcome == TIMEOUT), 5.0, 0.0)
+    nearly = jnp.where(outcome == SLID, 3 * jnp.exp(-sink), 0.0)
     failed = (outcome != FLYING) & ~caught & ~splashed
     return r + jnp.where(caught, catch_bonus, 0.0) + jnp.where(splashed, splash_bonus, 0.0) + jnp.where(failed, nearly - cost, 0.0)
 

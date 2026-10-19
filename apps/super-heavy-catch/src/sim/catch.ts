@@ -457,7 +457,7 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
   /**
    * The tower moves as its pilot commands, within its limits: the carriage at up to carriage_speed within its
    * travel, each arm across its full swing in arm_close_time. With the catch called off the arms stay open. A closing
-   * arm stops where its bumpers meet the booster's skin.
+   * arm stops where its bumpers first meet the booster's skin, anywhere in its depth.
    */
   private towerLogic(s: CatchState, action: readonly number[], P: CatchParams, dt: number): void {
     const a = TOWER_ACTIONS.map((_, i) => clamp((action[i] ?? 0) + P.tower_actuator_noise * this.rng.gaussian(), -1, 1));
@@ -465,12 +465,12 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     const carriage = clamp(s.carriage + a[0]! * P.carriage_speed * dt, lo, hi);
     s.carriageRate = (carriage - s.carriage) / dt;
     s.carriage = carriage;
-    const axis = pinCentre(s);
+    const up = col(quatToMat(s.quat), 2);
     const before: Vec2 = [s.armOpen[0], s.armOpen[1]];
     ([0, 1] as const).forEach((k) => {
       const wanted = s.go > 0 ? -a[k + 1]! : 1;
       let open = clamp(s.armOpen[k] + (wanted * dt) / P.arm_close_time, 0, 1);
-      if (open < s.armOpen[k]) open = Math.max(open, this.tower.stallOpening(axis, k, s.carriage, s.armOpen[k]));
+      if (open < s.armOpen[k]) open = Math.max(open, this.tower.bodyStall(s.pos, up, k, s.carriage, s.armOpen[k]));
       s.armOpen[k] = open;
     });
     s.armRate = [(s.armOpen[0] - before[0]) / dt, (s.armOpen[1] - before[1]) / dt];
@@ -661,7 +661,8 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     }
     const pins = pinTips(s);
     const struck =
-      parts.some((p) => this.tower.touchesTower(p) || arms.poses.some((pose) => this.tower.touchesArm(p, pose, arms.railTop))) ||
+      // The arms' bumpers give a little before the skin meets their steel.
+      parts.some((p) => this.tower.touchesTower(p) || arms.poses.some((pose) => this.tower.touchesArm({ p: p.p, r: Math.max(p.r - this.tower.g.bumperTravel, 0) }, pose, arms.railTop))) ||
       pins.some((p) => this.tower.touchesTower({ p, r: 0 }) || arms.poses.some((pose) => this.tower.touchesArm({ p, r: 0 }, pose, arms.railTop - CONTACT_BAND)));
     if (struck) o = Outcome.STRUCK;
     // The moment of the catch: a pin over a rail comes down onto its top. The engines are cut at contact, as on
@@ -672,8 +673,8 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
       s.lit = s.lit.map(() => 0);
       const sink = -s.vel[2];
       const drift = Math.hypot(s.vel[0], s.vel[1]);
-      const axis = pinCentre(s);
-      const held = ([0, 1] as const).every((k) => s.armOpen[k] <= this.tower.stallOpening(axis, k, s.carriage, 1) + 0.02);
+      const up = col(rot, 2);
+      const held = ([0, 1] as const).every((k) => s.armOpen[k] <= this.tower.bodyStall(s.pos, up, k, s.carriage, 1) + 0.02);
       const steady = sink <= P.catch_sink_speed && drift <= P.catch_drift_speed && tilt <= rad(P.catch_tilt) && norm(s.omega) <= rad(P.catch_rate);
       if (sink > P.pin_crush_speed) o = Outcome.CRUSHED;
       else o = onRail.every(Boolean) && steady && held ? Outcome.CAUGHT : Outcome.SLID;

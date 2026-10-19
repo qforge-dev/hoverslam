@@ -14,7 +14,7 @@ from hoverslam_rl import ppo
 from app import SCRATCH
 from catch import benchmark, env, exam, physics
 from catch.params import INDEX, PARAMS, columns, vector
-from tests.world import QUIET, SETTLED, Flight, aligned, over_catch, quiet, yawed
+from tests.world import QUIET, SETTLED, Flight, action, aligned, over_catch, quiet, yawed
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -186,3 +186,32 @@ def test_the_scratch_lineup_uses_known_settings():
     assert list(SCRATCH) == ["base", "wide"]
     for agent, hidden in SCRATCH.values():
         assert set(agent) <= set(ppo.HYPER_DEFAULTS) and hidden in (256, 512)
+
+
+# ---------------------------------------------------------------- the task can be done
+
+
+def autopilot(e: env.Env) -> jax.Array:
+    """A plain autopilot: the three centre engines only, a sink rate that slows with height, upright by gimbal."""
+    s = e.world
+    rel = np.asarray(env.relative(s))
+    up = np.asarray(physics.quat_to_mat(s.quat))[:, 2]
+    w = np.asarray(s.omega)
+    p = lambda name: float(s.params[INDEX[name]])
+    mass, g, low = p("dry_mass") + float(s.propellant), p("gravity"), p("min_throttle")
+    sink = -max(0.5, min(0.15 * rel[2], 25.0))
+    throttle = np.clip(mass * (g + 1.5 * (sink - float(s.vel[2]))) / (3 * p("max_thrust")), low, 1.0)
+    gimbal = (float(np.clip(4 * up[0] + 2 * w[1], -1, 1)), float(np.clip(4 * up[1] - 2 * w[0], -1, 1)), 0.0)
+    return action(centre=1, inner=-1, throttle=float(2 * (throttle - low) / (1 - low) - 1), gimbal=gimbal)
+
+
+def test_a_plain_autopilot_catches_the_easiest_attempts():
+    table = jnp.asarray(columns())
+    for seed in range(2):
+        e, _ = env.reset(jax.random.PRNGKey(seed), env.sample_params(jax.random.PRNGKey(seed), table, jnp.float32(0)))
+        step = jax.jit(env.step)
+        for k in range(1800):
+            e, _, _, _ = step(e, autopilot(e), jax.random.PRNGKey(k))
+            if int(e.outcome):
+                break
+        assert int(e.outcome) == env.CAUGHT, env.OUTCOMES[int(e.outcome)]

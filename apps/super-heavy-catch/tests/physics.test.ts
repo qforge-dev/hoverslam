@@ -373,8 +373,7 @@ describe("the catch and every other ending", () => {
   test("too far off the middle, one pin misses its rail", () => {
     const off = 0.6;
     const axis = overCatch(0.05, off);
-    const pins: [number, number, number] = [axis[0], axis[1], TOWER.catchPoint()[2]];
-    const open: [number, number] = [TOWER.stallOpening(pins, 0, 0, 1), TOWER.stallOpening(pins, 1, 0, 1)];
+    const open: [number, number] = [TOWER.bodyStall(axis, [0, 0, 1], 0, 0, 1), TOWER.bodyStall(axis, [0, 0, 1], 1, 0, 1)];
     const f = new Flight(quiet(), { pos: axis, vel: [0, 0, -0.5], quat: ALIGNED, armOpen: open }).fly(2);
     expect(f.s.outcome).toBe(Outcome.SLID);
   });

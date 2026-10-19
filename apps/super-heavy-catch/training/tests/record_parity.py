@@ -124,9 +124,8 @@ CASES = {
 def fly(case: Case) -> dict:
     prm = params(case.overrides)
     if case.at.get("arm_open") == "stall":  # each arm closed as far as the booster's skin lets it
-        p = case.at["pos"]
-        centre = jnp.array([p[0], p[1], p[2] + physics.PIN_HEIGHT])
-        case.at["arm_open"] = [float(physics.stall_opening(centre, k, jnp.ones(()))) for k in range(2)]
+        base, up = jnp.array(case.at["pos"]), jnp.array([0.0, 0.0, 1.0])
+        case.at["arm_open"] = [float(physics.body_stall(base, up, k, jnp.zeros(()), jnp.ones(()))) for k in range(2)]
     state, obs = env.place(prm, **{k: jnp.asarray(v, jnp.float64) for k, v in case.at.items()})
     step = jax.jit(env.step)
     key = jax.random.PRNGKey(0)
