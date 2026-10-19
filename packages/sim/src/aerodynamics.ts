@@ -85,15 +85,16 @@ export class Aerodynamics {
     const cp = (cpFraction + (cpBroadside - cpFraction) * side2) * length;
 
     // Each pair of grid fins meets the air at its deflection plus the airflow's sideways angle in its plane,
-    // and stalls past fin_stall_angle. They only work with air flowing up past them (engine-first descent),
-    // fading out as the flow turns broadside.
+    // and stalls past fin_stall_angle. The lattice works with air from either end: from the top (tail first)
+    // the same deflection pushes the other way. Fins fade out as the flow turns broadside.
     const w: Vec3 = [-vAir[0], -vAir[1], -vAir[2]];
     const stall = rad(P.fin_stall_angle);
+    const lineAngle = (a: number) => a - Math.PI * Math.floor((a + Math.PI / 2) / Math.PI); // a fin is a line: either end alike
     const lift: Vec2 = [
-      this.finLift(fins[0] * finMaxDeflection + Math.atan2(w[0], w[2]), stall),
-      this.finLift(fins[1] * finMaxDeflection + Math.atan2(w[1], w[2]), stall),
+      this.finLift(lineAngle(fins[0] * finMaxDeflection + Math.atan2(w[0], w[2])), stall) * Math.sign(w[2]),
+      this.finLift(lineAngle(fins[1] * finMaxDeflection + Math.atan2(w[1], w[2])), stall) * Math.sign(w[2]),
     ];
-    const reach = clamp((4 * w[2]) / speed, 0, 1);
+    const reach = clamp((4 * Math.abs(w[2])) / speed, 0, 1);
     const q = 0.5 * air * speed ** 2;
     const finForce = P.grid_fin_authority * q * finArea * reach * finChoke(mach);
     const finsB: Vec3 = [lift[0] * finForce, lift[1] * finForce, 0];

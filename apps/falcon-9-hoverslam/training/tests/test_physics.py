@@ -4,6 +4,8 @@ tests/physics.test.ts checks the same for its TypeScript port."""
 
 import math
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
@@ -81,7 +83,30 @@ def test_lights_ignition_delay_after_the_command(delay: float):
     assert (float(f.s.engine_on), float(f.s.ignite_timer)) == (1, 0)
 
 
-def test_accelerates_at_thrust_over_mass_and_burns_thrust_over_isp_g0():
+def test_engine_thrust_is_less_at_sea_level_than_in_vacuum():
+    P = quiet()
+    sea_level = float(physics.SEA_LEVEL_PRESSURE)
+    loss = sea_level * physics.ENGINE_EXIT_AREA
+    full_sea = float(physics.engine_thrust(jnp.float32(1.0), jnp.float32(sea_level), P))
+    full_vacuum = float(physics.engine_thrust(jnp.float32(1.0), jnp.float32(0.0), P))
+    assert full_sea == pytest.approx(p(P, "max_thrust"), rel=1e-6)
+    assert full_vacuum == pytest.approx(p(P, "max_thrust") + loss, rel=1e-6)
+    # Throttled down, the pressure loss weighs relatively more.
+    low = p(P, "min_throttle")
+    low_sea = float(physics.engine_thrust(jnp.float32(low), jnp.float32(sea_level), P))
+    assert low_sea / full_sea < low
+    # The propellant flow does not care about the air outside.
+    assert float(physics.mass_flow(jnp.float32(1.0), P)) == pytest.approx(p(P, "max_thrust") / (p(P, "isp") * G0))
+
+
+def test_the_air_presses_less_higher_up():
+    P = quiet()
+    assert float(physics.ambient_pressure(jnp.float32(0.0), P)) == pytest.approx(physics.SEA_LEVEL_PRESSURE, rel=1e-5)
+    ratio = float(physics.ambient_pressure(jnp.float32(p(P, "scale_height")), P)) / physics.SEA_LEVEL_PRESSURE
+    assert ratio == pytest.approx(1 / math.e, rel=1e-5)
+
+
+def test_accelerates_at_vacuum_thrust_over_mass_and_burns_thrust_over_isp_g0():
     P = quiet(**VACUUM)
     f = Flight(P, pos=HIGH, vel=(0, 0, -100), quat=UPRIGHT).ignite(throttle=1).fly(3, throttle=1)
     assert float(f.s.throttle) == pytest.approx(1, abs=1e-4)
@@ -90,7 +115,8 @@ def test_accelerates_at_thrust_over_mass_and_burns_thrust_over_isp_g0():
     burn = p(P, "max_thrust") / (p(P, "isp") * G0)
     assert (fuel - float(f.s.fuel)) / DT == pytest.approx(burn, rel=1e-3)
     mass = p(P, "dry_mass") + (fuel + float(f.s.fuel)) / 2
-    assert (float(f.s.vel[2]) - vz) / DT == pytest.approx(p(P, "max_thrust") / mass - p(P, "gravity"), rel=1e-3)
+    vacuum = p(P, "max_thrust") + physics.SEA_LEVEL_PRESSURE * physics.ENGINE_EXIT_AREA
+    assert (float(f.s.vel[2]) - vz) / DT == pytest.approx(vacuum / mass - p(P, "gravity"), rel=1e-3)
 
 
 def test_throttles_down_to_min_throttle_never_below():
@@ -123,6 +149,63 @@ def test_cannot_start_standing_on_its_legs():
     f = Flight(P, pos=(0, 0, height_above_deck(P, UPRIGHT, 0.01)), vel=(0, 0, 0), quat=UPRIGHT).fly(0.2)
     f.fly(1, engine=1)
     assert (float(f.s.engine_on), float(f.s.ignitions_left)) == (0, p(P, "max_ignitions"))
+
+
+# ---------------------------------------------------------------- mass and inertia
+
+
+def test_the_dry_stage_split_puts_its_centre_of_mass_at_com_height():
+    P = quiet(com_height=16.0)
+    dry, c = p(P, "dry_mass"), 16.0
+    engines = dry * (physics.LENGTH / 2 - c) / (physics.LENGTH / 2 - physics.ENGINE_SECTION_HEIGHT)
+    tube = dry - engines
+    assert (tube * physics.LENGTH / 2 + engines * physics.ENGINE_SECTION_HEIGHT) / dry == pytest.approx(c)
+    # The empty stage's pitch inertia about its own centre of mass, worked out by hand.
+    s, _ = env.place(P, pos=jnp.array(HIGH), vel=jnp.zeros(3), quat=jnp.array(UPRIGHT), fuel=0.0)
+    L, R, z_e = physics.LENGTH, physics.RADIUS, physics.ENGINE_SECTION_HEIGHT
+    by_hand = tube * (R**2 / 2 + L**2 / 12 + (L / 2 - c) ** 2) + engines * (c - z_e) ** 2
+    i_pitch, i_yaw, i_roll = (float(x) for x in physics.inertia_of(s.world))
+    assert i_pitch == pytest.approx(by_hand, rel=1e-5)
+    assert i_yaw == i_pitch
+    # A hollow stage spins harder than a solid cylinder of its mass, easier than a bare shell.
+    assert 0.5 * dry * R**2 < i_roll < dry * R**2
+
+
+def test_propellant_adds_pitch_inertia_but_not_roll():
+    P = quiet()
+
+    def inertia(fuel: float) -> np.ndarray:
+        s, _ = env.place(P, pos=jnp.array(HIGH), vel=jnp.zeros(3), quat=jnp.array(UPRIGHT), fuel=fuel)
+        return vec(physics.inertia_of(s.world))
+
+    assert inertia(5000)[2] == inertia(0)[2]
+    assert inertia(5000)[0] != inertia(0)[0]
+
+
+# ---------------------------------------------------------------- the droneship
+
+
+def test_the_deck_turns_at_the_rate_its_roll_and_pitch_change():
+    P = quiet()
+    s, _ = env.place(P, pos=jnp.array(HIGH), vel=jnp.zeros(3), quat=jnp.array(UPRIGHT))
+    roll, roll_rate, pitch, pitch_rate = 0.08, 0.3, -0.12, -0.2
+    world = s.world._replace(ship=jnp.array([0.0, 0.0, roll, roll_rate, pitch, pitch_rate]))
+    eps = 1e-3
+    later = world._replace(
+        ship=jnp.array([0.0, 0.0, roll + roll_rate * eps, roll_rate, pitch + pitch_rate * eps, pitch_rate])
+    )
+    now, then = physics.deck_at(world.t, world), physics.deck_at(world.t, later)
+    spin = (vec(then.rotation) - vec(now.rotation)) / eps @ vec(now.rotation).T  # skew matrix of the angular velocity
+    numeric = np.array([spin[2, 1], spin[0, 2], spin[1, 0]])
+    assert vec(now.angular) == pytest.approx(numeric, abs=1e-3)
+
+
+def test_the_ship_moves_every_physics_step():
+    P = quiet(wave_height=3.0, swell_height=2.0)
+    f = Flight(P, pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT, phases=(0.3, 1.7, 4.1, 5.5, 2.2, 0.9)).fly(1)
+    start = vec(f.s.ship)
+    world = physics.physics_step(f.s, physics.decode(jnp.zeros(9), f.s, jax.random.PRNGKey(0)), jax.random.PRNGKey(0))
+    assert not (vec(world.ship) == start).all()
 
 
 # ---------------------------------------------------------------- propellant slosh
@@ -161,15 +244,15 @@ def test_gimbal_turns_the_nose_away_from_the_deflection():
     assert turn((0, 1))[0] == pytest.approx(-y0, rel=1e-4)
 
 
-def test_grid_fins_steer_only_in_air_flowing_from_the_base():
+def test_grid_fins_steer_in_air_and_reverse_with_the_airflow():
     def omega(vz: float, **overrides) -> np.ndarray:
         return vec(Flight(quiet(**overrides), pos=HIGH, vel=(0, 0, vz), quat=UPRIGHT).fly(1, fins=(1, 0)).s.omega)
 
     assert omega(-150, **VACUUM) == pytest.approx([0, 0, 0], abs=1e-9)
-    assert omega(150) == pytest.approx([0, 0, 0], abs=1e-9)
     x, y, _ = omega(-150)
     assert y > 0.01
     assert abs(x) < 1e-6
+    assert omega(150)[1] < -0.01  # tail first: the same deflection turns it the other way
 
 
 def test_cold_gas_thrusters_turn_it_until_the_gas_runs_out():

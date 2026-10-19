@@ -323,7 +323,6 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     cmd = physics.decode(action, s, k_cmd)
     s = physics.engine_logic(s, action, CONTROL_DT)
     s = physics.advance_weather(s, k_weather, CONTROL_DT)
-    s = physics.advance_ship(s, CONTROL_DT)
 
     def sub(state, k):
         return physics.physics_step(state, cmd, k), None

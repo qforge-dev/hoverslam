@@ -33,6 +33,13 @@ PROPELLANT_HEIGHT = 13.8  # their combined centre of mass above the engine plane
 SLOSH_PIVOT = 18.0  # where the sloshing liquid acts, above the engine plane, m
 SLOSH_LENGTH = 1.0  # equivalent pendulum length of the first slosh mode (≈ tank radius / 1.84), m
 SHIP_LENGTH_FACTOR = 1.75  # deck length / deck width
+# The dry stage as a thin-walled tube (tanks, interstage) plus the engine section at its base, split so the
+# two put the dry centre of mass at com_height.
+ENGINE_SECTION_HEIGHT = 1.0  # engines and octaweb above the engine plane, m
+ENGINE_RING_RADIUS = 1.2  # root-mean-square distance of the nine engines from the axis, m
+# Ambient pressure on the nozzle exit costs thrust: max_thrust is the sea-level figure, vacuum is higher.
+ENGINE_EXIT_AREA = 0.65  # Merlin 1D nozzle exit, m² (vacuum thrust ≈ sea level + 66 kN)
+SEA_LEVEL_PRESSURE = 101325.0  # Pa, at the standard density 1.225 kg/m³
 
 PHYSICS_DT = 0.01
 SUBSTEPS = 5
@@ -231,7 +238,8 @@ def deck_at(t: jax.Array, s: State) -> Deck:
         centre=jnp.array([xy[0], xy[1], DECK_HEIGHT + heave]),
         velocity=jnp.array([vxy[0], vxy[1], heave_rate]),
         rotation=ry @ rx,
-        angular=jnp.array([roll_rate, pitch_rate, 0.0]),
+        # Of rotation = Ry(pitch) Rx(roll): the pitch rate about y plus the roll rate about the pitched x axis.
+        angular=jnp.array([roll_rate * cp, pitch_rate, -roll_rate * sp]),
         roll=roll,
         pitch=pitch,
         half_length=SHIP_LENGTH_FACTOR * half_width,
@@ -244,6 +252,11 @@ def deck_at(t: jax.Array, s: State) -> Deck:
 
 def air_density(z: jax.Array, prm: jax.Array) -> jax.Array:
     return p_(prm, "air_density") * jnp.exp(-jnp.maximum(z, 0.0) / p_(prm, "scale_height"))
+
+
+def ambient_pressure(z: jax.Array, prm: jax.Array) -> jax.Array:
+    """Pressure falls with the density (an isothermal atmosphere)."""
+    return SEA_LEVEL_PRESSURE * air_density(z, prm) / 1.225
 
 
 def speed_of_sound(z: jax.Array) -> jax.Array:
@@ -357,13 +370,14 @@ def aerodynamics(
     cp_r = jnp.array([-cx, -cy, cp - h])
     drag_b = jnp.array([lateral[0], lateral[1], axial])
     # Each pair of grid fins meets the air at its deflection plus the airflow's sideways angle in its plane,
-    # and stalls past fin_stall_angle. They only work with air flowing up past them (engine-first descent),
-    # fading out as the flow turns broadside.
+    # and stalls past fin_stall_angle. The lattice works with air from either end: from the top (tail first)
+    # the same deflection pushes the other way. Fins fade out as the flow turns broadside.
     w = -v_air_b  # the air as the stage feels it
     inflow = jnp.arctan2(w[:2], w[2])
     alpha = fins * FIN_MAX_DEFLECTION + inflow
-    lift = fin_lift(alpha, jnp.deg2rad(p_(prm, "fin_stall_angle")))
-    reach = jnp.clip(4 * w[2] / speed, 0.0, 1.0)
+    alpha = alpha - jnp.pi * jnp.floor((alpha + jnp.pi / 2) / jnp.pi)  # a fin is a line: either end alike
+    lift = fin_lift(alpha, jnp.deg2rad(p_(prm, "fin_stall_angle"))) * jnp.sign(w[2])
+    reach = jnp.clip(4 * jnp.abs(w[2]) / speed, 0.0, 1.0)
     q = 0.5 * air * speed**2
     fin_force = p_(prm, "grid_fin_authority") * q * FIN_AREA * reach * fin_choke(mach)
     fins_b = jnp.array([lift[0] * fin_force, lift[1] * fin_force, 0.0])
@@ -396,6 +410,34 @@ def decode(action: jax.Array, s: State, key: jax.Array) -> Command:
     )
 
 
+def engine_thrust(throttle: jax.Array, ambient: jax.Array, prm: jax.Array) -> jax.Array:
+    """Thrust at a throttle setting and ambient pressure: the vacuum thrust less the air pushing on the
+    nozzle exit, so max_thrust at sea level and full throttle, more in thin air, relatively less throttled down."""
+    vacuum = p_(prm, "max_thrust") + SEA_LEVEL_PRESSURE * ENGINE_EXIT_AREA
+    return jnp.maximum(throttle * vacuum - ambient * ENGINE_EXIT_AREA, 0.0)
+
+
+def mass_flow(throttle: jax.Array, prm: jax.Array) -> jax.Array:
+    """Propellant flow, kg/s: set by the throttle alone; isp is the sea-level figure at full thrust."""
+    return throttle * p_(prm, "max_thrust") / (p_(prm, "isp") * G0)
+
+
+def inertia_of(s: State) -> jax.Array:
+    """Principal moments of inertia about the centre of mass (pitch, yaw, roll). The dry stage is a thin-walled
+    tube plus the engine section at its base; the propellant is a point mass in pitch and yaw, and in roll the
+    liquid barely turns with the tank."""
+    prm = s.params
+    dry = p_(prm, "dry_mass")
+    c = p_(prm, "com_height")
+    h = com_height_of(s)
+    engines = dry * (LENGTH / 2 - c) / (LENGTH / 2 - ENGINE_SECTION_HEIGHT)
+    tube = dry - engines
+    i_lat = tube * (RADIUS**2 / 2 + LENGTH**2 / 12 + (LENGTH / 2 - h) ** 2) + engines * (ENGINE_SECTION_HEIGHT - h) ** 2
+    i_lat = i_lat + s.fuel * (PROPELLANT_HEIGHT - h) ** 2
+    i_ax = tube * RADIUS**2 + engines * ENGINE_RING_RADIUS**2
+    return jnp.array([i_lat, i_lat, i_ax])
+
+
 def engine_logic(s: State, action: jax.Array, dt: float) -> State:
     """Ignitions, shutdowns and the start-up delay, once per control step.
 
@@ -420,16 +462,14 @@ def engine_logic(s: State, action: jax.Array, dt: float) -> State:
 
 
 def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
-    """One 10 ms integration step of the whole booster."""
+    """One 10 ms integration step of the whole booster, and of the droneship under it."""
+    s = advance_ship(s, PHYSICS_DT)
     prm = s.params
     dt = PHYSICS_DT
     dry = p_(prm, "dry_mass")
     mass = dry + s.fuel
     h = com_height_of(s)  # moves down as propellant drains
-    i_lat = dry * (3 * RADIUS**2 + LENGTH**2) / 12.0 + dry * (p_(prm, "com_height") - h) ** 2
-    i_lat = i_lat + s.fuel * (PROPELLANT_HEIGHT - h) ** 2
-    i_ax = 0.5 * mass * RADIUS**2
-    inertia = jnp.array([i_lat, i_lat, i_ax])
+    inertia = inertia_of(s)
     rot = quat_to_mat(s.quat)
     g = p_(prm, "gravity")
     cx, cy = s.com_xy
@@ -447,13 +487,14 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
     # Engine.
     noise = 1 + p_(prm, "thrust_noise") * jax.random.normal(key)
     has_fuel = (s.fuel > 0).astype(prm.dtype)
-    thrust = s.engine_on * has_fuel * throttle * p_(prm, "max_thrust") * noise
+    running = s.engine_on * has_fuel * noise
+    thrust = running * engine_thrust(throttle, ambient_pressure(s.pos[2], prm), prm)
     direction = jnp.array([jnp.tan(gimbal[0]) + s.misalign[0], jnp.tan(gimbal[1]) + s.misalign[1], 1.0])
     thrust_b = thrust * direction / jnp.linalg.norm(direction)
     engine_r = jnp.array([-cx, -cy, -h])
     force = force + rot @ thrust_b
     torque_b = torque_b + jnp.cross(engine_r, thrust_b)
-    burnt = jnp.minimum(thrust / (p_(prm, "isp") * G0) * dt, s.fuel)
+    burnt = jnp.minimum(running * mass_flow(throttle, prm) * dt, s.fuel)
 
     # Aerodynamics: drag and grid fins.
     v_air_b = rot.T @ (s.vel - wind_at(s.pos[2], s.t, s))

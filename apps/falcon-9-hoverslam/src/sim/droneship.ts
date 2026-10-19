@@ -17,6 +17,11 @@ export const DECK_HEIGHT = 3.0;
 export const SHIP_LENGTH_FACTOR = 1.75;
 const G0 = 9.80665;
 const PROPELLANT_HEIGHT = 13.8;
+/** The dry stage as a thin-walled tube plus the engine section at its base, as in physics.py. */
+const ENGINE_SECTION_HEIGHT = 1.0;
+const ENGINE_RING_RADIUS = 1.2;
+const ENGINE_EXIT_AREA = 0.65;
+const SEA_LEVEL_PRESSURE = 101325;
 const SLOSH_PIVOT = 18.0;
 const SLOSH_LENGTH = 1.0;
 const PHYSICS_DT = 0.01;
@@ -133,6 +138,40 @@ interface Command {
 export const comHeightOf = (s: Pick<DroneshipState, "fuel">, P: DroneshipParams): number =>
   (P.dry_mass * P.com_height + s.fuel * PROPELLANT_HEIGHT) / (P.dry_mass + s.fuel);
 
+// ------------------------------------------------------------------ the engine and the stage
+
+/** Pressure falls with the density (an isothermal atmosphere). */
+export const ambientPressure = (z: number, P: DroneshipParams): number => (SEA_LEVEL_PRESSURE * airDensity(z, P)) / 1.225;
+
+/**
+ * Thrust at a throttle setting and ambient pressure: the vacuum thrust less the air pushing on the nozzle exit,
+ * so max_thrust at sea level and full throttle, more in thin air, relatively less throttled down.
+ */
+export function engineThrust(throttle: number, ambient: number, P: DroneshipParams): number {
+  const vacuum = P.max_thrust + SEA_LEVEL_PRESSURE * ENGINE_EXIT_AREA;
+  return Math.max(throttle * vacuum - ambient * ENGINE_EXIT_AREA, 0);
+}
+
+/** Propellant flow, kg/s: set by the throttle alone; isp is the sea-level figure at full thrust. */
+export const massFlow = (throttle: number, P: DroneshipParams): number => (throttle * P.max_thrust) / (P.isp * G0);
+
+/**
+ * Principal moments of inertia about the centre of mass (pitch, yaw, roll). The dry stage is a thin-walled tube
+ * plus the engine section at its base; the propellant is a point mass in pitch and yaw, and in roll the liquid
+ * barely turns with the tank.
+ */
+export function inertiaOf(s: Pick<DroneshipState, "fuel">, P: DroneshipParams): Vec3 {
+  const dry = P.dry_mass;
+  const c = P.com_height;
+  const h = comHeightOf(s, P);
+  const engines = (dry * (LENGTH / 2 - c)) / (LENGTH / 2 - ENGINE_SECTION_HEIGHT);
+  const tube = dry - engines;
+  const iLat =
+    tube * (RADIUS ** 2 / 2 + LENGTH ** 2 / 12 + (LENGTH / 2 - h) ** 2) + engines * (ENGINE_SECTION_HEIGHT - h) ** 2 + s.fuel * (PROPELLANT_HEIGHT - h) ** 2;
+  const iAx = tube * RADIUS ** 2 + engines * ENGINE_RING_RADIUS ** 2;
+  return [iLat, iLat, iAx];
+}
+
 // ------------------------------------------------------------------ the sea
 
 /** Four deep-water wave trains (omega² = g k): three of wind sea around the wave direction, one swell. */
@@ -222,7 +261,8 @@ export function deckAt(t: number, s: DroneshipState, P: DroneshipParams): Deck {
     centre: [xy[0], xy[1], DECK_HEIGHT + heave],
     velocity: [vxy[0], vxy[1], heaveRate],
     rotation,
-    angular: [rollRate, pitchRate, 0],
+    // Of rotation = Ry(pitch) Rx(roll): the pitch rate about y plus the roll rate about the pitched x axis.
+    angular: [rollRate * cp, pitchRate, -rollRate * sp],
     roll,
     pitch,
     halfLength: SHIP_LENGTH_FACTOR * P.deck_half_width,
@@ -330,7 +370,6 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     const cmd = this.decode(action, P);
     this.engineLogic(s, action, P, CONTROL_DT);
     advanceWeather(s, P, CONTROL_DT, this.rng);
-    advanceShip(s, P, CONTROL_DT);
     for (let i = 0; i < SUBSTEPS; i++) this.physicsStep(s, cmd, P);
     if (s.gpsOut > 0) {
       if (this.rng.uniform() < 0.5 * CONTROL_DT) s.gpsOut = 0;
@@ -396,13 +435,12 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
   }
 
   private physicsStep(s: DroneshipState, cmd: Command, P: DroneshipParams): void {
+    advanceShip(s, P, PHYSICS_DT);
     const dt = PHYSICS_DT;
     const dry = P.dry_mass;
     const mass = dry + s.fuel;
     const h = comHeightOf(s, P);
-    const iLat = (dry * (3 * RADIUS ** 2 + LENGTH ** 2)) / 12 + dry * (P.com_height - h) ** 2 + s.fuel * (PROPELLANT_HEIGHT - h) ** 2;
-    const iAx = 0.5 * mass * RADIUS ** 2;
-    const inertia: Vec3 = [iLat, iLat, iAx];
+    const inertia = inertiaOf(s, P);
     const rot = quatToMat(s.quat);
     const g = P.gravity;
     const [cx, cy] = s.comXY;
@@ -415,12 +453,13 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     let force: Vec3 = [0, 0, -mass * g];
     let torque: Vec3 = [0, 0, 0];
 
-    const thrust = s.engineOn * (s.fuel > 0 ? 1 : 0) * s.throttle * P.max_thrust * (1 + P.thrust_noise * this.rng.gaussian());
+    const running = s.engineOn * (s.fuel > 0 ? 1 : 0) * (1 + P.thrust_noise * this.rng.gaussian());
+    const thrust = running * engineThrust(s.throttle, ambientPressure(s.pos[2], P), P);
     const d: Vec3 = [Math.tan(s.gimbal[0]) + s.misalign[0], Math.tan(s.gimbal[1]) + s.misalign[1], 1];
     const thrustB = mul(d, thrust / norm(d));
     force = add(force, mv(rot, thrustB));
     torque = add(torque, cross([-cx, -cy, -h], thrustB));
-    const burnt = Math.min((thrust / (P.isp * G0)) * dt, s.fuel);
+    const burnt = Math.min(running * massFlow(s.throttle, P) * dt, s.fuel);
 
     const vAirB = mtv(rot, sub(s.vel, windAt(s.pos[2], s.t, s, P)));
     const aero = BODY.loads(vAirB, airDensity(s.pos[2], P), speedOfSound(s.pos[2]), s.fins, h, s.comXY, P);

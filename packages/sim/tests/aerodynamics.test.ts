@@ -68,13 +68,14 @@ describe("body drag", () => {
 describe("grid fins", () => {
   const stall = rad(P.fin_stall_angle);
 
-  test("bite in air from the base, follow their deflection and do nothing in air from the top", () => {
+  test("follow their deflection in air from either end", () => {
     const falling = loads([0, 0, -100], [1, 0]);
     expect(falling.fins[0] / (q(100) * 5)).toBeCloseTo(1, 6); // full deflection, straight flow: authority · q · area
     expect(falling.fins[1]).toBe(0);
     expect(loads([0, 0, -100], [-0.5, 0]).fins[0]).toBeCloseTo(-0.5 * falling.fins[0], 6);
     expect(loads([0, 0, -100], [0, 1]).fins[1]).toBeCloseTo(falling.fins[0], 6);
-    expect(loads([0, 0, 100], [1, 1]).fins.map(Math.abs)).toEqual([0, 0, 0]);
+    // Tail first, air from the top: the lattice works the same, so the same deflection pushes the other way.
+    expect(loads([0, 0, 100], [1, 0]).fins[0]).toBeCloseTo(-falling.fins[0], 6);
     expect(loads([0, 0, -100], [1, 0]).finsTorque[1]).toBeGreaterThan(0);
     expect(loads([0, 0, -100], [0, 1]).finsTorque[0]).toBeLessThan(0);
   });
@@ -99,9 +100,11 @@ describe("grid fins", () => {
     expect(loads(angled(10), [1, 0]).fins[0]).toBeGreaterThan(loads(angled(10), [0.5, 0]).fins[0]);
   });
 
-  test("undeflected fins push against sideways motion through the air", () => {
+  test("undeflected fins push against sideways motion through the air, tail first too", () => {
     expect(loads(angled(10), [0, 0]).fins[0]).toBeLessThan(0);
     expect(loads(angled(-10), [0, 0]).fins[0]).toBeGreaterThan(0);
+    expect(loads([10, 0, 100], [0, 0]).fins[0]).toBeLessThan(0);
+    expect(loads([-10, 0, 100], [0, 0]).fins[0]).toBeGreaterThan(0);
   });
 
   test("fade out as the flow turns broadside", () => {

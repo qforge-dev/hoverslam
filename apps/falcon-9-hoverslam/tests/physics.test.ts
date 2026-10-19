@@ -3,7 +3,9 @@
 
 import { describe, expect, test } from "bun:test";
 import { col, quatToMat } from "@hoverslam/sim";
-import { BODY, CONTROL_DT, DECK_HEIGHT, MAX_TIME, Outcome } from "../src/sim/droneship";
+import {
+  ambientPressure, BODY, CONTROL_DT, DECK_HEIGHT, deckAt, engineThrust, inertiaOf, MAX_TIME, massFlow, Outcome,
+} from "../src/sim/droneship";
 import { FLAT_AIR, Flight, heightAboveDeck, quiet, tiltedX, UPRIGHT, VACUUM } from "./world";
 
 const G0 = 9.80665;
@@ -71,7 +73,21 @@ describe("engine", () => {
     }
   });
 
-  test("accelerates at thrust over mass and burns thrust / (Isp g0)", () => {
+  test("pushes less at sea level than in vacuum, the air pressing on the nozzle exit", () => {
+    const P = quiet();
+    const seaLevel = 101325;
+    const loss = seaLevel * 0.65;
+    expect(engineThrust(1, seaLevel, P) / P.max_thrust).toBeCloseTo(1, 9);
+    expect(engineThrust(1, 0, P) / (P.max_thrust + loss)).toBeCloseTo(1, 9);
+    // Throttled down, the pressure loss weighs relatively more.
+    expect(engineThrust(P.min_throttle, seaLevel, P) / engineThrust(1, seaLevel, P)).toBeLessThan(P.min_throttle);
+    // The propellant flow does not care about the air outside.
+    expect(massFlow(1, P)).toBeCloseTo(P.max_thrust / (P.isp * G0), 9);
+    expect(ambientPressure(0, P)).toBeCloseTo(seaLevel, 6);
+    expect(ambientPressure(P.scale_height, P) / seaLevel).toBeCloseTo(1 / Math.E, 9);
+  });
+
+  test("accelerates at vacuum thrust over mass and burns thrust / (Isp g0)", () => {
     const P = quiet(VACUUM);
     const f = new Flight(P, { pos: HIGH, vel: [0, 0, -100], quat: UPRIGHT }).ignite({ throttle: 1 }).fly(3, { throttle: 1 });
     expect(f.s.throttle).toBeCloseTo(1, 4);
@@ -80,7 +96,8 @@ describe("engine", () => {
     const burn = P.max_thrust / (P.isp * G0);
     expect((fuel - f.s.fuel) / CONTROL_DT / burn).toBeCloseTo(1, 3);
     const mass = P.dry_mass + (fuel + f.s.fuel) / 2;
-    expect((f.s.vel[2] - vel) / CONTROL_DT).toBeCloseTo(P.max_thrust / mass - P.gravity, 2);
+    const vacuum = P.max_thrust + 101325 * 0.65;
+    expect((f.s.vel[2] - vel) / CONTROL_DT).toBeCloseTo(vacuum / mass - P.gravity, 2);
   });
 
   test("throttles down to min_throttle, never below", () => {
@@ -118,6 +135,43 @@ describe("engine", () => {
   });
 });
 
+describe("mass and inertia", () => {
+  test("the dry stage's two parts put its centre of mass at com_height, and its inertia is as worked out by hand", () => {
+    const P = quiet({ com_height: 16 });
+    const [L, R, zE, c, dry] = [47.7, 1.83, 1.0, 16, P.dry_mass];
+    const engines = (dry * (L / 2 - c)) / (L / 2 - zE);
+    const tube = dry - engines;
+    expect((tube * (L / 2) + engines * zE) / dry).toBeCloseTo(c, 9);
+    const [pitch, yaw, roll] = inertiaOf({ fuel: 0 }, P);
+    const byHand = tube * (R ** 2 / 2 + L ** 2 / 12 + (L / 2 - c) ** 2) + engines * (c - zE) ** 2;
+    expect(pitch / byHand).toBeCloseTo(1, 9);
+    expect(yaw).toBe(pitch);
+    // A hollow stage spins harder than a solid cylinder of its mass, easier than a bare shell.
+    expect(roll).toBeGreaterThan(0.5 * dry * R ** 2);
+    expect(roll).toBeLessThan(dry * R ** 2);
+  });
+
+  test("propellant adds pitch inertia but not roll", () => {
+    const P = quiet();
+    expect(inertiaOf({ fuel: 5000 }, P)[2]).toBe(inertiaOf({ fuel: 0 }, P)[2]);
+    expect(inertiaOf({ fuel: 5000 }, P)[0]).not.toBe(inertiaOf({ fuel: 0 }, P)[0]);
+  });
+});
+
+describe("the droneship", () => {
+  test("the deck turns at the rate its roll and pitch change", () => {
+    const P = quiet();
+    const s = new Flight(P, { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT }).s;
+    const [roll, rollRate, pitch, pitchRate, eps] = [0.08, 0.3, -0.12, -0.2, 1e-6];
+    const now = deckAt(0, { ...s, ship: [0, 0, roll, rollRate, pitch, pitchRate] }, P);
+    const then = deckAt(0, { ...s, ship: [0, 0, roll + rollRate * eps, rollRate, pitch + pitchRate * eps, pitchRate] }, P);
+    // (dR/dt) Rᵀ is the skew matrix of the angular velocity.
+    const spin = [0, 1, 2].map((i) => [0, 1, 2].map((j) => [0, 1, 2].reduce((a, k) => a + ((then.rotation[i]![k]! - now.rotation[i]![k]!) / eps) * now.rotation[j]![k]!, 0)));
+    const numeric = [spin[2]![1]!, spin[0]![2]!, spin[1]![0]!];
+    now.angular.forEach((w, i) => expect(w).toBeCloseTo(numeric[i]!, 5));
+  });
+});
+
 describe("propellant slosh", () => {
   test("the liquid lags a sudden sideways push, so at first the stage takes it without the sloshing mass", () => {
     // The engine lights already gimballed: the first push sideways meets only the stage and the liquid that
@@ -148,12 +202,12 @@ describe("steering", () => {
     expect(turn([0, 1])[0]).toBeCloseTo(-y0, 9);
   });
 
-  test("grid fins steer only in air flowing from the base, as when falling", () => {
+  test("grid fins steer in air, and the other way round with the air from the top", () => {
     const fins: [number, number] = [1, 0];
     const omega = (overrides: Record<string, number>, vz: number) =>
       new Flight(quiet(overrides), { pos: HIGH, vel: [0, 0, vz], quat: UPRIGHT }).fly(1, { fins }).s.omega;
     expect(omega(VACUUM, -150)).toEqual([0, 0, 0]);
-    expect(omega({}, 150)).toEqual([0, 0, 0]);
+    expect(omega({}, 150)[1]).toBeLessThan(-0.01); // tail first: the same deflection turns it the other way
     const [x, y] = omega({}, -150);
     expect(y).toBeGreaterThan(0.01);
     expect(Math.abs(x)).toBeLessThan(1e-9);

@@ -94,13 +94,14 @@ def test_side_drag_turns_the_nose_against_the_motion():
 # ---------------------------------------------------------------- grid fins
 
 
-def test_fins_bite_in_air_from_the_base_and_follow_their_deflection():
+def test_fins_follow_their_deflection_in_air_from_either_end():
     falling = loads((0, 0, -100), (1, 0)).fins
     authority = float(P[INDEX["grid_fin_authority"]])
     assert falling[0] == pytest.approx(authority * q(100) * physics.FIN_AREA, rel=1e-5)
     assert falling[1] == 0
     assert loads((0, 0, -100), (-0.5, 0)).fins[0] == pytest.approx(-0.5 * falling[0], rel=1e-5)
-    assert loads((0, 0, 100), (1, 1)).fins == pytest.approx([0, 0, 0])
+    # Tail first, air from the top: the lattice works the same, so the same deflection pushes the other way.
+    assert loads((0, 0, 100), (1, 0)).fins[0] == pytest.approx(-falling[0], rel=1e-5)
     assert loads((0, 0, -100), (1, 0)).fins_torque[1] > 0
 
 
@@ -147,3 +148,9 @@ def test_speed_of_sound():
     assert float(physics.speed_of_sound(jnp.float32(0))) == pytest.approx(340.3, abs=0.1)
     assert float(physics.speed_of_sound(jnp.float32(11000))) == pytest.approx(295.1, abs=0.1)
     assert float(physics.speed_of_sound(jnp.float32(20000))) == float(physics.speed_of_sound(jnp.float32(11000)))
+
+
+def test_reversed_flow_mirrors_sideways_airflow_too():
+    # Tail first and sliding sideways, undeflected fins still push against the sliding.
+    assert loads((10, 0, 100)).fins[0] < 0
+    assert loads((-10, 0, 100)).fins[0] > 0
