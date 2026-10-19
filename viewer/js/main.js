@@ -173,16 +173,32 @@ async function setMode(mode) {
   }
 }
 
-// ------------------------------------------------------------------ supercut: every attempt until the first landing
+// ------------------------------------------------------------------ supercut: from the first try to the best model
+// Every filmed attempt before the best model flies at once from the same start. Failures are tinted red
+// to amber by how far training had got; of the landings only the first and two in between are kept (the
+// rest would pile up on the deck), and the best model's own landing is the one the camera follows.
 const supercut = { active: false, hero: null, count: 0, tallies: {}, lastBoom: 0, landedAt: null };
 const recorder = new Recorder({ renderer, composer, camera, bloom });
 window.hoverslam.recorder = recorder;
 const TALLY_KEYS = ["crashed", "tipped", "splashed", "lost", "landed"];
+const SUPERCUT_LIMIT = 99; // boosters on screen besides the best model
+const GHOST_LOUDNESS = 0.75; // the older attempts' explosions and splashes, a quarter quieter than the best model's
+
+const landedAt = (f, s, r) => f.outcomes[s * f.R + r] === 1;
+
+// The landing the supercut ends on: the best model's, else the latest landing before it.
+function heroFor(flights, s, best) {
+  for (let e = Math.min(best, flights.length - 1); e >= 0; e--) {
+    const f = flights[e];
+    for (let r = 0; r < f.R; r++) if (landedAt(f, s, r)) return { exam: e, attempt: r };
+  }
+  return null;
+}
 
 function firstLanding(flights, s) {
   for (let e = 0; e < flights.length; e++) {
     const f = flights[e];
-    for (let r = 0; r < f.R; r++) if (f.outcomes[s * f.R + r] === 1) return { exam: e, attempt: r };
+    for (let r = 0; r < f.R; r++) if (landedAt(f, s, r)) return { exam: e, attempt: r };
   }
   return null;
 }
@@ -193,19 +209,13 @@ async function buildSupercut(scenarioIndex = null) {
   $("loading").textContent = "Gathering every attempt…";
   const flights = await Promise.all(run.exams.map((_, i) => run.flightsOf(i)));
   $("loading").style.display = "none";
-  // The scenario: the one asked for, else calm if it has a landing, else whichever landed first.
+  const best = run.index.best_exam ?? run.exams.length - 1;
+  // The scenario: the one asked for, else calm if it has a landing, else the first that does.
   let s = scenarioIndex ?? run.scenarios.findIndex((sc) => sc.key === "calm");
-  if (s < 0 || !firstLanding(flights, s)) {
-    let best = null;
-    pickable(run).forEach(([, i]) => {
-      const h = firstLanding(flights, i);
-      if (h && (!best || h.exam < best.h.exam)) best = { i, h };
-    });
-    s = best ? best.i : Math.max(s, 0);
-  }
-  const hero = firstLanding(flights, s) ?? { exam: run.exams.length - 1, attempt: 0, none: true };
+  if (s < 0 || !heroFor(flights, s, best)) s = pickable(run).find(([, i]) => heroFor(flights, i, best))?.[1] ?? Math.max(s, 0);
+  const hero = heroFor(flights, s, best) ?? { exam: run.exams.length - 1, attempt: 0, none: true };
   $("supercut-scenario").innerHTML = pickable(run)
-    .map(([sc, i]) => `<option value="${i}" ${firstLanding(flights, i) ? "" : "disabled"}>${sc.title}${firstLanding(flights, i) ? "" : " · no landing yet"}</option>`)
+    .map(([sc, i]) => `<option value="${i}" ${heroFor(flights, i, best) ? "" : "disabled"}>${sc.title}${heroFor(flights, i, best) ? "" : " · no landing yet"}</option>`)
     .join("");
   $("supercut-scenario").value = s;
 
@@ -218,33 +228,59 @@ async function buildSupercut(scenarioIndex = null) {
   world.configure(sc, 0.38);
   booster.setComHeight(sc.com_height ?? 15);
 
-  // Every earlier checkpoint flies the same attempt: same start, same wind, same seed. At most 59 of them.
+  // Every filmed attempt before the hero: the failures, and three of the landings.
+  const failures = [], landings = [];
+  for (let e = 0; e < hero.exam; e++) {
+    for (let r = 0; r < flights[e].R; r++) (landedAt(flights[e], s, r) ? landings : failures).push({ exam: e, attempt: r });
+  }
+  const first = landings[0];
+  const kept = [];
+  if (first) {
+    kept.push({ ...first, label: `Checkpoint ${first.exam + 1} · first landing ever` });
+    // The landings in between should touch down before the best model does, so the story ends on it.
+    const endOf = (l) => flights[l.exam].ends[s * flights[l.exam].R + l.attempt];
+    const heroEnd = flights[hero.exam].ends[s * flights[hero.exam].R + hero.attempt];
+    const before = landings.filter((l) => endOf(l) <= heroEnd);
+    const pool = before.length >= 2 ? before : landings;
+    for (const share of [1 / 3, 2 / 3]) {
+      const target = first.exam + share * (hero.exam - first.exam);
+      const pick = pool.filter((l) => !kept.some((k) => k.exam === l.exam && k.attempt === l.attempt))
+        .sort((a, b) => Math.abs(a.exam - target) - Math.abs(b.exam - target))[0];
+      if (pick) kept.push({ ...pick, label: `Checkpoint ${pick.exam + 1} lands` });
+    }
+  }
+  const room = SUPERCUT_LIMIT - kept.length;
+  const shown = failures.length <= room ? failures : [...new Set(Array.from({ length: room }, (_, k) => Math.round((k / (room - 1)) * (failures.length - 1))))].map((i) => failures[i]);
+
   ghostBoosters.forEach((g) => g.booster.dispose());
   ghostBoosters = [];
-  const earlier = hero.exam;
-  const picks = earlier <= 59 ? [...Array(earlier).keys()] : [...new Set(Array.from({ length: 59 }, (_, k) => Math.round((k / 58) * (earlier - 1))))];
-  for (const e of picks) {
-    const progress = earlier > 1 ? e / (earlier - 1) : 0;
-    const tint = new THREE.Color().setHSL(0.0 + 0.11 * progress, 0.85, 0.55); // red early, amber later
-    const g = { exam: e, booster: new Booster(world.root, { ghost: true, tint, opacity: 0.55 }), flight: flights[e], ended: false };
+  for (const pick of [...shown, ...kept]) {
+    const progress = hero.exam > 1 ? pick.exam / (hero.exam - 1) : 0;
+    const tint = pick.label
+      ? new THREE.Color().setHSL(0.33, 0.55, 0.62) // a landing worth noticing
+      : new THREE.Color().setHSL(0.0 + 0.11 * progress, 0.85, 0.55); // red early, amber later
+    const g = { exam: pick.exam, attempt: pick.attempt, label: pick.label, booster: new Booster(world.root, { ghost: true, tint, opacity: pick.label ? 0.8 : 0.55 }), flight: flights[pick.exam], ended: false };
     g.booster.camera = camera;
     g.booster.setComHeight(sc.com_height ?? 15);
     ghostBoosters.push(g);
   }
   supercut.active = true;
   supercut.hero = hero;
-  supercut.count = picks.length + 1;
-  supercut.skipped = earlier - picks.length;
+  supercut.first = first;
+  supercut.count = ghostBoosters.length + 1;
+  supercut.skipped = failures.length + landings.length - ghostBoosters.length;
   const e = run.exams[hero.exam];
   supercut.steps = e.steps;
   supercut.seconds = e.seconds;
   // The attempts on screen are the ones the exams filmed; training flew far more in between.
   supercut.practice = practiceFlights(run, hero.exam);
+  const firstPractice = first ? practiceFlights(run, first.exam) : 0;
   $("sc-count").textContent = `${supercut.count} attempts`;
   $("sc-sub").innerHTML = hero.none
     ? `No landing yet in ${run.scenarios[s].title.toLowerCase()} · ${formatSteps(e.steps)} steps`
-    : `Filmed out of <b>~${formatCount(supercut.practice)} practice flights</b> before the first landing<br>` +
-      `${formatDuration(e.seconds)} of training · ${formatSteps(e.steps)} steps` + (supercut.skipped ? ` · ${supercut.skipped} more filmed, not shown` : "");
+    : `Filmed out of <b>~${formatCount(supercut.practice)} practice flights</b> up to the best model<br>` +
+      (first ? `First landing after ~${formatCount(firstPractice)} flights (${formatDuration(run.exams[first.exam].seconds)}) · ` : "") +
+      `best model after ${formatDuration(e.seconds)} of training`;
   state.speed = 1;
   $("speed").value = "1";
   state.playing = true;
@@ -278,10 +314,10 @@ function onAttemptEnd(position, velocity, outcome, isHero) {
   const distance = camera.position.distanceTo(position);
   if (outcome === "splashed") {
     effects.splash(new THREE.Vector3(position.x, 0.5, position.z), 0.35);
-    if (now - supercut.lastBoom > 220) sound.splash(distance * 1.5);
+    if (now - supercut.lastBoom > 220) sound.splash(distance * 1.5, GHOST_LOUDNESS);
   } else if (outcome !== "landed") {
     effects.explode(position, velocity, 0.3);
-    if (now - supercut.lastBoom > 220) sound.explosion(distance * 1.5);
+    if (now - supercut.lastBoom > 220) sound.explosion(distance * 1.5, GHOST_LOUDNESS);
   }
   supercut.lastBoom = now;
 }
@@ -301,8 +337,8 @@ function drawVideoOverlay(ctx, w, h) {
   ctx.fillText("✳ LABQOAT / HOVERSLAM", 60 * s, 96 * s);
   ctx.fillStyle = "#f1f2e9";
   ctx.font = `400 ${64 * s}px Geist, sans-serif`;
-  ctx.fillText(supercut.landedAt ? "First landing." : "Every attempt until", 60 * s, 180 * s);
-  if (!supercut.landedAt) ctx.fillText("the first landing", 60 * s, 252 * s);
+  ctx.fillText(supercut.landedAt ? "Best model lands." : "From the first try", 60 * s, 180 * s);
+  if (!supercut.landedAt) ctx.fillText("to the best model", 60 * s, 252 * s);
   ctx.fillStyle = "#b5d7b4";
   ctx.font = `400 ${34 * s}px Geist, sans-serif`;
   ctx.fillText(supercut.landedAt ? `After ~${formatCount(supercut.practice)} practice flights · ${formatDuration(supercut.seconds)} of training` : `${supercut.count} of ~${formatCount(supercut.practice)} practice flights · one AI pilot learning`, 60 * s, (supercut.landedAt ? 240 : 316) * s);
@@ -385,6 +421,7 @@ function sandboxFrame(dt) {
 window.hoverslam.state = state;
 window.hoverslam.booster = booster;
 window.hoverslam.sound = sound;
+window.hoverslam.ghosts = () => ghostBoosters;
 window.hoverslam.pose = (p, t, fov = 50) => {
   state.camera = "fixed";
   camera.position.set(...p);
@@ -1070,8 +1107,14 @@ function animate() {
       onAttemptEnd(null, null, outcome, true);
       if (outcome === "landed") supercut.landedAt = state.t;
     }
-    const [text, kind] = supercut.active && outcome === "landed" ? ["FIRST LANDING", "good"] : BANNERS[outcome] ?? [outcome.toUpperCase(), ""];
+    const [text, kind] = BANNERS[outcome] ?? [outcome.toUpperCase(), ""];
     $("banner").textContent = text;
+    if (supercut.active && outcome === "landed") {
+      // The supercut ends on the best model: say which one, and what it took to get there.
+      const small = document.createElement("small");
+      small.textContent = `Best model · checkpoint ${supercut.hero.exam + 1} · after ~${formatCount(supercut.practice)} practice flights · ${formatDuration(supercut.seconds)} of training`;
+      $("banner").append(small);
+    }
     $("banner").className = `show ${kind}`;
     const where = booster.group.getWorldPosition(new THREE.Vector3());
     const vel = new THREE.Vector3(f.vx, f.vz, -f.vy);
@@ -1092,8 +1135,11 @@ function animate() {
   }
   if (f.ended) {
     state.endHold += dt;
-    if (recorder.active && state.endHold > 4.5) finishRecording();
-    if (state.endHold > (supercut.active ? 7 : 5)) {
+    // In the supercut, the landings it points out may still be on their way down: wait for them.
+    const waiting = supercut.active && state.endHold < 25 &&
+      (ghostBoosters.some((g) => g.label && !g.ended) || performance.now() - (supercut.labelLandedAt ?? 0) < 4000);
+    if (recorder.active && state.endHold > 4.5 && !waiting) finishRecording();
+    if (state.endHold > (supercut.active ? 7 : 5) && !waiting) {
       state.autoRestart = true;
       if (state.documentary && state.exam < run.exams.length - 1) setExam(state.exam + 1);
       else restart();
@@ -1101,12 +1147,13 @@ function animate() {
   }
 
   for (const g of sandbox.on ? [] : ghostBoosters) {
-    const gf = run.frame(g.flight, state.scenario, state.attempt, state.t, ghostFrame);
+    const gf = run.frame(g.flight, state.scenario, g.attempt ?? state.attempt, state.t, ghostFrame);
     g.booster.update(gf, dt, elapsed, airDensity);
     const out = OUTCOME_NAMES[Math.round(gf.outcome)];
     if (gf.ended && !g.ended) {
       g.ended = true;
       if (supercut.active) onAttemptEnd(g.booster.group.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(gf.vx, gf.vz, -gf.vy), out, false);
+      if (supercut.active && g.label && out === "landed") { callout(g.label, "good"); supercut.labelLandedAt = performance.now(); }
     }
     g.booster.group.visible = !gf.ended || out === "landed";
   }

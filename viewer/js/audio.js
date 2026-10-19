@@ -417,8 +417,9 @@ export class Sound {
     this.play("sonic_boom", LEVELS.explosion - 4, Math.max(Sound.distanceGain(distance, 1500), 0.4), 0.3);
   }
 
-  explosion(distance = 150) {
-    const near = Math.max(Sound.distanceGain(distance, 150), 0.2);
+  // gain scales the whole sound, e.g. for the many background attempts of the supercut.
+  explosion(distance = 150, gain = 1) {
+    const near = Math.max(Sound.distanceGain(distance, 150), 0.2) * gain;
     if (this.play("explosion", LEVELS.explosion, near, lag(distance))) return;
     setTimeout(() => {
       this.burst({ buffer: this.brown, from: 3000, to: 40, level: LEVELS.explosion, gain: near, decay: 4, attack: 0.004 });
@@ -430,8 +431,8 @@ export class Sound {
     }, lag(distance) * 1000);
   }
 
-  splash(distance = 150) {
-    const near = Math.max(Sound.distanceGain(distance, 100), 0.2);
+  splash(distance = 150, gain = 1) {
+    const near = Math.max(Sound.distanceGain(distance, 100), 0.2) * gain;
     this.burst({ buffer: this.pink, from: 5000, to: 300, level: LEVELS.splash, gain: near, decay: 2.5, attack: 0.01 });
     this.tone({ from: 70, to: 30, level: LEVELS.splash - 6, gain: near, decay: 1.0 });
   }
