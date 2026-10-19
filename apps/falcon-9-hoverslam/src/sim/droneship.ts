@@ -479,7 +479,11 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       impact = Math.max(impact, Math.max(-vn, 0));
     }
 
-    const acc = mul(force, 1 / mass);
+    // Sideways, the sloshing liquid is carried by its spring and damper, not rigidly, so the stage's own
+    // sideways inertia leaves it out; along the axis everything moves together.
+    const pushed = mtv(rot, add(force, [0, 0, mass * g])); // everything but gravity, body frame
+    const specific: Vec3 = [pushed[0] / (mass - mS), pushed[1] / (mass - mS), pushed[2] / mass];
+    const acc = add([0, 0, -g], mv(rot, specific));
     s.vel = add(s.vel, mul(acc, dt));
     s.pos = add(s.pos, mul(s.vel, dt));
     const Iw: Vec3 = [inertia[0] * s.omega[0], inertia[1] * s.omega[1], inertia[2] * s.omega[2]];
@@ -496,7 +500,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     s.quat = [q[0] / qn, q[1] / qn, q[2] / qn, q[3] / qn];
     s.t = Math.round((s.t + dt) / dt) * dt; // on the 10 ms grid, as physics.py keeps it
     s.fuel -= burnt;
-    s.specificForce = mtv(rot, add(acc, [0, 0, g]));
+    s.specificForce = specific;
     s.contacts = contacts;
     if (contacts > 0) s.touched = 1;
     s.impact = Math.max(s.impact, impact);

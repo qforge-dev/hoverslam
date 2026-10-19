@@ -118,6 +118,24 @@ describe("engine", () => {
   });
 });
 
+describe("propellant slosh", () => {
+  test("the liquid lags a sudden sideways push, so at first the stage takes it without the sloshing mass", () => {
+    // The engine lights already gimballed: the first push sideways meets only the stage and the liquid that
+    // moves with it, M - m_slosh; the sloshing part follows through its spring later.
+    const push = (sloshFraction: number) => {
+      const P = quiet({ ...VACUUM, slosh_fraction: sloshFraction });
+      const f = new Flight(P, { pos: HIGH, vel: [0, 0, -50], quat: UPRIGHT }).fly(P.ignition_delay - CONTROL_DT, { engine: 1, gimbal: [1, 0] });
+      const before = f.s.vel[0];
+      f.fly(CONTROL_DT, { engine: 1, gimbal: [1, 0] });
+      expect(f.s.engineOn).toBe(1);
+      return f.s.vel[0] - before;
+    };
+    const P = quiet();
+    const mass = P.dry_mass + P.fuel_mass;
+    expect(push(0.4) / push(0)).toBeCloseTo(mass / (mass - 0.4 * P.fuel_mass), 2);
+  });
+});
+
 describe("steering", () => {
   test("a gimballed engine turns the nose away from the deflection", () => {
     const P = quiet(VACUUM);

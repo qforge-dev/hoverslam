@@ -30,7 +30,7 @@ export interface BodyGeometry {
   finStallFalloff: number;
 }
 
-/** Forces and torques in the body frame (z along the body, up), torques about the centre of mass. */
+/** Forces and torques in the body frame (z along the body, up), torques about the centre of mass; drag acts on the axis. */
 export interface AeroLoads {
   drag: Vec3;
   dragTorque: Vec3;
@@ -99,7 +99,7 @@ export class Aerodynamics {
     const finsB: Vec3 = [lift[0] * finForce, lift[1] * finForce, 0];
     return {
       drag: [lat[0], lat[1], axial],
-      dragTorque: cross([-cx, -cy, cp - h], [lat[0], lat[1], 0]),
+      dragTorque: cross([-cx, -cy, cp - h], [lat[0], lat[1], axial]),
       fins: finsB,
       finsTorque: cross([-cx, -cy, length - h - finDrop], finsB),
     };

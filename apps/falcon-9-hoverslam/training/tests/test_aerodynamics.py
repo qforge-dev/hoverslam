@@ -77,6 +77,15 @@ def test_side_on_it_is_a_cylinder_in_crossflow_acting_halfway_up():
     assert side.drag_torque[1] == pytest.approx((physics.CP_BROADSIDE * physics.LENGTH - H) * side.drag[0], rel=1e-4)
 
 
+def test_drag_along_the_body_twists_a_stage_with_its_centre_of_mass_off_the_axis():
+    v_air = jnp.asarray((0.0, 0.0, -100.0), jnp.float32)
+    out = physics.aerodynamics(
+        v_air, jnp.asarray(RHO), jnp.asarray(SOUND), jnp.zeros(2), jnp.asarray(H), jnp.array([0.2, -0.1]), P
+    )
+    axial = float(out.drag[2])
+    assert np.asarray(out.drag_torque) == pytest.approx([0.1 * axial, 0.2 * axial, 0.0], rel=1e-5)
+
+
 def test_side_drag_turns_the_nose_against_the_motion():
     assert loads((20, 0, -100)).drag_torque[1] < 0
     assert loads((20, 0, -100), h=40.0).drag_torque[1] > 0

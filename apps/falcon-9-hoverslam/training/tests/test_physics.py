@@ -125,6 +125,25 @@ def test_cannot_start_standing_on_its_legs():
     assert (float(f.s.engine_on), float(f.s.ignitions_left)) == (0, p(P, "max_ignitions"))
 
 
+# ---------------------------------------------------------------- propellant slosh
+
+
+def test_the_liquid_lags_a_sudden_sideways_push():
+    """The engine lights already gimballed: at first the push meets the stage without the sloshing mass."""
+
+    def push(slosh_fraction: float) -> float:
+        P = quiet(**VACUUM, slosh_fraction=slosh_fraction)
+        f = Flight(P, pos=HIGH, vel=(0, 0, -50), quat=UPRIGHT).fly(p(P, "ignition_delay") - DT, engine=1, gimbal=(1, 0))
+        before = float(f.s.vel[0])
+        f.fly(DT, engine=1, gimbal=(1, 0))
+        assert float(f.s.engine_on) == 1
+        return float(f.s.vel[0]) - before
+
+    P = quiet()
+    mass = p(P, "dry_mass") + p(P, "fuel_mass")
+    assert push(0.4) / push(0) == pytest.approx(mass / (mass - 0.4 * p(P, "fuel_mass")), rel=1e-2)
+
+
 # ---------------------------------------------------------------- steering
 
 

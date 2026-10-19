@@ -300,7 +300,7 @@ class AeroLoads(NamedTuple):
     """Air loads on the stage in the body frame; torques are about the centre of mass."""
 
     drag: jax.Array  # (3,) axial and lateral drag
-    drag_torque: jax.Array  # (3,) of the lateral drag, acting at the centre of pressure
+    drag_torque: jax.Array  # (3,) of the drag, acting at the centre of pressure on the axis
     fins: jax.Array  # (3,) grid fin side force
     fins_torque: jax.Array  # (3,)
 
@@ -355,7 +355,6 @@ def aerodynamics(
     lateral = -0.5 * air * cd_side * LATERAL_AREA * speed * v_air_b[:2]
     cp = (CP_FRACTION + (CP_BROADSIDE - CP_FRACTION) * side2) * LENGTH
     cp_r = jnp.array([-cx, -cy, cp - h])
-    lateral_b = jnp.array([lateral[0], lateral[1], 0.0])
     drag_b = jnp.array([lateral[0], lateral[1], axial])
     # Each pair of grid fins meets the air at its deflection plus the airflow's sideways angle in its plane,
     # and stalls past fin_stall_angle. They only work with air flowing up past them (engine-first descent),
@@ -369,7 +368,7 @@ def aerodynamics(
     fin_force = p_(prm, "grid_fin_authority") * q * FIN_AREA * reach * fin_choke(mach)
     fins_b = jnp.array([lift[0] * fin_force, lift[1] * fin_force, 0.0])
     fin_r = jnp.array([-cx, -cy, LENGTH - h - 1.0])
-    return AeroLoads(drag_b, jnp.cross(cp_r, lateral_b), fins_b, jnp.cross(fin_r, fins_b))
+    return AeroLoads(drag_b, jnp.cross(cp_r, drag_b), fins_b, jnp.cross(fin_r, fins_b))
 
 
 # ---------------------------------------------------------------- the booster
@@ -525,8 +524,12 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
     force = force + f_feet.sum(0)
     torque_b = torque_b + t_feet.sum(0)
 
-    # Integrate (semi-implicit Euler).
-    acc = force / mass
+    # Integrate (semi-implicit Euler). Sideways, the sloshing liquid is carried by its spring and damper, not
+    # rigidly, so the stage's own sideways inertia leaves it out; along the axis everything moves together.
+    gravity_w = jnp.array([0.0, 0.0, -g])
+    pushed_b = rot.T @ (force - mass * gravity_w)  # everything but gravity, body frame
+    specific = pushed_b / jnp.array([mass - slosh_mass, mass - slosh_mass, mass])
+    acc = gravity_w + rot @ specific
     vel = s.vel + acc * dt
     pos = s.pos + vel * dt
     omega_dot = (torque_b - jnp.cross(s.omega, inertia * s.omega)) / inertia
@@ -536,7 +539,6 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
     quat = s.quat + 0.5 * quat_mul(s.quat, jnp.concatenate([jnp.zeros(1), omega])) * dt
     quat = quat / jnp.linalg.norm(quat)
 
-    gravity_w = jnp.array([0.0, 0.0, -g])
     return s._replace(
         t=jnp.round((s.t + dt) / dt) * dt,  # on the 10 ms grid: float32 sums drift 0.05 s a minute
         pos=pos,
@@ -548,7 +550,7 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
         throttle=throttle,
         gimbal=gimbal,
         fins=fins,
-        specific_force=rot.T @ (acc - gravity_w),
+        specific_force=specific,
         contacts=contacts,
         touched=jnp.maximum(s.touched, (contacts > 0).astype(prm.dtype)),
         impact=jnp.maximum(s.impact, impacts.max()),

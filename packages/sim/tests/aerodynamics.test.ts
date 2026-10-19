@@ -50,6 +50,13 @@ describe("body drag", () => {
     expect(side.dragTorque[1] / ((0.5 * 40 - H) * side.drag[0])).toBeCloseTo(1, 6);
   });
 
+  test("with the centre of mass off the axis, drag along the body twists the stage", () => {
+    const l = body.loads([0, 0, -100], RHO, SOUND, [0, 0], H, [0.2, -0.1], P);
+    expect(l.dragTorque[0]).toBeCloseTo(0.1 * l.drag[2], 6);
+    expect(l.dragTorque[1]).toBeCloseTo(0.2 * l.drag[2], 6);
+    expect(l.dragTorque[2]).toBe(0);
+  });
+
   test("side drag turns the nose against the motion when the centre of pressure is above the centre of mass", () => {
     // Moving +x: drag pushes -x at the centre of pressure, so the nose swings towards -x (about -y).
     expect(loads([20, 0, -100]).dragTorque[1]).toBeLessThan(0);
