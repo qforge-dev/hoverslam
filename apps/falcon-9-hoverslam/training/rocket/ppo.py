@@ -37,6 +37,7 @@ class Hyper(NamedTuple):
     gamma: jax.Array
     curriculum_threshold: jax.Array  # raise difficulty when this share of training attempts lands
     curriculum_step: jax.Array
+    lr_decay: jax.Array  # the learning rate eases down to this share of itself by the end of the run (1: constant)
 
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
@@ -47,6 +48,7 @@ HYPER_DEFAULTS = {
     "gamma": 0.995,
     "curriculum_threshold": 0.5,
     "curriculum_step": 0.01,
+    "lr_decay": 1.0,
 }
 
 
@@ -260,7 +262,10 @@ def make_iteration(cfg: Config, table: jax.Array):
             jnp.abs(ratio - 1).mean(),
         )
 
-    def iteration(ts: TrainState, hyper: Hyper):
+    def iteration(ts: TrainState, hyper: Hyper, progress: jax.Array):
+        """One rollout and update; `progress` (0..1) is how far through its budget the run is."""
+        # A cosine from the full learning rate down to lr_decay of it at the end of the run.
+        schedule = hyper.lr_decay + (1 - hyper.lr_decay) * 0.5 * (1 + jnp.cos(jnp.pi * jnp.clip(progress, 0.0, 1.0)))
         ts, (tr, (done, outcome, ep_return, info, raw_obs)) = jax.lax.scan(rollout_step, ts, None, cfg.rollout)
         last_value, last_logit = critic(ts.params, normalize(ts.norm, ts.obs))
         adv, ret, s_target = advantages(tr, last_value, jax.nn.sigmoid(last_logit), hyper.gamma)
@@ -280,7 +285,7 @@ def make_iteration(cfg: Config, table: jax.Array):
                 # Ramp the step size up over the first updates: a fresh Adam state takes full-size steps at
                 # once, which knocks a trained network (a continued model) off its peak.
                 warmup = jnp.minimum(optax.tree_utils.tree_get(opt_state, "count") / WARMUP_UPDATES, 1.0)
-                updates = jax.tree.map(lambda u: -hyper.learning_rate * warmup * u, updates)
+                updates = jax.tree.map(lambda u: -hyper.learning_rate * schedule * warmup * u, updates)
                 return (optax.apply_updates(params, updates), opt_state), aux
 
             return jax.lax.scan(minibatch, (params, opt_state), perm)
@@ -315,6 +320,7 @@ def make_iteration(cfg: Config, table: jax.Array):
             "entropy": entropy,
             "ratio_deviation": ratio_dev,
             "action_std": jnp.exp(params["log_std"]).mean(),
+            "learning_rate": hyper.learning_rate * schedule,
             "outcomes": outcomes,
         }
         ts = ts._replace(
@@ -326,4 +332,4 @@ def make_iteration(cfg: Config, table: jax.Array):
         )
         return ts, metrics
 
-    return jax.jit(jax.vmap(iteration))
+    return jax.jit(jax.vmap(iteration, in_axes=(0, 0, None)))

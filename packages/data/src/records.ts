@@ -44,7 +44,7 @@ export interface RunIndex {
   readonly scenarios: readonly ScenarioRecord[];
   readonly exams: readonly ExamRecord[];
   readonly policy_layout: readonly TensorLayout[];
-  /** The checkpoint picked as the best model (scripts/evaluate.py --mark). */
+  /** The checkpoint picked as the best model (the benchmark, rocket/benchmark.py). */
   readonly best_exam?: number;
   readonly packed?: PackedRecordings;
 }

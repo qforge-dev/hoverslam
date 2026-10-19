@@ -33,7 +33,7 @@ async function bestRun(): Promise<string> {
     const file = Bun.file(join(PUBLIC, "runs", name, "index.json"));
     if ((await file.exists()) && ((await file.json()) as Index).best_exam !== undefined) return name;
   }
-  throw new Error("No run is marked with a best model: run training/scripts/evaluate.py --mark first");
+  throw new Error("No run is marked with a best model: benchmark a run first (app.py::benchmark, or training/scripts/benchmark.py --mark)");
 }
 
 async function packRun(name: string): Promise<{ name: string; exams: number; best: true }> {

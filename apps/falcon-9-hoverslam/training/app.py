@@ -3,6 +3,8 @@
     lab run --detach app.py::train --name pop1 --minutes 60          # a small population on one GPU
     lab run --detach app.py::sweep --prefix wave2 --gpus 4           # VARIANTS spread over several GPUs
     lab run --detach app.py::continue_best --prefix cont1            # keep training the best model
+    lab run --detach app.py::benchmark --run NAME                    # the final check, as a run of its own
+    lab run --detach app.py::benchmark_runs --runs '["A", "B"]'      # one benchmark run per training run
 
 Each agent's exam flights land in the `rocket-flights` volume as NAME-AGENT; fetch them for the
 viewer with `bun run fetch NAME-AGENT` (in apps/falcon-9-hoverslam).
@@ -50,6 +52,18 @@ class Meta:
     steps: int
     seconds: float
     next_exam: int
+
+
+@dataclass(frozen=True)
+class Benchmarked:
+    """A training run's checkpoints through the benchmark (rocket/benchmark.py), and its winner."""
+
+    run: str
+    best: str  # RUN/EXAM
+    score: float
+    ci95: list[float]  # 95% confidence interval of the score
+    scores: dict[str, float]  # every benchmarked checkpoint
+    results: Artifact  # benchmark.json: every result in full
 
 
 @dataclass(frozen=True)
@@ -121,7 +135,9 @@ def train(
         log_std = None
         if warm_checkpoint:
             try:
-                path, _ = context.checkpoints.restore(warm_checkpoint, metadata_type=Meta, destination=context.scratch / "warm.pkl")
+                path, _ = context.checkpoints.restore(
+                    warm_checkpoint, metadata_type=Meta, destination=context.scratch / "warm.pkl"
+                )
                 log_std = trainer.find_log_std(path.read_bytes())
             except Exception as error:  # noqa: BLE001 - any unreadable older state falls back to a typical trained noise
                 logging.getLogger("rocket").warning("No exploration noise from %s: %s", warm_checkpoint, error)
@@ -215,7 +231,9 @@ async def continue_best(
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
 
     async def one(i: int, label: str) -> Trained:
-        handle = await context.runs.with_options(key=f"{prefix}/{label}", seed=int(context.seed) + 1000 * i, resources=gpu).submit_async(
+        handle = await context.runs.with_options(
+            key=f"{prefix}/{label}", seed=int(context.seed) + 1000 * i, resources=gpu
+        ).submit_async(
             train,
             name=f"{prefix}-{label}",
             minutes=minutes,
@@ -228,7 +246,85 @@ async def continue_best(
         return await handle.result_async()
 
     done = await asyncio.gather(*(one(i, label) for i, label in enumerate(CONTINUE)), return_exceptions=True)
-    results = {f"{prefix}-{label}": r.landing_rates[label] for label, r in zip(CONTINUE, done) if not isinstance(r, BaseException)}
+    results = {
+        f"{prefix}-{label}": r.landing_rates[label]
+        for label, r in zip(CONTINUE, done)
+        if not isinstance(r, BaseException)
+    }
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results
+
+
+@app.function(
+    gpu="any", gpu_memory=16000, memory=16384, timeout=4 * 3600, queue_timeout=21600, volumes={"/flights": flights}
+)
+def benchmark(
+    context: RunContext, run: str, exams: list[str] | None = None, top: int = 8, attempts: int = 0, mark: bool = True
+) -> Benchmarked:
+    """The final check of a finished training run, as a run of its own: its best checkpoints by their training
+    exams (or EXAMS) fly the fixed benchmark; the winner becomes the run's best model (MARK) and every result is
+    kept in the run's benchmark.json in the volume."""
+    import json
+    import logging
+
+    import jax
+
+    from rocket import benchmark as bench
+
+    log = logging.getLogger("rocket")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    log.info("JAX devices: %s", jax.devices())
+    flights.reload()
+    run_dir = Path("/flights") / run
+    index = json.loads((run_dir / "index.json").read_text())
+    chosen = exams or bench.candidates(index, top)
+    numbers = {e["name"]: i for i, e in enumerate(index["exams"])}
+    tester = bench.Benchmark(attempts or bench.ATTEMPTS)
+    log.info("Benchmark %s on %s: %s, fingerprints %s", bench.VERSION, run, chosen, tester.fingerprints)
+    results = []
+    for name in chosen:
+        result = tester.policy(run_dir / f"{name}.policy.bin")
+        results.append(result)
+        metrics = {"benchmark/score": result["score"]}
+        metrics |= {f"benchmark/{k}": v["landing_rate"] for k, v in result["scenarios"].items()}
+        context.log_metrics(metrics, step=numbers[name])
+        log.info("%s", bench.table([result]).splitlines()[-1])
+    log.info("\n%s", bench.table(sorted(results, key=lambda r: -r["score"])))
+    winner = max(results, key=lambda r: r["score"])
+    if mark:
+        bench.mark_best(run_dir, results)
+        flights.commit()
+    else:
+        (context.scratch / "benchmark.json").write_text(json.dumps({"best": winner["policy"], "results": results}))
+    source = run_dir / "benchmark.json" if mark else context.scratch / "benchmark.json"
+    artifact = context.assets.publish(source, media_type="application/json", name="benchmark.json", step=len(results))
+    return Benchmarked(
+        run=run,
+        best=winner["policy"],
+        score=winner["score"],
+        ci95=list(winner["ci95"]),
+        scores={r["policy"]: r["score"] for r in results},
+        results=artifact,
+    )
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def benchmark_runs(
+    context: RunContext, runs: list[str], gpu_model: str = "a10g", top: int = 8, attempts: int = 0
+) -> dict[str, dict[str, float | str]]:
+    """One benchmark run per training run, side by side; returns each run's winner and its score."""
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=16000, gpu_model=gpu_model)
+
+    async def one(i: int, run: str) -> Benchmarked:
+        handle = await context.runs.with_options(
+            key=f"benchmark/{run}", seed=int(context.seed) + i, resources=gpu
+        ).submit_async(benchmark, run=run, top=top, attempts=attempts)
+        return await handle.result_async()
+
+    done = await asyncio.gather(*(one(i, run) for i, run in enumerate(runs)), return_exceptions=True)
+    results = {r.run: {"best": r.best, "score": r.score} for r in done if not isinstance(r, BaseException)}
     errors = [r for r in done if isinstance(r, BaseException)]
     if errors and not results:
         raise errors[0]

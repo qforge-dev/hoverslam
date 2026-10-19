@@ -39,6 +39,9 @@ class Settings:
     agents: dict[str, dict[str, float]] = field(default_factory=lambda: {"base": {}})
     exam_growth: float = 1.12  # next exam after this factor more steps...
     exam_min_gap: int = 1_500_000  # ...but at least this many steps later
+    # ...and at most this many minutes later: late in a long run the step factor spaces exams an hour apart, and
+    # exam files are the only checkpoints a separate benchmark run can choose the best model from.
+    exam_every_minutes: float = 15.0
     log_every: int = 5
     ranges: dict[str, list[float]] = field(default_factory=dict)
     fixed: dict[str, float] = field(default_factory=dict)
@@ -266,12 +269,15 @@ def run(
     # platform resumes this run from its own checkpoint, whose clock includes it).
     budget_offset = warm.seconds if warm is not None else 0.0
     last_save = time.time()
+    last_exam = progress.seconds
     last_report, last_report_steps = time.time(), progress.steps
     pending_exam = None
     pending_metrics = None
     while True:
         progress.seconds = time.time() - start
-        if progress.steps >= progress.next_exam:
+        overdue = progress.seconds - last_exam >= settings.exam_every_minutes * 60
+        if progress.steps >= progress.next_exam or overdue:
+            last_exam = progress.seconds
             pending_exam = dispatch_exam()
             progress.next_exam = max(progress.steps + settings.exam_min_gap, int(progress.steps * settings.exam_growth))
         out_of_time = progress.seconds - budget_offset >= settings.minutes * 60
@@ -280,7 +286,10 @@ def run(
             break
 
         # Queue the next iteration first, then read back what the previous one produced while it runs.
-        ts, metrics = iteration_fn(ts, hyper)
+        through = (progress.seconds - budget_offset) / (settings.minutes * 60)
+        if settings.max_steps:
+            through = max(through, progress.steps / settings.max_steps)
+        ts, metrics = iteration_fn(ts, hyper, jnp.float32(min(max(through, 0.0), 1.0)))
         progress.iteration += 1
         progress.steps += batch
         if pending_exam is not None:
@@ -301,6 +310,7 @@ def run(
         if save is not None and time.time() - last_save > save_every_minutes * 60:
             save(ts, progress)
             last_save = time.time()
+    last_exam = progress.seconds
 
     if pending_exam is not None:
         heads = finish_exam(pending_exam)

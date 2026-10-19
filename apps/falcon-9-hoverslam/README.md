@@ -19,7 +19,20 @@ cd training
 lab run --detach app.py::train --name solo --minutes 60
 lab run --detach app.py::sweep --prefix wave3 --gpus 4
 lab run --detach app.py::continue_best --prefix cont1
-PYTHONPATH=. uv run python scripts/evaluate.py --mark ../public/runs/*/exam_005*.policy.bin
+lab run --detach app.py::benchmark --run NAME     # the final check, as a run of its own
+```
+
+### Benchmark
+
+The final check of a trained pilot ([training/rocket/benchmark.py](training/rocket/benchmark.py)): every
+trained scenario plus `full_range` (worlds drawn from the whole training range), 500 fixed attempts each,
+landing rates with 95% confidence intervals. It runs as its own Labqoat run on a finished training run,
+benchmarks the best checkpoints by their training exams, marks the winner as the run's best model and keeps
+every result in the run's `benchmark.json`. Scores carry fingerprints of the suite and the physics and only
+compare when those match. Locally:
+
+```bash
+PYTHONPATH=. uv run python scripts/benchmark.py --run ../public/runs/NAME --mark
 ```
 
 ## Tests
