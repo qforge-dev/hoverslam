@@ -39,9 +39,9 @@ class Settings:
     agents: dict[str, dict[str, float]] = field(default_factory=lambda: {"base": {}})
     exam_growth: float = 1.12  # next exam after this factor more steps...
     exam_min_gap: int = 1_500_000  # ...but at least this many steps later
-    # ...and at most this many minutes later: late in a long run the step factor spaces exams an hour apart, and
+    # ...and at most this many minutes later: late in a long run the step factor spaces exams up to an hour apart, and
     # exam files are the only checkpoints a separate benchmark run can choose the best model from.
-    exam_every_minutes: float = 15.0
+    exam_every_minutes: float = 30.0
     log_every: int = 5
     ranges: dict[str, list[float]] = field(default_factory=dict)
     fixed: dict[str, float] = field(default_factory=dict)
