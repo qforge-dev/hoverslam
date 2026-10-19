@@ -79,7 +79,16 @@ import json
 import math
 from pathlib import Path
 
-from labqoat import Artifact, Client, Dataset, EvaluationCase, EvaluationReport, RunContext, RunHandle, compute
+from labqoat import (
+    Artifact,
+    Client,
+    Dataset,
+    EvaluationCase,
+    EvaluationReport,
+    RunContext,
+    RunHandle,
+    compute,
+)
 
 from records import EvaluationResult, Prediction, Sample
 
@@ -113,7 +122,10 @@ def score(context: RunContext, prediction: Prediction, tolerance: float) -> dict
     with context.assets.local_file(prediction.output) as path:
         actual = float(json.loads(path.read_text())["value"])
     error = abs(actual - prediction.expected)
-    return {"squared_error": error * error, "within_tolerance": float(error <= tolerance)}
+    return {
+        "squared_error": error * error,
+        "within_tolerance": float(error <= tolerance),
+    }
 
 
 async def score_predictions(
@@ -148,14 +160,20 @@ async def evaluate(context: RunContext, source: Artifact, tolerance: float = 0.2
         inference = await context.runs.with_options(key=f"infer/{sample.id}").submit_async(infer, sample=sample)
         rows.append(Prediction(sample.id, await inference.result_async(), inference.id, sample.expected))
     predictions = context.datasets.publish(
-        "examples/evaluation-predictions", row_type=Prediction, rows=rows, key="predictions"
+        "examples/evaluation-predictions",
+        row_type=Prediction,
+        rows=rows,
+        key="predictions",
     )
     return await score_predictions(context, inputs, predictions, tolerance, context.run_id)
 
 
 @app.function(memory=256)
 async def rescore(
-    context: RunContext, previous: EvaluationResult, source_run_id: str, tolerance: float = 1.0
+    context: RunContext,
+    previous: EvaluationResult,
+    source_run_id: str,
+    tolerance: float = 1.0,
 ) -> EvaluationResult:
     """Change the scoring tolerance while preserving original membership and inference IDs."""
     return await score_predictions(context, previous.inputs, previous.predictions, tolerance, source_run_id)

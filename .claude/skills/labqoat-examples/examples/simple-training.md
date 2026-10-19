@@ -123,5 +123,11 @@ async def main(context: RunContext, steps: int = 16, x: float = 3.0) -> Workflow
     trained = await training.result_async()
     predictor = LinearModel(trained.weights)
     prediction = await context.runs.with_options(key="predict").submit_async(predictor.predict, x=x)
-    return WorkflowResult(training.id, trained.weights, prediction.id, await prediction.result_async(), trained.loss)
+    return WorkflowResult(
+        training.id,
+        trained.weights,
+        prediction.id,
+        await prediction.result_async(),
+        trained.loss,
+    )
 ```

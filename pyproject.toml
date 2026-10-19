@@ -1,8 +1,13 @@
 [project]
-name = "labqoat-rl-rocket"
+name = "hoverslam"
 version = "0.1.0"
-requires-python = ">=3.12"
-dependencies = []
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "jax==0.12.0 ; sys_platform != 'linux'",
+    "jax[cuda12]==0.12.0 ; sys_platform == 'linux'",
+    "numpy==2.5.4",
+    "optax==0.2.8",
+]
 
 [tool.labqoat]
 project = "labqoat-rl-rocket"
@@ -11,3 +16,9 @@ project = "labqoat-rl-rocket"
 dev = [
     "labqoat==0.2.96",
 ]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120

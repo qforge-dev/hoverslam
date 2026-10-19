@@ -23,7 +23,9 @@ This needs exactly one `Checkpoint[...] | None` parameter. With several (say
 ```python
 @app.function(gpu="l40s", timeout=21600).with_resume("resume", key_prefix="latest-")
 def train(
-    context: RunContext, resume: Checkpoint[Meta] | None = None, resume_best: Checkpoint[Meta] | None = None
+    context: RunContext,
+    resume: Checkpoint[Meta] | None = None,
+    resume_best: Checkpoint[Meta] | None = None,
 ) -> Trained: ...
 ```
 

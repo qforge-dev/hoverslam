@@ -1,0 +1,88 @@
+{
+ "sources": {
+  "f9_padmics.wav": {
+   "title": "SpaceX CLPS IM-2 Live Launch Coverage - Pad Mic 1 (1), Pad Mic 2 (2)",
+   "author": "NASA Kennedy Space Center",
+   "license": "Public domain (work of NASA, US federal government)",
+   "url": "https://commons.wikimedia.org/wiki/File:SpaceX_CLPS_IM-2_Live_Launch_Coverage_-_Pad_Mic_1_(1),_Pad_Mic_2_(2)_(KSC-20250226-AU-ILW01-0002-SpaceX_CLPS_IM-2_Live_Launch_Coverage_PadMic-1_PadMic-2).wav"
+  },
+  "fh_causeway_lz2.mp3": {
+   "title": "NASA's Nancy Grace Roman Space Telescope Launch - NASA Causeway (CH1), Landing Zone 2 (CH2)",
+   "author": "NASA Kennedy Space Center",
+   "license": "Public domain (work of NASA, US federal government)",
+   "url": "https://commons.wikimedia.org/wiki/File:NASA%27s_Nancy_Grace_Roman_Space_Telescope_Launch_-_NASA_Causeway_(CH1),_Landing_Zone_2_(CH2)_(KSC-20260830-AU-RTD01-0001-Roman_Space_Telescope_Live_Launch_Coverage_CH1_Causeway_CH2_Landing_Zone_2-M26246).mp3"
+  },
+  "explosions.ogg": {
+   "title": "Explosions-LS100155.ogg",
+   "author": "Fg2 (Wikimedia Commons)",
+   "license": "Public domain (released by the author)",
+   "url": "https://commons.wikimedia.org/wiki/File:Explosions-LS100155.ogg"
+  },
+  "rocket_engine_loop.wav": {
+   "title": "rocket engine",
+   "author": "theMinesAreShakin (OpenGameArt)",
+   "license": "CC0",
+   "url": "https://opengameart.org/content/rocket-engine"
+  }
+ },
+ "clips": [
+  {
+   "file": "engine_near.mp3",
+   "seconds": 13.0,
+   "note": "Merlin roar at the pad, loop",
+   "sources": [
+    "f9_padmics.wav"
+   ]
+  },
+  {
+   "file": "engine_far.mp3",
+   "seconds": 12.0,
+   "note": "rocket roar from a distance, loop",
+   "sources": [
+    "fh_causeway_lz2.mp3"
+   ]
+  },
+  {
+   "file": "engine_rumble.mp3",
+   "seconds": 5.29,
+   "note": "low rumble, loop",
+   "sources": [
+    "rocket_engine_loop.wav"
+   ]
+  },
+  {
+   "file": "ignition.mp3",
+   "seconds": 4.6,
+   "note": "engine start and ramp-up",
+   "sources": [
+    "f9_padmics.wav"
+   ]
+  },
+  {
+   "file": "sonic_boom.mp3",
+   "seconds": 3.6,
+   "note": "returning booster's sonic boom",
+   "sources": [
+    "fh_causeway_lz2.mp3"
+   ]
+  },
+  {
+   "file": "landing_burn_far.mp3",
+   "seconds": 14.0,
+   "note": "booster landing burn from afar",
+   "sources": [
+    "fh_causeway_lz2.mp3"
+   ]
+  },
+  {
+   "file": "explosion.mp3",
+   "seconds": 7.0,
+   "note": "booster exploding",
+   "sources": [
+    "f9_padmics.wav",
+    "fh_causeway_lz2.mp3",
+    "explosions.ogg"
+   ]
+  }
+ ]
+}

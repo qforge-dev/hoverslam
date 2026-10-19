@@ -35,6 +35,9 @@ def links(_context: RunContext, url: str) -> list[str]:
 @app.local_entrypoint()
 def main(client: Client) -> list[list[str]]:
     """Fetch two pages concurrently and return their links in input order."""
-    urls = ["https://www.iana.org/help/example-domains", "https://www.iana.org/domains/reserved"]
+    urls = [
+        "https://www.iana.org/help/example-domains",
+        "https://www.iana.org/domains/reserved",
+    ]
     return list(links.with_client(client).map(urls, max_in_flight=2))
 ```

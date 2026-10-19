@@ -42,5 +42,9 @@ def main(_context: RunContext) -> dict[str, str]:
     with Path("/cache/runs.log").open("a") as log:
         log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} fetched={fetched}\n")
     runs = Path("/cache/runs.log").read_text().splitlines()
-    return {"fetched": str(fetched), "bytes": str(target.stat().st_size), "runs": str(len(runs))}
+    return {
+        "fetched": str(fetched),
+        "bytes": str(target.stat().st_size),
+        "runs": str(len(runs)),
+    }
 ```

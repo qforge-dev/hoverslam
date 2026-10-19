@@ -28,7 +28,10 @@ app = compute.App("memory-snapshot", image=compute.Image.rl())
 @app.cls(
     gpu="l40s",
     secrets=[Secret.from_name("HF_TOKEN")],
-    workers=compute.Workers(memory_snapshot=True, scaling=compute.Scaling(max_containers=2, scaledown_window=30)),
+    workers=compute.Workers(
+        memory_snapshot=True,
+        scaling=compute.Scaling(max_containers=2, scaledown_window=30),
+    ),
 )
 class Generator:
     """One engine per worker, built once per snapshot."""
@@ -56,7 +59,11 @@ class Generator:
         from vllm import SamplingParams
 
         output = self.llm.generate([prompt], SamplingParams(max_tokens=16, temperature=0))
-        return {"text": output[0].outputs[0].text, "loaded_on": self.loaded_on, "started_on": self.started_on}
+        return {
+            "text": output[0].outputs[0].text,
+            "loaded_on": self.loaded_on,
+            "started_on": self.started_on,
+        }
 
 
 @app.local_entrypoint()

@@ -22,7 +22,10 @@ import os
 
 from labqoat import RunContext, compute
 
-app = compute.App("multi-gpu-training", image=compute.Image.debian_slim().uv_pip_install("torch==2.8.0"))
+app = compute.App(
+    "multi-gpu-training",
+    image=compute.Image.debian_slim().uv_pip_install("torch==2.8.0"),
+)
 
 
 def worker(rank: int, world: int, steps: int, losses: dict[int, float]) -> None:

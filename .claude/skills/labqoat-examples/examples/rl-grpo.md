@@ -114,7 +114,11 @@ class CodeReward:
 def gpu_sampler(samples: list[float], stop: threading.Event) -> None:
     while not stop.wait(5):
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+            [
+                "nvidia-smi",
+                "--query-gpu=utilization.gpu",
+                "--format=csv,noheader,nounits",
+            ],
             capture_output=True,
             text=True,
             check=False,
@@ -124,18 +128,31 @@ def gpu_sampler(samples: list[float], stop: threading.Event) -> None:
 
 
 def pass_rate(
-    model, tokenizer, rows, verifiers: VerifierClient, adapter: Path | None, thinking: bool, length: int
+    model,
+    tokenizer,
+    rows,
+    verifiers: VerifierClient,
+    adapter: Path | None,
+    thinking: bool,
+    length: int,
 ) -> float:
     """Greedy pass@1 on held-out tasks, generated in one vLLM call on this worker."""
     from vllm import SamplingParams
 
     prompts = [
-        tokenizer.apply_chat_template(r["prompt"], tokenize=False, add_generation_prompt=True, enable_thinking=thinking)
+        tokenizer.apply_chat_template(
+            r["prompt"],
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=thinking,
+        )
         for r in rows
     ]
     lora = None if adapter is None else model.load_lora(str(adapter))
     outputs = model.fast_generate(
-        prompts, sampling_params=SamplingParams(temperature=0, max_tokens=length), lora_request=lora
+        prompts,
+        sampling_params=SamplingParams(temperature=0, max_tokens=length),
+        lora_request=lora,
     )
     rewards = CodeReward(verifiers)(prompts, [o.outputs[0].text for o in outputs], [r["tests"] for r in rows])
     return sum(rewards) / len(rewards)
@@ -191,12 +208,25 @@ def train(
         r=32,
         lora_alpha=64,
         use_gradient_checkpointing="unsloth",
-        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        target_modules=[
+            "q_proj",
+            "k_proj",
+            "v_proj",
+            "o_proj",
+            "gate_proj",
+            "up_proj",
+            "down_proj",
+        ],
     )
     held_out = tasks(128, seed=10_000)
 
     with Verifiers(
-        ["python3", "/srv/check.py"], 8000, size=verifiers, files={"/srv/check.py": VERIFIER}, cpu=1, memory=1536
+        ["python3", "/srv/check.py"],
+        8000,
+        size=verifiers,
+        files={"/srv/check.py": VERIFIER},
+        cpu=1,
+        memory=1536,
     ) as pool:
         checker = pool.client()
         before = pass_rate(model, tokenizer, held_out, checker, None, thinking, length)
@@ -205,7 +235,10 @@ def train(
         class Report(TrainerCallback):
             def on_log(self, args, trainer_state, control, logs=None, **kwargs):
                 if logs and "reward" in logs and "loss" in logs:
-                    measured = {"train/reward": float(logs["reward"]), "train/loss": float(logs["loss"])}
+                    measured = {
+                        "train/reward": float(logs["reward"]),
+                        "train/loss": float(logs["loss"]),
+                    }
                     context.log_metrics(measured, step=trainer_state.global_step)
 
         config = AsyncGRPOConfig(
@@ -245,7 +278,11 @@ def train(
     utilization = sum(samples) / max(len(samples), 1)
     print(
         json.dumps(
-            {"pass_rate_after": after, "episodes_per_second": episodes / seconds, "gpu_utilization": utilization}
+            {
+                "pass_rate_after": after,
+                "episodes_per_second": episodes / seconds,
+                "gpu_utilization": utilization,
+            }
         ),
         flush=True,
     )
@@ -332,7 +369,13 @@ def tasks(count: int, seed: int) -> list[dict]:
             f"Write a Python function `f(xs)` that {spec.format(k=k)}. `xs` is a list of integers. "
             "Answer with only the function in one ```python code block."
         )
-        rows.append({"prompt": [{"role": "user", "content": prompt}], "tests": tests, "family": name})
+        rows.append(
+            {
+                "prompt": [{"role": "user", "content": prompt}],
+                "tests": tests,
+                "family": name,
+            }
+        )
     return rows
 
 

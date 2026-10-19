@@ -57,13 +57,23 @@ def inside(_context: RunContext) -> str:
 
 if __name__ == "__main__":
     with labqoat.Sandbox.create(
-        image="python:3.12-slim", memory=512, timeout=600, name="demo", tags={"team": "rl"}
+        image="python:3.12-slim",
+        memory=512,
+        timeout=600,
+        name="demo",
+        tags={"team": "rl"},
     ) as sandbox:
         print("python", solve(sandbox))
         print("found again:", labqoat.Sandbox.from_id(sandbox.id).id)
         print("by name:", labqoat.Sandbox.from_name("demo").id)
-        print("by tags:", [found.id for found in labqoat.Sandbox.list(tags={"team": "rl"})])
+        print(
+            "by tags:",
+            [found.id for found in labqoat.Sandbox.list(tags={"team": "rl"})],
+        )
     with labqoat.Sandbox.create(image=tools) as sandbox:
-        print("built image answers", sandbox.exec("python", "/opt/answer.py").stdout.read().strip())
+        print(
+            "built image answers",
+            sandbox.exec("python", "/opt/answer.py").stdout.read().strip(),
+        )
     snapshots()
 ```

@@ -173,7 +173,9 @@ def heuristic(games: Games):
     blocked = games.won(threats).view(games.count, COLUMNS) & games.legal()
     noise = torch.rand(games.count, COLUMNS, device=games.device).masked_fill(~games.legal(), -1)
     return torch.where(
-        wins.any(1), wins.float().argmax(1), torch.where(blocked.any(1), blocked.float().argmax(1), noise.argmax(1))
+        wins.any(1),
+        wins.float().argmax(1),
+        torch.where(blocked.any(1), blocked.float().argmax(1), noise.argmax(1)),
     )
 
 
@@ -209,7 +211,11 @@ def evaluate(model, opponent, count: int, device) -> float:
 def gpu_sampler(samples: list[float], stop: threading.Event) -> None:
     while not stop.wait(5):
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+            [
+                "nvidia-smi",
+                "--query-gpu=utilization.gpu",
+                "--format=csv,noheader,nounits",
+            ],
             capture_output=True,
             text=True,
             check=False,
@@ -219,7 +225,13 @@ def gpu_sampler(samples: list[float], stop: threading.Event) -> None:
 
 
 @app.function(
-    gpu="any", gpu_memory=22000, cpu=4, memory=16384, timeout=21600, queue_timeout=1800, volumes={"/state": state}
+    gpu="any",
+    gpu_memory=22000,
+    cpu=4,
+    memory=16384,
+    timeout=21600,
+    queue_timeout=1800,
+    volumes={"/state": state},
 )
 def train(
     context: RunContext,
@@ -287,7 +299,14 @@ def train(
                 context.training().step(step, loss=float(loss.detach()))
         now = time.monotonic()
         if now >= next_save:
-            torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "games": played}, saved)
+            torch.save(
+                {
+                    "model": model.state_dict(),
+                    "optimizer": optimizer.state_dict(),
+                    "games": played,
+                },
+                saved,
+            )
             next_save = now + 300
         if now >= next_eval and step > 0:
             rates = {
@@ -310,7 +329,11 @@ def train(
                 flush=True,
             )
             context.training().validation(
-                step, {"win_rate_random": rates["random"], "win_rate_heuristic": rates["heuristic"]}
+                step,
+                {
+                    "win_rate_random": rates["random"],
+                    "win_rate_heuristic": rates["heuristic"],
+                },
             )
             print(
                 json.dumps(
@@ -338,7 +361,14 @@ def train(
                 break
             next_eval = now + eval_minutes * 60
     stop.set()
-    torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "games": played}, saved)
+    torch.save(
+        {
+            "model": model.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "games": played,
+        },
+        saved,
+    )
     if not (context.scratch / "best.pt").exists():
         torch.save(model.state_dict(), context.scratch / "best.pt")
     elapsed = time.monotonic() - started

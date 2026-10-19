@@ -31,7 +31,13 @@ QUERY = ("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader")
 app = compute.App("gpu-sandboxes")
 
 
-@app.function(cpu=4, memory=16384, gpu="a10g", timeout=1200, sandboxes=compute.Sandboxes([IMAGE], driver_gpu=0))
+@app.function(
+    cpu=4,
+    memory=16384,
+    gpu="a10g",
+    timeout=1200,
+    sandboxes=compute.Sandboxes([IMAGE], driver_gpu=0),
+)
 async def lend(_context: RunContext) -> str:
     """Keep no GPU for this process and give the machine's one to a sandbox."""
     client = SandboxClient()

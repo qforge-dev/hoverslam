@@ -409,7 +409,11 @@ def sampler(context: RunContext, model: str) -> None:
 @app.function()
 def train(context: RunContext) -> None:
     service = context.service("sampler").wait(600)
-    client = OpenAI(base_url=service.url + "/v1", api_key="unused", default_headers=dict(service.headers))
+    client = OpenAI(
+        base_url=service.url + "/v1",
+        api_key="unused",
+        default_headers=dict(service.headers),
+    )
 ```
 
 - The service lasts as long as its `with` block, so give the serving function

@@ -74,7 +74,15 @@ def cpu(context: RunContext, source: Artifact) -> Artifact:
     return publish(context, sum(value * value for value in values), "cpu")
 
 
-@app.function(image=gpu_image, cpu=1, memory=2048, gpu_count=1, gpu_memory=1024, timeout=60, queue_timeout=900)
+@app.function(
+    image=gpu_image,
+    cpu=1,
+    memory=2048,
+    gpu_count=1,
+    gpu_memory=1024,
+    timeout=60,
+    queue_timeout=900,
+)
 def gpu(context: RunContext, source: Artifact) -> Artifact:
     """Compute on an actual CUDA device; unavailable GPUs must fail visibly."""
     import torch
@@ -96,7 +104,11 @@ def publish(context: RunContext, result: int, device: str) -> Artifact:
 
 
 @app.function(
-    cpu=1, memory=256, timeout=60, queue_timeout=900, workers=compute.Workers(scaling=compute.Scaling(max_containers=0))
+    cpu=1,
+    memory=256,
+    timeout=60,
+    queue_timeout=900,
+    workers=compute.Workers(scaling=compute.Scaling(max_containers=0)),
 )
 def waiting(context: RunContext, source: Artifact) -> Artifact:
     """Keep demand queued with an explicit zero-container limit for cancellation."""
@@ -113,7 +125,15 @@ def holding(context: RunContext, source: Artifact) -> Artifact:
     return source
 
 
-@app.function(image=gpu_image, cpu=1, memory=2048, gpu_count=1, gpu_memory=1024, timeout=900, queue_timeout=900)
+@app.function(
+    image=gpu_image,
+    cpu=1,
+    memory=2048,
+    gpu_count=1,
+    gpu_memory=1024,
+    timeout=900,
+    queue_timeout=900,
+)
 def holding_gpu(context: RunContext, source: Artifact) -> Artifact:
     """Occupy one GPU long enough to observe demand-driven acquisition and cancellation."""
     from time import sleep
@@ -229,7 +249,8 @@ def main(client: Client, cpu_only: bool = False, repetitions: int = 1, location:
     timeout=60,
     queue_timeout=900,
     workers=compute.Workers(
-        scaling=compute.Scaling(max_containers=1), concurrency=compute.Concurrency(max_inputs=8, target_inputs=8)
+        scaling=compute.Scaling(max_containers=1),
+        concurrency=compute.Concurrency(max_inputs=8, target_inputs=8),
     ),
 )
 def probe(context: RunContext, value: int) -> int:
@@ -267,7 +288,11 @@ def benchmark(client: Client, location: str = "", repetitions: int = 30) -> str:
             "warmup_run": warmup.id,
             "location": location,
             "samples": repetitions,
-            "scalar_seconds": {"p50": percentiles[49], "p95": percentiles[94], "p99": percentiles[98]},
+            "scalar_seconds": {
+                "p50": percentiles[49],
+                "p95": percentiles[94],
+                "p99": percentiles[98],
+            },
             "concurrent_per_second": repetitions / elapsed,
             "placement": client.runs.placement(warmup.id).to_dict(),
         }
@@ -292,7 +317,13 @@ def cancel_acquiring(client: Client, location: str = "aws/us-east-1") -> str:
             if operation and operation.get("provider_ids"):
                 break
             status = client.runs.get(run.id).status
-            if status not in ("pending", "preparing", "validating", "queued", "starting"):
+            if status not in (
+                "pending",
+                "preparing",
+                "validating",
+                "queued",
+                "starting",
+            ):
                 raise ValueError(f"Expected cold acquisition; observed run status: {status}")
             sleep(1)
         else:
@@ -336,7 +367,10 @@ def recovery(client: Client, location: str = "aws/us-east-1") -> str:
     run = runs.submit(restart_probe, source)
     print(f"restart target {run.id}", flush=True)
     wait_for_running(client, run.id)
-    print(json.dumps({"running": run.id, "placement": client.runs.placement(run.id).to_dict()}), flush=True)
+    print(
+        json.dumps({"running": run.id, "placement": client.runs.placement(run.id).to_dict()}),
+        flush=True,
+    )
     artifact = run.result()
     result = json.loads(client.assets.download(str(artifact.id)))
     if result["sum_squares"] != 5559680:

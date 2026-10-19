@@ -64,7 +64,9 @@ def restore(context: RunContext, checkpoint: Checkpoint | None) -> TrainingState
     if checkpoint is None:
         return TrainingState(0, 0.0)
     path, state = context.checkpoints.restore(
-        checkpoint.id, metadata_type=TrainingState, destination=context.scratch / "resume.json"
+        checkpoint.id,
+        metadata_type=TrainingState,
+        destination=context.scratch / "resume.json",
     )
     if json.loads(path.read_text()) != asdict(state):
         raise ValueError("Checkpoint bytes disagree with their metadata")

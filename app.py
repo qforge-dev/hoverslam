@@ -1,80 +1,173 @@
-"""Prepare data, train and evaluate on Labqoat. Run with `lab run app.py`."""
+"""Train boosters to land on Labqoat.
 
-import json
-from dataclasses import dataclass
+    lab run --detach app.py::train --name pop1 --minutes 60          # a small population on one GPU
+    lab run --detach app.py::sweep --prefix wave2 --gpus 4           # VARIANTS spread over several GPUs
 
-from labqoat import Artifact, Dataset, RunContext, compute
+Each agent's exam flights land in the `rocket-flights` volume as NAME-AGENT; fetch them for the
+viewer with `./scripts/fetch.sh NAME-AGENT`.
+"""
 
-from config import Config
-from data import Sample, part, samples
-from evaluate import score
-from model import Model
+import asyncio
+from dataclasses import dataclass, field
+from pathlib import Path
 
-app = compute.App("labqoat-rl-rocket", image=compute.Image.debian_slim())
+from labqoat import Artifact, Checkpoint, RunContext, compute
+
+image = compute.Image.debian_slim(python_version="3.13").uv_sync(".")
+app = compute.App("labqoat-rl-rocket", image=image)
+flights = compute.Volume("rocket-flights")
+
+# Variants a sweep spreads over its GPUs, a few per GPU: one GPU's throughput is shared by its agents,
+# so few agents per GPU train deep and many GPUs train wide.
+VARIANTS: dict[str, dict[str, float]] = {
+    # Wave 2's best: faster curricula and a slightly higher learning rate; the rest explore around them.
+    "cur30fast-lr5": {"curriculum_threshold": 0.3, "curriculum_step": 0.02, "learning_rate": 5e-4},
+    "cur25fast": {"curriculum_threshold": 0.25, "curriculum_step": 0.02},
+    "cur30fast": {"curriculum_threshold": 0.3, "curriculum_step": 0.02},
+    "cur25fast-lr5": {"curriculum_threshold": 0.25, "curriculum_step": 0.02, "learning_rate": 5e-4},
+    "cur20fast": {"curriculum_threshold": 0.2, "curriculum_step": 0.02},
+    "cur30fast-lr7": {"curriculum_threshold": 0.3, "curriculum_step": 0.02, "learning_rate": 7e-4},
+    "cur35-lr5": {"curriculum_threshold": 0.35, "curriculum_step": 0.015, "learning_rate": 5e-4},
+    "cur25faster": {"curriculum_threshold": 0.25, "curriculum_step": 0.03},
+}
+POPULATION = dict(list(VARIANTS.items())[:2])
+
+
+@dataclass(frozen=True)
+class Meta:
+    """Where a saved training state stands."""
+
+    iteration: int
+    steps: int
+    seconds: float
+    next_exam: int
 
 
 @dataclass(frozen=True)
 class Trained:
-    """The weights a training run kept and how they did on validation rows."""
+    """The best agent's final policy and every agent's last exam score."""
 
-    weights: Artifact
-    val_loss: float
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """What one full pass produced."""
-
-    weights: Artifact
-    val_loss: float
-    test_loss: float
+    policy: Artifact
+    best: str  # flight-log directory of the best agent in the rocket-flights volume
+    steps: int
+    landing_rates: dict[str, float] = field(default_factory=dict)
 
 
-@app.function(memory=512, timeout=300)
-def prepare(context: RunContext) -> Dataset[Sample]:
-    """Publish the rows once, with their splits."""
-    return context.datasets.publish("labqoat-rl-rocket/samples", row_type=Sample, rows=samples(), key="samples")
+@app.function(
+    gpu="any",
+    gpu_memory=20000,
+    memory=16384,
+    timeout=86400,
+    queue_timeout=21600,
+    volumes={"/flights": flights},
+)
+def train(
+    context: RunContext,
+    name: str = "pop1",
+    minutes: float = 60.0,
+    max_steps: int = 0,
+    num_envs: int = 8192,
+    rollout: int = 32,
+    hidden: int = 256,
+    agents: dict[str, dict[str, float]] | None = None,
+    ranges: dict[str, list[float]] | None = None,
+    fixed: dict[str, float] | None = None,
+    resume: Checkpoint[Meta] | None = None,
+) -> Trained:
+    """Train a population of agents with PPO on one GPU, recording every agent's exam flights."""
+    import logging
+    import math
 
+    import jax
 
-@app.function(memory=512, timeout=300)
-def train(context: RunContext, dataset: Dataset[Sample], steps: int = 16, learning_rate: float = 0.5) -> Trained:
-    """Fit the model on the train split, logging train and validation loss at every step."""
-    config = Config(steps=steps, learning_rate=learning_rate)
-    rows = list(dataset.rows(context))
-    training, validation = part(rows, "train"), part(rows, "validation")
-    model = Model()
+    from rocket import train as trainer
+    from rocket.exam import Recorder
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    logging.getLogger("rocket").info("JAX devices: %s", jax.devices())
+    population = agents or POPULATION
+    out = Path("/flights") / name
+    settings = trainer.Settings(
+        minutes=minutes,
+        max_steps=max_steps,
+        num_envs=num_envs,
+        rollout=rollout,
+        hidden=hidden,
+        seed=context.seed,
+        agents=population,
+        ranges=ranges or {},
+        fixed=fixed or {},
+    )
+    state_path = context.scratch / "state.pkl"
+    dirs = dict(zip(population, trainer.agent_dirs(out, list(population))))
+
+    restored = None
+    if resume is not None:
+        path, meta = context.checkpoints.restore(resume.id, metadata_type=Meta, destination=state_path)
+        restored = trainer.load_state(path)
+        for d in dirs.values():  # exams recorded after this checkpoint will be flown again
+            recorder = Recorder(d, d.name, {})
+            recorder.index["exams"] = [e for e in recorder.index["exams"] if e["steps"] <= meta.steps]
+            recorder.flush()
+
     track = context.training()
-    for step in range(1, config.steps + 1):
-        model = model.step(training, config.learning_rate)
-        track.step(step, loss=model.loss(training))
-        track.validation(step, {"loss": model.loss(validation)})
-        context.progress(step, total=config.steps)
-    path = context.scratch / "weights.json"
-    path.write_text(json.dumps({"weight": model.weight}))
-    weights = context.assets.publish(path, media_type="application/json", name="weights", step=config.steps)
-    return Trained(weights, model.loss(validation))
+    pending: dict[str, float] = {}
 
+    # Every Labqoat step below is the training iteration: environment steps pass 2^31 within an hour,
+    # beyond what a metric or checkpoint step can hold, so they are reported as a value instead.
+    def log_metrics(agent: str, metrics: dict[str, float], step: int) -> None:
+        context.log_metrics({f"train/{agent}/{k}": v for k, v in metrics.items() if not math.isnan(v)}, step=step)
 
-@app.function(memory=512, timeout=300)
-def evaluate(context: RunContext, weights: Artifact, dataset: Dataset[Sample]) -> float:
-    """Score kept weights on the test split."""
-    with context.assets.local_file(weights) as path:
-        model = Model(float(json.loads(path.read_text())["weight"]))
-    test_loss = score(model, part(list(dataset.rows(context)), "test"))
-    context.training().test({"loss": test_loss})
-    return test_loss
+    def on_exam(agent: str, headline: dict[str, float], step: int) -> None:
+        track.validation(step, headline, group=agent)
+        pending[agent] = headline["landing_rate"]
+        if len(pending) == len(population):  # every agent flew this exam: rank the run by its best
+            track.validation(step, {"landing_rate": max(pending.values())})
+            pending.clear()
+            # The volume commits in the background every 30 s; no blocking commit per exam.
 
+    def save(ts, progress) -> None:
+        trainer.save_state(state_path, ts, progress)
+        meta = Meta(progress.iteration, progress.steps, progress.seconds, progress.next_exam)
+        context.checkpoints.publish(state_path, meta, step=progress.iteration, key=f"checkpoint-{progress.iteration}")
 
-@app.function(memory=512, retries=1)
-async def main(context: RunContext, steps: int = 16, learning_rate: float = 0.5) -> Outcome:
-    """Prepare, train, then evaluate; each stage starts when its input exists."""
-    prepared = await context.runs.with_options(key="prepare").submit_async(prepare)
-    dataset = await prepared.result_async()
-    training = await context.runs.with_options(key="train").submit_async(
-        train, dataset=dataset, steps=steps, learning_rate=learning_rate
+    _, progress, heads = trainer.run(
+        settings, out, log_metrics=log_metrics, on_exam=on_exam, save=save, resume=restored
     )
-    trained = await training.result_async()
-    evaluation = await context.runs.with_options(key="evaluate").submit_async(
-        evaluate, weights=trained.weights, dataset=dataset
+    flights.commit()
+    best = max(heads, key=lambda k: heads[k]["landing_rate"])
+    last = max(dirs[best].glob("exam_*.policy.bin"))
+    policy = context.assets.publish(
+        last, media_type="application/octet-stream", name="policy.bin", step=progress.iteration
     )
-    return Outcome(trained.weights, trained.val_loss, await evaluation.result_async())
+    return Trained(
+        policy=policy,
+        best=dirs[best].name,
+        steps=progress.steps,
+        landing_rates={k: h["landing_rate"] for k, h in heads.items()},
+    )
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def sweep(
+    context: RunContext, prefix: str = "wave3", gpus: int = 4, per_gpu: int = 2, minutes: float = 120.0
+) -> dict[str, float]:
+    """Spread VARIANTS over several GPUs, PER_GPU agents on each, all training at the same time."""
+    names = list(VARIANTS)
+
+    async def one(i: int) -> Trained:
+        chosen = {n: VARIANTS[n] for n in (names[(i * per_gpu + j) % len(names)] for j in range(per_gpu))}
+        handle = await context.runs.with_options(key=f"{prefix}/{i}", seed=int(context.seed) + 1000 * i).submit_async(
+            train, name=f"{prefix}g{i}", minutes=minutes, agents=chosen
+        )
+        return await handle.result_async()
+
+    done = await asyncio.gather(*(one(i) for i in range(gpus)), return_exceptions=True)
+    results: dict[str, float] = {}
+    for i, r in enumerate(done):
+        if not isinstance(r, BaseException):
+            results.update({f"{prefix}g{i}-{agent}": rate for agent, rate in r.landing_rates.items()})
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results

@@ -63,7 +63,12 @@ def trial(context: RunContext, learning_rate: float) -> TrialResult:
         context.log_metrics({"train/loss": (weight - 2.0) ** 2}, step=step)
     resources = context.resources
     return TrialResult(
-        context.seed, learning_rate, weight, (weight - 2.0) ** 2, resources.cpu_millicores, resources.memory_mb
+        context.seed,
+        learning_rate,
+        weight,
+        (weight - 2.0) ** 2,
+        resources.cpu_millicores,
+        resources.memory_mb,
     )
 
 
