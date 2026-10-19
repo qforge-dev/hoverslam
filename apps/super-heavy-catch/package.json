@@ -1,0 +1,15 @@
+{
+  "name": "@hoverslam/super-heavy-catch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hoverslam/sim": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.10"
+  }
+}

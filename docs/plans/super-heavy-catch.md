@@ -110,7 +110,7 @@ Python package (a uv workspace member, e.g. `packages/rl`), the way `packages/si
 
 | Conversation | Delivers |
 |---|---|
-| 1 | Phase 0 research document; app skeleton; booster physics with tests |
+| 1 | Phase 0 research document; app skeleton; booster physics with tests (done: RESEARCH.md, `src/sim/`, 45 property tests; N grid fins in `packages/sim` `GridFins`) |
 | 2 | Python twin, parity, shared `packages/rl`; first training run (catch box) |
 | 3 | Phase 2 arms and contact; scripted tower; benchmark; viewer: booster and tower models |
 | 4 | Starbase scene, cameras, sounds (with approvals); training to a first real catch |
@@ -119,11 +119,23 @@ Python package (a uv workspace member, e.g. `packages/rl`), the way `packages/si
 Training cost per real attempt: the same scale as Falcon 9 (several A10G-hours per from-scratch run);
 the cluster of 33 engines and the arms add simulation cost: measure before planning GPU time.
 
-## Open questions for the user
+## Decisions (asked 20 Oct 2026)
 
-- Which booster generation to model (Block 1 as on the first catches, or Block 2)?
-- Same site as Falcon 9 (one viewer with a mission picker) or a separate site?
-- Is the second (tower) pilot a must, or a stretch goal after a scripted tower works?
+- **Booster generation: Block 1.** The user's rule was the latest block if all the needed data could be found,
+  Block 1 otherwise. For V3, no booster has been caught yet; its dry mass, grid fin size and catch points are
+  unpublished or conflicting; and its Pad 2 tower is different and has no catch. Block 1 has three catches at
+  Pad 1 (Flights 5, 7, 8). The reasoning is in `apps/super-heavy-catch/RESEARCH.md`.
+- **Site: one viewer.** The catch mission lives in the same viewer as Falcon 9, picked as a mission. It has its
+  own environment: the tower and the land, not the sea and a ship.
+- **Tower pilot: a must.** The second, learned pilot driving the tower is part of the mission, not a stretch
+  goal. Phase 3 is required.
+- **The interface is fixed from the start** (the user's rule). Every parameter, observation slot and action slot
+  that any phase needs must exist before the first training run, even if unused (0) until its phase. Adding one
+  later would mean training from scratch.
+  - Phase 1 therefore already has the carriage and both arms as state, the tower pilot's observation and actions,
+    the rails' contact parameters, a catch go/no-go with soft splashdown, sea state and the tower's wake.
+  - The layouts are the named lists in `apps/super-heavy-catch/src/sim/catch.ts`.
+  - Review them before conversation 2 starts training.
 
 ## If "Falcon Heavy" was meant literally
 

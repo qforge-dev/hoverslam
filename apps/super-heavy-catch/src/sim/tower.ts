@@ -1,0 +1,209 @@
+// Starbase Pad 1 as it was for the three catches (Flights 5, 7 and 8, 2024-25): the 143 m launch and catch tower,
+// its carriage and two arms ("chopsticks"), the launch mount beside it, the ground of the pad and the Gulf to the
+// east. Figures are in RESEARCH.md §8 (tower), §9 (catch) and §10 (site); most were never published and are
+// measured from OpenStreetMap or estimated, as noted there.
+//
+// World frame: origin at the foot of the tower's centre, x east, y north, z up. The tower's own frame turns that
+// so u points from the tower to the launch mount (the way the arms reach) and v across the arms.
+
+import { clamp, rad, type Vec2, type Vec3 } from "@hoverslam/sim";
+import { PIN_HEIGHT, RADIUS } from "./booster";
+
+export interface TowerGeometry {
+  /** Direction from the tower's centre to the mount, rad from east anticlockwise. */
+  readonly heading: number;
+  /** Half the tower's square footprint, and its height without the lightning rod, m. */
+  readonly halfWidth: number;
+  readonly height: number;
+  /** Distance from the tower's centre to the mount's centre, where the booster is caught. */
+  readonly mountDistance: number;
+  /** Half the mount's square footprint and the height of its top. */
+  readonly mountHalfWidth: number;
+  readonly mountTop: number;
+  /** Arm length from its hinge at the tower face, its width across, and the depth of its truss. */
+  readonly armLength: number;
+  readonly armWidth: number;
+  readonly armDepth: number;
+  /** Distance of each closed arm's inner face from the catch line. */
+  readonly closedFace: number;
+  /** How far each arm swings out when fully open. */
+  readonly openAngle: number;
+  /** Gap kept by the bumpers when an arm closes onto the booster's skin. */
+  readonly bumper: number;
+  /** Height of the rails' top with the carriage at its catch position. */
+  readonly railTop: number;
+  /** How far the carriage can travel below and above its catch position. */
+  readonly carriageRange: Vec2;
+  /** Distance from the tower's centre to the waterline, along `shoreHeading`. */
+  readonly shoreDistance: number;
+  readonly shoreHeading: number;
+  /** Height of the ground at the pad above mean sea level. */
+  readonly groundElevation: number;
+}
+
+/** Height the booster's base hangs above the mount when caught (estimated from catch photos). */
+const MOUNT_CLEARANCE = 4.0;
+const MOUNT_TOP = 22.0;
+
+export const PAD_1: TowerGeometry = {
+  heading: rad(-34),
+  halfWidth: 6.2,
+  height: 143,
+  mountDistance: 30,
+  mountHalfWidth: 10,
+  mountTop: MOUNT_TOP,
+  armLength: 36,
+  armWidth: 2.5,
+  armDepth: 7,
+  closedFace: RADIUS + 0.1,
+  openAngle: rad(15),
+  bumper: 0.1,
+  railTop: MOUNT_TOP + MOUNT_CLEARANCE + PIN_HEIGHT,
+  carriageRange: [-60, 30],
+  shoreDistance: 420,
+  shoreHeading: rad(4),
+  groundElevation: 2.5,
+};
+
+/** The arms' state: carriage offset from its catch position (m) and each arm's opening, 0 closed .. 1 open. */
+export interface ArmState {
+  carriage: number;
+  /** Arm on the +v side, then the -v side. */
+  open: Vec2;
+}
+
+/** One arm placed in the world: its hinge, the way it points and the way out from the catch line, all horizontal. */
+export interface ArmPose {
+  hinge: Vec2;
+  along: Vec2;
+  out: Vec2;
+}
+
+export interface Arms {
+  readonly railTop: number;
+  readonly poses: readonly [ArmPose, ArmPose];
+}
+
+export type Ground = "air" | "mount" | "ground" | "sea";
+
+/** A point to test against the tower, with the radius of the part it stands for (the body is a tube). */
+export interface Probe {
+  p: Vec3;
+  r: number;
+}
+
+export class Tower {
+  readonly u: Vec2;
+  readonly v: Vec2;
+
+  constructor(readonly g: TowerGeometry = PAD_1) {
+    this.u = [Math.cos(g.heading), Math.sin(g.heading)];
+    this.v = [-Math.sin(g.heading), Math.cos(g.heading)];
+  }
+
+  /** The booster's yaw that puts its catch pins (body ±x) across the arms, along v. */
+  get pinHeading(): number {
+    return this.g.heading + Math.PI / 2;
+  }
+
+  /** Where the pins' midpoint should come to rest: above the mount, on the rails' top. */
+  catchPoint(carriage = 0): Vec3 {
+    const d = this.g.mountDistance;
+    return [d * this.u[0], d * this.u[1], this.g.railTop + carriage];
+  }
+
+  /** A world point in the tower frame: along u, across v, and up. */
+  local(p: Vec3): Vec3 {
+    return [p[0] * this.u[0] + p[1] * this.u[1], p[0] * this.v[0] + p[1] * this.v[1], p[2]];
+  }
+
+  arms(state: ArmState): Arms {
+    const g = this.g;
+    const poses = ([1, -1] as const).map((side, k): ArmPose => {
+      const angle = clamp(state.open[k]!, 0, 1) * g.openAngle;
+      // Hinged on the tower face; closed, the arm runs straight out along u, its inner face closedFace off the line.
+      const hingeLocal: Vec2 = [g.halfWidth, side * (g.closedFace + g.armWidth / 2)];
+      const alongLocal: Vec2 = [Math.cos(angle), side * Math.sin(angle)];
+      const outLocal: Vec2 = [-Math.sin(angle), side * Math.cos(angle)];
+      return { hinge: this.world(hingeLocal), along: this.world(alongLocal), out: this.world(outLocal) };
+    }) as [ArmPose, ArmPose];
+    return { railTop: g.railTop + state.carriage, poses };
+  }
+
+  /** Where a horizontal point sits relative to an arm: distance along it from the hinge, and out from its centreline. */
+  armCoordinates(p: Vec3, pose: ArmPose): Vec2 {
+    const dx = p[0] - pose.hinge[0];
+    const dy = p[1] - pose.hinge[1];
+    return [dx * pose.along[0] + dy * pose.along[1], dx * pose.out[0] + dy * pose.out[1]];
+  }
+
+  /** Whether a probe overlaps an arm's beam (its rail on top, its truss below). */
+  touchesArm(probe: Probe, pose: ArmPose, railTop: number): boolean {
+    const g = this.g;
+    if (probe.p[2] > railTop || probe.p[2] < railTop - g.armDepth) return false;
+    const [along, out] = this.armCoordinates(probe.p, pose);
+    return along > -probe.r && along < g.armLength + probe.r && Math.abs(out) < g.armWidth / 2 + probe.r;
+  }
+
+  /** Whether a pin tip is over an arm's rail, wherever along it. */
+  overRail(p: Vec3, pose: ArmPose): boolean {
+    const [along, out] = this.armCoordinates(p, pose);
+    return along >= 0 && along <= this.g.armLength && Math.abs(out) <= this.g.armWidth / 2;
+  }
+
+  /** Whether a probe is inside the tower's steel (its square footprint, up to its top). */
+  touchesTower(probe: Probe): boolean {
+    const [a, b, z] = this.local(probe.p);
+    const w = this.g.halfWidth + probe.r;
+    return z < this.g.height && Math.abs(a) < w && Math.abs(b) < w;
+  }
+
+  /** What is under a point: the mount, the ground of the pad, the Gulf, or still air. */
+  terrainAt(probe: Probe, seaSurface: number): Ground {
+    const g = this.g;
+    const [a, b, z] = this.local(probe.p);
+    const w = g.mountHalfWidth + probe.r;
+    if (z < g.mountTop && Math.abs(a - g.mountDistance) < w && Math.abs(b) < w) return "mount";
+    const offshore = probe.p[0] * Math.cos(g.shoreHeading) + probe.p[1] * Math.sin(g.shoreHeading) > g.shoreDistance;
+    if (offshore) return z < seaSurface - g.groundElevation ? "sea" : "air";
+    return z < 0 ? "ground" : "air";
+  }
+
+  /**
+   * How much of the wind the tower's wake takes away at a point: 0 in the open, up to 1 right behind the steel. The
+   * wake spreads to about three tower widths downwind and fades over ten.
+   */
+  wakeShadow(p: Vec3, windHeading: number): number {
+    if (p[2] > this.g.height) return 0;
+    const down = p[0] * Math.cos(windHeading) + p[1] * Math.sin(windHeading);
+    const across = -p[0] * Math.sin(windHeading) + p[1] * Math.cos(windHeading);
+    const width = 2 * this.g.halfWidth;
+    if (down < 0) return 0;
+    const spread = width * (1 + down / (5 * width));
+    return Math.exp(-down / (10 * width)) * Math.exp(-((across / spread) ** 2));
+  }
+
+  /** Opening of an arm at which its inner face, at rail height, just meets the booster's skin plus the bumper. */
+  stallOpening(axis: Vec3, side: 0 | 1, carriage: number, open: number): number {
+    // The face moves monotonically with the opening; bisect between closed and the arm's present opening.
+    const clear = (o: number) => {
+      const pose = this.arms({ carriage, open: side === 0 ? [o, 0] : [0, o] }).poses[side];
+      const [along, out] = this.armCoordinates(axis, pose);
+      return along < -RADIUS || along > this.g.armLength + RADIUS || -out > this.g.armWidth / 2 + RADIUS + this.g.bumper;
+    };
+    if (clear(0)) return 0;
+    let lo = 0;
+    let hi = open;
+    if (!clear(hi)) return hi;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      if (clear(mid)) hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  }
+
+  private world(local: Vec2): Vec2 {
+    return [local[0] * this.u[0] + local[1] * this.v[0], local[0] * this.u[1] + local[1] * this.v[1]];
+  }
+}

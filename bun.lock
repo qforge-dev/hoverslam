@@ -23,6 +23,16 @@
         "@types/three": "0.170.0",
       },
     },
+    "apps/super-heavy-catch": {
+      "name": "@hoverslam/super-heavy-catch",
+      "version": "0.1.0",
+      "dependencies": {
+        "@hoverslam/sim": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "1.3.10",
+      },
+    },
     "packages/data": {
       "name": "@hoverslam/data",
       "version": "0.1.0",
@@ -56,6 +66,8 @@
     "@hoverslam/falcon-9-hoverslam": ["@hoverslam/falcon-9-hoverslam@workspace:apps/falcon-9-hoverslam"],
 
     "@hoverslam/sim": ["@hoverslam/sim@workspace:packages/sim"],
+
+    "@hoverslam/super-heavy-catch": ["@hoverslam/super-heavy-catch@workspace:apps/super-heavy-catch"],
 
     "@hoverslam/viewer": ["@hoverslam/viewer@workspace:packages/viewer"],
 

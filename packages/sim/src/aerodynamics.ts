@@ -84,18 +84,23 @@ export const dragRise = (mach: number): number => 1 + 0.6 * smoothstep((mach - 0
 /** Grid fin effectiveness relative to subsonic: the cells choke near Mach 1 and lose half their bite. */
 export const finChoke = (mach: number): number => 1 - 0.5 * smoothstep((mach - 0.75) / 0.15) * (1 - smoothstep((mach - 1.1) / 0.2));
 
+/**
+ * Lift of a grid fin at angle of attack `alpha` (rad), 1 at full deflection `maxDeflection`: linear up to `stall`,
+ * then it drops to 60% within a few degrees (`falloff`) and fades towards broadside.
+ */
+export function gridFinLift(alpha: number, stall: number, maxDeflection: number, falloff: number): number {
+  const slope = 1 / maxDeflection;
+  const beyond = Math.abs(alpha) - stall;
+  if (beyond <= 0) return slope * alpha;
+  return Math.sign(alpha) * slope * stall * (0.6 + 0.4 * Math.exp(-beyond / falloff)) * Math.max(Math.cos(beyond), 0);
+}
+
 export class Aerodynamics {
   constructor(readonly body: BodyGeometry) {}
 
-  /**
-   * Lift of a grid fin at angle of attack `alpha` (rad), 1 at full deflection: linear up to `stall`, then it
-   * drops to 60% within a few degrees and fades towards broadside.
-   */
+  /** Lift of one of this body's grid fins at angle of attack `alpha` (rad); see gridFinLift. */
   finLift(alpha: number, stall: number): number {
-    const slope = 1 / this.body.finMaxDeflection;
-    const beyond = Math.abs(alpha) - stall;
-    if (beyond <= 0) return slope * alpha;
-    return Math.sign(alpha) * slope * stall * (0.6 + 0.4 * Math.exp(-beyond / this.body.finStallFalloff)) * Math.max(Math.cos(beyond), 0);
+    return gridFinLift(alpha, stall, this.body.finMaxDeflection, this.body.finStallFalloff);
   }
 
   loads(a: Airflow, P: Params<AeroParam>): AeroLoads {
