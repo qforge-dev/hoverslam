@@ -1,0 +1,30 @@
+[project]
+name = "super-heavy-catch"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "jax==0.12.0 ; sys_platform != 'linux'",
+    "jax[cuda12]==0.12.0 ; sys_platform == 'linux'",
+    "numpy==2.5.4",
+    "optax==0.2.8",
+]
+
+[tool.labqoat]
+project = "labqoat-rl-rocket"
+
+[dependency-groups]
+dev = [
+    "labqoat==0.2.96",
+    "pytest==8.4.2",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "../../../packages/rl/tests"]
+# The shared training code (packages/rl) travels beside this project: in the Labqoat image (app.py) and here.
+pythonpath = [".", "../../../packages/rl"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 140

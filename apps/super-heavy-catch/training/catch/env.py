@@ -1,0 +1,451 @@
+"""The catch task on top of the physics: resets, what both computers see, the scripted tower, rewards and endings.
+
+A port of catch.ts (CatchSimulator) for everything but the reward, which only training needs.
+
+Booster action (10 numbers in -1..1), BOOSTER_ACTIONS in catch.ts:
+    0-2 start (+) or shut down (-) the centre, inner and outer engine rings, 3 throttle,
+    4-6 gimbal pitch, yaw and roll of the 13 gimballed engines, 7-9 grid fins: push in x, push in y, roll.
+Tower action (3 numbers in -1..1), TOWER_ACTIONS: 0 carriage up/down, 1-2 each arm closing (+) or opening (-).
+"""
+
+import math
+from typing import NamedTuple
+
+import jax
+import jax.numpy as jnp
+from hoverslam_rl.task import Task
+from hoverslam_rl.task import sample_params as _sample
+
+from catch import physics as ph
+from catch.params import INDEX, INTEGERS
+from catch.physics import CONTROL_DT, LATENCY_SLOTS, MAX_TIME, SUBSTEPS, State, p_
+
+ACTION_SIZE = 10
+TOWER_ACTION_SIZE = 3
+OBS_SIZE = 54
+TOWER_OBS_SIZE = 35
+
+# How an attempt ended (catch.ts Outcome). 0 means it is still flying.
+FLYING, CAUGHT, SLID, CRUSHED, STRUCK, MOUNT, GROUND, GULF, SPLASHDOWN, LOST, TIMEOUT = range(11)
+OUTCOMES = ("flying", "caught", "slid", "crushed", "struck", "mount", "ground", "gulf", "splashdown", "lost", "timeout")
+
+# With the catch called off, the booster aims for an offshore point 600 m beyond the waterline (an estimate:
+# SpaceX's offshore landing points are unpublished, RESEARCH.md §6, §10).
+ABORT_XY = ((ph.SHORE_DISTANCE + 600) * math.cos(ph.SHORE_HEADING), (ph.SHORE_DISTANCE + 600) * math.sin(ph.SHORE_HEADING))
+
+
+class Env(NamedTuple):
+    """One environment: physics state plus what both computers have seen."""
+
+    world: State
+    obs_buffer: jax.Array  # (LATENCY_SLOTS, OBS_SIZE), newest first
+    tower_buffer: jax.Array  # (LATENCY_SLOTS, TOWER_OBS_SIZE)
+    potential: jax.Array
+    outcome: jax.Array
+    steps: jax.Array
+
+
+def sample_params(key: jax.Array, table: jax.Array, difficulty: jax.Array) -> jax.Array:
+    return _sample(key, table, difficulty, tuple(INDEX[n] for n in INTEGERS))
+
+
+# ---------------------------------------------------------------- starting an attempt
+
+
+def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
+    """A new attempt with the given parameters, drawn as CatchSimulator.reset draws them."""
+    ks = jax.random.split(key, 16)
+    prm = params
+    bearing = jnp.deg2rad(p_(prm, "start_bearing")) + jax.random.normal(ks[0]) * 0.15
+    offset = p_(prm, "start_offset") * (0.6 + 0.8 * jax.random.uniform(ks[1]))
+    heading = bearing + jnp.pi + jax.random.normal(ks[2]) * 0.8  # coming back roughly towards the coast
+    tilt_axis = jnp.concatenate([jax.random.normal(ks[3], (2,)), jnp.zeros(1)])
+    tilt_axis = tilt_axis / (jnp.linalg.norm(tilt_axis) + 1e-9)
+    tilt = jnp.deg2rad(p_(prm, "start_tilt"))
+    sign = jnp.where(jax.random.uniform(ks[4]) < 0.5, -1.0, 1.0)
+    roll = ph.PIN_HEADING + sign * jnp.deg2rad(p_(prm, "start_roll")) * jax.random.uniform(ks[5])
+    spin_dir = jax.random.normal(ks[6], (3,))
+    lean = jnp.concatenate([jnp.cos(tilt / 2)[None], jnp.sin(tilt / 2) * tilt_axis])
+    yaw = jnp.array([jnp.cos(roll / 2), 0.0, 0.0, jnp.sin(roll / 2)])
+    target = ph.catch_point(jnp.zeros(()))
+    storm = p_(prm, "storm")
+    gusts = jax.random.normal(ks[7], (6,))
+    mis_angle = jax.random.uniform(ks[8]) * 6.283
+    com_angle = jax.random.uniform(ks[9]) * 6.283
+    micro_on = (jax.random.uniform(ks[10]) < p_(prm, "microburst_chance") * (1 + storm)).astype(prm.dtype)
+    micro_k = jax.random.split(ks[11])
+    micro = jnp.array([micro_on, 3 + jax.random.uniform(micro_k[0]) * 22, jax.random.uniform(micro_k[1]) * 6.283])
+    out_k = jax.random.split(ks[13])
+    engine_out_at = jnp.where(jax.random.uniform(out_k[0]) < p_(prm, "engine_out_chance"), jax.random.uniform(out_k[1]) * 40, -1.0)
+    return place(
+        prm,
+        pos=jnp.array([target[0] + offset * jnp.cos(bearing), target[1] + offset * jnp.sin(bearing), p_(prm, "start_altitude")]),
+        vel=jnp.array(
+            [p_(prm, "start_lateral_speed") * jnp.cos(heading), p_(prm, "start_lateral_speed") * jnp.sin(heading), -p_(prm, "start_speed")]
+        ),
+        quat=ph.quat_mul(lean, yaw),
+        omega=jnp.deg2rad(p_(prm, "start_spin")) * spin_dir / (jnp.linalg.norm(spin_dir) + 1e-9),
+        gust=gusts[:2] * p_(prm, "gust_strength") * (1 + 2 * storm),
+        turb=gusts[2:5] * p_(prm, "turbulence") * (1 + 2 * storm),
+        updraft=gusts[5] * p_(prm, "updraft") * (1 + storm),
+        micro=micro,
+        misalign=jnp.deg2rad(p_(prm, "thrust_misalignment")) * jnp.array([jnp.cos(mis_angle), jnp.sin(mis_angle)]),
+        com_xy=p_(prm, "com_offset") * jnp.array([jnp.cos(com_angle), jnp.sin(com_angle)]),
+        dead=(jax.random.uniform(ks[12], (ph.ENGINE_COUNT,)) < p_(prm, "relight_failure")).astype(prm.dtype),
+        engine_out_at=engine_out_at,
+        go=jnp.where(jax.random.uniform(ks[14]) < p_(prm, "catch_abort_chance"), 0.0, 1.0),
+        bias=jax.random.normal(ks[15], (6,))
+        * jnp.concatenate([jnp.full(3, jnp.deg2rad(p_(prm, "gyro_bias"))), jnp.full(3, p_(prm, "accel_bias"))]),
+        key=key,
+    )
+
+
+def place(
+    params: jax.Array,
+    pos,
+    vel,
+    quat,
+    omega=None,
+    *,
+    propellant=None,
+    gust=None,
+    turb=None,
+    updraft=0.0,
+    micro=None,
+    misalign=None,
+    com_xy=None,
+    dead=None,
+    engine_out_at=-1.0,
+    go=1.0,
+    arm_open=None,
+    carriage=0.0,
+    bias=None,
+    key: jax.Array | None = None,
+) -> tuple[Env, jax.Array]:
+    """An attempt from an exact state: what `reset` draws at random is given here, and anything left out is calm (no
+    gusts, no microburst, no misalignment, no failed engines, no sensor bias, the catch on, arms open, carriage at its
+    catch position). With the noise parameters at zero it is fully determined. A port of CatchSimulator.place."""
+    prm = params
+    f = lambda x: jnp.asarray(x, prm.dtype)
+    world = State(
+        t=jnp.zeros((), prm.dtype),
+        pos=f(pos),
+        vel=f(vel),
+        quat=f(quat),
+        omega=jnp.zeros(3, prm.dtype) if omega is None else f(omega),
+        propellant=p_(prm, "propellant") if propellant is None else f(propellant),
+        throttle=jnp.zeros((), prm.dtype),
+        lit=jnp.zeros(ph.ENGINE_COUNT, prm.dtype),
+        dead=jnp.zeros(ph.ENGINE_COUNT, prm.dtype) if dead is None else f(dead),
+        ignite_timer=jnp.zeros(3, prm.dtype),
+        ignitions_left=jnp.array([jnp.round(p_(prm, "max_ignitions"))] * 2 + [0.0]).astype(prm.dtype),
+        gimbal=jnp.zeros(3, prm.dtype),
+        fins=jnp.zeros(ph.FIN_COUNT, prm.dtype),
+        fin_command=jnp.zeros(3, prm.dtype),
+        engine_out_at=f(engine_out_at),
+        gust=jnp.zeros(2, prm.dtype) if gust is None else f(gust),
+        turb=jnp.zeros(3, prm.dtype) if turb is None else f(turb),
+        updraft=f(updraft),
+        micro=jnp.zeros(3, prm.dtype) if micro is None else f(micro),
+        misalign=jnp.zeros(2, prm.dtype) if misalign is None else f(misalign),
+        com_xy=jnp.zeros(2, prm.dtype) if com_xy is None else f(com_xy),
+        gps_out=jnp.zeros((), prm.dtype),
+        gps_hold=jnp.zeros(3, prm.dtype),
+        specific_force=jnp.zeros(3, prm.dtype),
+        slosh=jnp.zeros(8, prm.dtype),
+        go=f(go),
+        carriage=f(carriage),
+        carriage_rate=jnp.zeros((), prm.dtype),
+        arm_open=jnp.ones(2, prm.dtype) if arm_open is None else f(arm_open),
+        arm_rate=jnp.zeros(2, prm.dtype),
+        rail_load=jnp.zeros(2, prm.dtype),
+        contact=jnp.zeros((), prm.dtype),
+        propellant_used=jnp.zeros((), prm.dtype),
+        bias=jnp.zeros(6, prm.dtype) if bias is None else f(bias),
+        params=prm,
+    )
+    world = world._replace(gps_hold=relative(world))
+    k1, k2 = jax.random.split(jax.random.PRNGKey(0) if key is None else key)
+    obs = sense(world, k1)
+    env = Env(
+        world=world,
+        obs_buffer=jnp.tile(obs, (LATENCY_SLOTS, 1)),
+        tower_buffer=jnp.tile(tower_sense(world, k2), (LATENCY_SLOTS, 1)),
+        potential=potential(world),
+        outcome=jnp.zeros((), jnp.int32),
+        steps=jnp.zeros((), jnp.int32),
+    )
+    return env, obs
+
+
+# ---------------------------------------------------------------- what the two computers see
+
+
+def relative(s: State) -> jax.Array:
+    """The pins' midpoint relative to the catch point at the carriage's present height."""
+    return ph.pin_centre(s) - ph.catch_point(s.carriage)
+
+
+def tower_state(s: State) -> jax.Array:
+    """The tower as both computers know it: go, both arms, the carriage, the rails' loads."""
+    return jnp.concatenate([jnp.stack([s.go, s.arm_open[0], s.arm_open[1], s.arm_rate[0], s.arm_rate[1], s.carriage / 10, s.carriage_rate]), s.rail_load])
+
+
+def lit_shares(s: State) -> jax.Array:
+    return jnp.stack([ph.lit_in(s, r) / ph.RING_COUNT[r] for r in range(3)])
+
+
+def sense(s: State, key: jax.Array) -> jax.Array:
+    """BOOSTER_OBSERVATION: the booster's navigation, its engines and fins, and what the tower tells it."""
+    prm = s.params
+    k1, k2, k3 = jax.random.split(key, 3)
+    rain = jnp.maximum(p_(prm, "rain"), p_(prm, "storm"))
+    rot = ph.quat_to_mat(s.quat)
+    held = jnp.where(s.gps_out > 0, s.gps_hold, relative(s))
+    rel = held + p_(prm, "gps_noise") * (1 + 2 * rain) * jax.random.normal(k1, (3,))
+    v = s.vel + p_(prm, "velocity_noise") * (1 + rain) * jax.random.normal(k2, (3,))
+    att = jnp.deg2rad(p_(prm, "attitude_noise")) * jax.random.normal(k3, (6,))
+    mass = p_(prm, "dry_mass") + s.propellant
+    rng = jnp.deg2rad(p_(prm, "gimbal_range"))
+    return jnp.concatenate(
+        [
+            jnp.clip(rel / jnp.array([1000.0, 1000.0, 3000.0]), -5, 5),
+            jnp.clip(rel / 20, -3, 3),
+            v / jnp.array([50.0, 50.0, 200.0]),
+            jnp.clip(v / 5, -3, 3),
+            rot[:, 2] + att[:3],
+            rot[:, 0] + att[3:],
+            (s.omega + s.bias[:3]) * 2,
+            (s.specific_force + s.bias[3:]) / 20,
+            jnp.stack([s.propellant / 100000, s.throttle]),
+            lit_shares(s),
+            (s.ignite_timer > 0).astype(prm.dtype),
+            jnp.minimum(s.ignitions_left, 3) / 3,
+            jnp.stack([s.gimbal[0] / rng, s.gimbal[1] / rng, s.gimbal[2] / (ph.ROLL_GIMBAL_SHARE * rng)]),
+            s.fin_command,
+            jnp.stack([s.t / MAX_TIME, p_(prm, "min_throttle"), 13 * p_(prm, "max_thrust") / (mass * p_(prm, "gravity")) / 10, p_(prm, "gravity") / 10]),
+            tower_state(s),
+        ]
+    )
+
+
+def tower_sense(s: State, key: jax.Array) -> jax.Array:
+    """TOWER_OBSERVATION: the tower's own tracking of the booster (noisy, without the booster's sensors), and itself."""
+    prm = s.params
+    k1, k2 = jax.random.split(key)
+    rot = ph.quat_to_mat(s.quat)
+    noise = p_(prm, "tower_sensor_noise")
+    rel = relative(s) + noise * jax.random.normal(k1, (3,))
+    v = s.vel + noise * jax.random.normal(k2, (3,))
+    return jnp.concatenate(
+        [
+            jnp.clip(rel / jnp.array([50.0, 50.0, 100.0]), -5, 5),
+            jnp.clip(rel / 5, -3, 3),
+            v / jnp.array([50.0, 50.0, 200.0]),
+            jnp.clip(v / 5, -3, 3),
+            rot[:, 2],
+            rot[:, 0],
+            s.omega * 2,
+            lit_shares(s),
+            jnp.stack([s.throttle, s.t / MAX_TIME]),
+            tower_state(s),
+        ]
+    )
+
+
+def scripted_tower(o: jax.Array) -> jax.Array:
+    """ScriptedTower in catch.ts: the carriage holds its catch position, and with the catch on the arms close once the
+    pins are within 4 m sideways and 20 m above their catch point."""
+    sideways = jnp.hypot(o[0] * 50, o[1] * 50)
+    above = o[2] * 100
+    close = (o[26] > 0.5) & (sideways < 4.0) & (above > 0) & (above < 20.0)
+    arm = jnp.where(close, 1.0, -1.0)
+    return jnp.stack([jnp.clip(-o[31], -1.0, 1.0), arm, arm])
+
+
+# ---------------------------------------------------------------- the judge
+
+
+def judge(s: State) -> tuple[jax.Array, State]:
+    """How the attempt stands after a control step (catch.ts judge); cuts the engines at contact with the rails."""
+    prm = s.params
+    rot = ph.quat_to_mat(s.quat)
+    tilt = jnp.arccos(jnp.clip(rot[2, 2], -1.0, 1.0))
+    rel = relative(s)
+    poses = ph.arm_poses(s.arm_open)
+    rail_top = ph.RAIL_TOP + s.carriage
+    axis, fin_tips = ph.probes(s)
+    pins = ph.pin_tips(s)
+    outcome = jnp.zeros((), jnp.int32)
+    outcome = jnp.where(s.t >= MAX_TIME - 1e-3, TIMEOUT, outcome)
+    outcome = jnp.where((jnp.hypot(rel[0], rel[1]) > 12000) | (rel[2] > 12000) | (tilt > 1.2), LOST, outcome)
+
+    # Where the booster came down, if it did: the first probe from the base up that is not in the air.
+    surface = ph.sea_surface(s.pos[0], s.t, prm)
+    where = jnp.concatenate(
+        [jax.vmap(lambda p: ph.terrain_at(p, ph.RADIUS, surface))(axis), jax.vmap(lambda p: ph.terrain_at(p, 0.0, surface))(fin_tips)]
+    )
+    first = where[jnp.argmax(where != ph.AIR)]
+    soft = (jnp.linalg.norm(s.vel) <= p_(prm, "splashdown_speed")) & (tilt <= jnp.deg2rad(10.0))
+    down = jnp.where(first == ph.MOUNT, MOUNT, jnp.where(first == ph.GROUND, GROUND, jnp.where(soft, SPLASHDOWN, GULF)))
+    outcome = jnp.where(first != ph.AIR, down, outcome)
+
+    hit_arm = lambda p, r, top: jnp.any(jax.vmap(lambda pose: ph.touches_arm(p, r, pose, top))(poses))
+    struck = jnp.any(jax.vmap(lambda p: ph.touches_tower(p, ph.RADIUS) | hit_arm(p, ph.RADIUS, rail_top))(axis))
+    struck = struck | jnp.any(jax.vmap(lambda p: ph.touches_tower(p, 0.0) | hit_arm(p, 0.0, rail_top))(fin_tips))
+    struck = struck | jnp.any(jax.vmap(lambda p: ph.touches_tower(p, 0.0) | hit_arm(p, 0.0, rail_top - ph.CONTACT_BAND))(pins))
+    outcome = jnp.where(struck, STRUCK, outcome)
+
+    # The moment of the catch: a pin over a rail comes down onto its top. The engines are cut at contact, as on
+    # every catch; then it is judged on how it arrived.
+    over = jax.vmap(lambda p: jnp.any(jax.vmap(lambda pose: ph.over_rail(p, pose))(poses)))(pins)
+    on_rail = (pins[:, 2] <= rail_top) & (pins[:, 2] > rail_top - ph.CONTACT_BAND) & over
+    touching = jnp.any(on_rail)
+    sink = -s.vel[2]
+    drift = jnp.hypot(s.vel[0], s.vel[1])
+    centre = ph.pin_centre(s)
+    held = (s.arm_open[0] <= ph.stall_opening(centre, 0, jnp.ones(())) + 0.02) & (s.arm_open[1] <= ph.stall_opening(centre, 1, jnp.ones(())) + 0.02)
+    steady = (
+        (sink <= p_(prm, "catch_sink_speed"))
+        & (drift <= p_(prm, "catch_drift_speed"))
+        & (tilt <= jnp.deg2rad(p_(prm, "catch_tilt")))
+        & (jnp.linalg.norm(s.omega) <= jnp.deg2rad(p_(prm, "catch_rate")))
+    )
+    landed = jnp.where(sink > p_(prm, "pin_crush_speed"), CRUSHED, jnp.where(jnp.all(on_rail) & steady & held, CAUGHT, SLID))
+    outcome = jnp.where(touching, landed, outcome)
+    s = s._replace(contact=jnp.where(touching, 1.0, s.contact), lit=jnp.where(touching, 0.0, s.lit))
+    return outcome.astype(jnp.int32), s
+
+
+def succeeded(env: Env) -> jax.Array:
+    """A clean catch, or with the catch called off, a soft splashdown offshore."""
+    go = env.world.go > 0
+    return (go & (env.outcome == CAUGHT)) | (~go & (env.outcome == SPLASHDOWN))
+
+
+# ---------------------------------------------------------------- reward
+
+
+def roll_error(s: State) -> jax.Array:
+    """How far the catch pins are turned from lying across the arms, 0..π/2 (the pins are symmetric)."""
+    x = ph.quat_to_mat(s.quat)[:, 0]
+    across = jnp.abs(x[0] * ph.TOWER_V[0] + x[1] * ph.TOWER_V[1]) / (jnp.hypot(x[0], x[1]) + 1e-9)
+    return jnp.arccos(jnp.clip(across, 0.0, 1.0))
+
+
+def potential(s: State) -> jax.Array:
+    """How good the situation looks; rewards are its improvements (potential shaping), as Falcon 9's.
+
+    The vertical target follows a constant-deceleration profile down to a gentle 0.8 m/s at the rails, so falling fast
+    high up is fine and the reward teaches a late, hard landing burn, then a slow, precise descent onto the arms.
+    Near the arms the pins must lie across them and be centred between them; the catch box is tight across the arms
+    (the pins overhang the rails by 0.4 m) and loose along them. With the catch called off, the target is a soft
+    touchdown on the water offshore instead.
+    """
+    go = s.go > 0
+    rel = relative(s)
+    across = rel[0] * ph.TOWER_V[0] + rel[1] * ph.TOWER_V[1]
+    along = rel[0] * ph.TOWER_U[0] + rel[1] * ph.TOWER_U[1]
+    abort_rel = s.pos[:2] - jnp.array(ABORT_XY)
+    target_rel = jnp.where(go, rel[:2], abort_rel)
+    height = jnp.where(go, jnp.maximum(rel[2], 0.0), jnp.maximum(s.pos[2] + ph.GROUND_ELEVATION, 0.0))
+    dist = jnp.linalg.norm(target_rel)
+    v_target_z = -jnp.minimum(jnp.sqrt(2 * 10.0 * height) + jnp.where(go, 0.8, 1.5), 350.0)
+    v_target_h = -target_rel * 0.12
+    v_target_h = v_target_h * jnp.minimum(1.0, 80.0 / (jnp.linalg.norm(v_target_h) + 1e-6))
+    v_err = jnp.linalg.norm(s.vel[:2] - v_target_h) / 20 + jnp.abs(s.vel[2] - v_target_z) / 30
+    near = 1 + 3 * jnp.exp(-height / 50)
+    tilt = ph.tilt_of(s.quat)
+    roll = jnp.where(go, (0.3 + 2 * jnp.exp(-height / 150)) * roll_error(s) / 0.5, 0.0)
+    precise = jnp.where(go, jnp.exp(-height / 30) * (jnp.minimum(jnp.abs(across), 5.0) + jnp.minimum(jnp.abs(along), 10.0) / 5), 0.0)
+    return -(dist / 100 + v_err + near * tilt / 0.6 + jnp.linalg.norm(s.omega) * 0.5 + jnp.sqrt(height) / 5 + roll + precise)
+
+
+def final_info(s: State) -> jax.Array:
+    """(miss across the arms, sink speed, propellant left as a share of the start, seconds) of an attempt."""
+    rel = relative(s)
+    across = jnp.abs(rel[0] * ph.TOWER_V[0] + rel[1] * ph.TOWER_V[1])
+    return jnp.stack([across, -s.vel[2], s.propellant / jnp.maximum(p_(s.params, "propellant"), 1.0), s.t])
+
+
+def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential: jax.Array) -> jax.Array:
+    """Potential improvement, a small cost for propellant and time, and at the end, as Falcon 9's: a bonus for a clean
+    catch growing with precision, gentleness, steadiness and propellant left, or graded costs for every failure."""
+    prm = s.params
+    go = s.go > 0
+    r = new_potential - old_potential - 0.3 * s.propellant_used / 10000 - 0.005
+    rel = relative(s)
+    across = jnp.abs(rel[0] * ph.TOWER_V[0] + rel[1] * ph.TOWER_V[1])
+    along = jnp.abs(rel[0] * ph.TOWER_U[0] + rel[1] * ph.TOWER_U[1])
+    sink = jnp.maximum(-s.vel[2], 0.0)
+    left = s.propellant / jnp.maximum(p_(prm, "propellant"), 1.0)
+    tilt_deg = jnp.rad2deg(ph.tilt_of(s.quat))
+    speed = jnp.linalg.norm(s.vel)
+    catch_bonus = 10 + 5 * jnp.exp(-across / 0.15) + 2 * jnp.exp(-along / 1.0) + 3 * jnp.exp(-sink / 0.5) + 2 * jnp.exp(-tilt_deg) + 3 * left
+    splash_bonus = 10 + 3 * jnp.exp(-speed / 2) + 3 * left
+    caught = go & (outcome == CAUGHT)
+    splashed = ~go & (outcome == SPLASHDOWN)
+    # Failures cost more the faster they happen; striking the tower or the mount wrecks the pad and costs most. The
+    # pins reaching the rails gently but out of the catch's limits still earns a little: it was nearly a catch.
+    cost = 5.0 + jnp.minimum(speed, 40.0) / 4 + jnp.where((outcome == STRUCK) | (outcome == MOUNT), 3.0, 0.0)
+    nearly = jnp.where(outcome == SLID, 2 * jnp.exp(-sink), 0.0)
+    failed = (outcome != FLYING) & ~caught & ~splashed
+    return r + jnp.where(caught, catch_bonus, 0.0) + jnp.where(splashed, splash_bonus, 0.0) + jnp.where(failed, nearly - cost, 0.0)
+
+
+# ---------------------------------------------------------------- stepping
+
+
+def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, jax.Array, jax.Array]:
+    """One control step (50 ms) of a single environment, the scripted tower flying the tower. (env, obs, reward, info)"""
+    s = env.world
+    delay = jnp.clip(jnp.round(p_(s.params, "tower_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
+    return step_with_tower(env, action, scripted_tower(env.tower_buffer[delay]), key)
+
+
+def step_with_tower(env: Env, action: jax.Array, tower_action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, jax.Array, jax.Array]:
+    """One control step with both pilots' commands (catch.ts CatchSimulator.step)."""
+    k_cmd, k_engine, k_tower, k_weather, k_phys, k_sense, k_tsense, k_gps = jax.random.split(key, 8)
+    s = env.world._replace(propellant_used=jnp.zeros_like(env.world.propellant))
+    prm = s.params
+    cmd = ph.decode(action, s, k_cmd)
+    s = ph.engine_logic(s, cmd, k_engine, CONTROL_DT)
+    s = ph.tower_logic(s, tower_action, k_tower, CONTROL_DT)
+    s = ph.advance_weather(s, k_weather, CONTROL_DT)
+    s, _ = jax.lax.scan(lambda st, k: (ph.physics_step(st, cmd, k), None), s, jax.random.split(k_phys, SUBSTEPS), unroll=SUBSTEPS)
+
+    ku, kd = jax.random.split(k_gps)
+    lose = jax.random.uniform(ku) < p_(prm, "gps_dropout") * CONTROL_DT
+    regain = jax.random.uniform(kd) < 0.5 * CONTROL_DT
+    gps_out = jnp.where(s.gps_out > 0, jnp.where(regain, 0.0, 1.0), lose.astype(prm.dtype))
+    s = s._replace(gps_out=gps_out, gps_hold=jnp.where(gps_out > 0, s.gps_hold, relative(s)))
+
+    outcome, s = judge(s)
+    new_potential = potential(s)
+    r = reward(s, outcome, new_potential, env.potential)
+
+    buffer = jnp.concatenate([sense(s, k_sense)[None], env.obs_buffer[:-1]])
+    tower_buffer = jnp.concatenate([tower_sense(s, k_tsense)[None], env.tower_buffer[:-1]])
+    delay = jnp.clip(jnp.round(p_(prm, "sensor_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
+    new_env = Env(world=s, obs_buffer=buffer, tower_buffer=tower_buffer, potential=new_potential, outcome=outcome, steps=env.steps + 1)
+    return new_env, buffer[delay], r, final_info(s)
+
+
+def tower_observation(env: Env) -> jax.Array:
+    """What the tower's computer sees now, after its latency."""
+    delay = jnp.clip(jnp.round(p_(env.world.params, "tower_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
+    return env.tower_buffer[delay]
+
+
+TASK = Task(
+    obs_size=OBS_SIZE,
+    action_size=ACTION_SIZE,
+    outcomes=OUTCOMES,
+    success="catch",
+    info_names=("miss_across", "contact_sink", "propellant_left", "flight_time"),
+    reset=reset,
+    step=step,
+    outcome=lambda env: env.outcome,
+    succeeded=succeeded,
+    sample_params=sample_params,
+)

@@ -421,7 +421,7 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
    * burning. An unsettled start is used up and lights nothing: the pumps would be fed gas.
    */
   private engineLogic(s: CatchState, cmd: Command, P: CatchParams, dt: number): void {
-    const settled = s.specificForce[2] > P.ullage_min;
+    const settled = s.specificForce[2] >= P.ullage_min;
     RINGS.forEach((ring, r) => {
       const running = litIn(s, r) > 0;
       const starting = s.igniteTimer[r]! > 0;

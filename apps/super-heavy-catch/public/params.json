@@ -1,0 +1,732 @@
+[
+ {
+  "name": "gravity",
+  "group": "planet",
+  "unit": "m/s²",
+  "nominal": 9.81,
+  "easy": 9.81,
+  "lo": 9.81,
+  "hi": 9.81,
+  "help": "Surface gravity"
+ },
+ {
+  "name": "air_density",
+  "group": "planet",
+  "unit": "kg/m³",
+  "nominal": 1.18,
+  "easy": 1.18,
+  "lo": 1.1,
+  "hi": 1.25,
+  "help": "Air density at sea level: warm, humid Gulf coast air (§7)"
+ },
+ {
+  "name": "scale_height",
+  "group": "planet",
+  "unit": "m",
+  "nominal": 8500,
+  "easy": 8500,
+  "lo": 7500,
+  "hi": 9500,
+  "help": "How fast the air thins with altitude"
+ },
+ {
+  "name": "wind_speed",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 5,
+  "easy": 0,
+  "lo": 0,
+  "hi": 15,
+  "help": "Mean wind 10 m above the ground: the onshore sea breeze (§7)"
+ },
+ {
+  "name": "wind_direction",
+  "group": "wind",
+  "unit": "deg",
+  "nominal": 135,
+  "easy": 135,
+  "lo": 0,
+  "hi": 360,
+  "help": "Where the wind blows towards, from east anticlockwise: 135 is from the south-east (§7)"
+ },
+ {
+  "name": "wind_shear",
+  "group": "wind",
+  "unit": "-",
+  "nominal": 0.14,
+  "easy": 0.14,
+  "lo": 0.08,
+  "hi": 0.3,
+  "help": "Power-law exponent: how much stronger wind gets aloft"
+ },
+ {
+  "name": "wind_veer",
+  "group": "wind",
+  "unit": "deg/km",
+  "nominal": 0,
+  "easy": 0,
+  "lo": -40,
+  "hi": 40,
+  "help": "How much the wind direction turns per km of altitude"
+ },
+ {
+  "name": "gust_strength",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 1,
+  "easy": 0,
+  "lo": 0,
+  "hi": 6,
+  "help": "Spread of slow horizontal gusts"
+ },
+ {
+  "name": "gust_timescale",
+  "group": "wind",
+  "unit": "s",
+  "nominal": 3,
+  "easy": 3,
+  "lo": 1,
+  "hi": 8,
+  "help": "How long a gust lasts"
+ },
+ {
+  "name": "turbulence",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 0.3,
+  "easy": 0,
+  "lo": 0,
+  "hi": 2,
+  "help": "Fast, small 3D buffeting, more in the tower's wake"
+ },
+ {
+  "name": "updraft",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 2,
+  "help": "Spread of slow vertical air currents"
+ },
+ {
+  "name": "microburst_chance",
+  "group": "wind",
+  "unit": "-",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.1,
+  "help": "Chance of a violent downdraft: catches are not attempted in storms (§7)"
+ },
+ {
+  "name": "microburst_strength",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 12,
+  "easy": 12,
+  "lo": 6,
+  "hi": 20,
+  "help": "Downdraft speed at the core of a microburst"
+ },
+ {
+  "name": "storm",
+  "group": "weather",
+  "unit": "0-1",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.5,
+  "help": "Master knob: scales gusts, turbulence, waves and rain"
+ },
+ {
+  "name": "rain",
+  "group": "weather",
+  "unit": "0-1",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 1,
+  "help": "Noisier sensors"
+ },
+ {
+  "name": "wave_height",
+  "group": "sea",
+  "unit": "m",
+  "nominal": 0.9,
+  "easy": 0,
+  "lo": 0,
+  "hi": 2.5,
+  "help": "Significant wave height in the Gulf off Boca Chica (§10)"
+ },
+ {
+  "name": "wave_period",
+  "group": "sea",
+  "unit": "s",
+  "nominal": 6,
+  "easy": 6,
+  "lo": 4,
+  "hi": 9,
+  "help": "Period of the waves (§10, estimated)"
+ },
+ {
+  "name": "dry_mass",
+  "group": "booster",
+  "unit": "kg",
+  "nominal": 266000,
+  "easy": 266000,
+  "lo": 245000,
+  "hi": 285000,
+  "help": "Empty booster after the hot-stage ring is jettisoned (§2)"
+ },
+ {
+  "name": "propellant",
+  "group": "booster",
+  "unit": "kg",
+  "nominal": 75000,
+  "easy": 110000,
+  "lo": 55000,
+  "hi": 110000,
+  "help": "Landing propellant at the start, estimated from the landing burn's Δv (§2)"
+ },
+ {
+  "name": "com_offset",
+  "group": "booster",
+  "unit": "m",
+  "nominal": 0.05,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.15,
+  "help": "Sideways offset of the centre of mass"
+ },
+ {
+  "name": "slosh_damping",
+  "group": "booster",
+  "unit": "-",
+  "nominal": 0.05,
+  "easy": 0.1,
+  "lo": 0.02,
+  "hi": 0.12,
+  "help": "Damping ratio of slosh: tank baffles, unpublished (§2)"
+ },
+ {
+  "name": "drag_coefficient",
+  "group": "booster",
+  "unit": "-",
+  "nominal": 1.0,
+  "easy": 1.0,
+  "lo": 0.8,
+  "hi": 1.25,
+  "help": "Body drag coefficient falling engines first, fitted to the landing-burn speed (§4)"
+ },
+ {
+  "name": "max_thrust",
+  "group": "engine",
+  "unit": "N",
+  "nominal": 2256000,
+  "easy": 2256000,
+  "lo": 2150000,
+  "hi": 2300000,
+  "help": "Sea-level thrust of one Raptor 2, 230 tf (§3)"
+ },
+ {
+  "name": "isp",
+  "group": "engine",
+  "unit": "s",
+  "nominal": 327,
+  "easy": 327,
+  "lo": 320,
+  "hi": 335,
+  "help": "Sea-level specific impulse of Raptor 2 (§3)"
+ },
+ {
+  "name": "min_throttle",
+  "group": "engine",
+  "unit": "-",
+  "nominal": 0.4,
+  "easy": 0.4,
+  "lo": 0.4,
+  "hi": 0.5,
+  "help": "Lowest throttle: three engines at 40% about hold the empty booster (§3)"
+ },
+ {
+  "name": "throttle_lag",
+  "group": "engine",
+  "unit": "s",
+  "nominal": 0.3,
+  "easy": 0.2,
+  "lo": 0.2,
+  "hi": 0.6,
+  "help": "Time constant of throttle response (§3, estimated)"
+ },
+ {
+  "name": "gimbal_range",
+  "group": "engine",
+  "unit": "deg",
+  "nominal": 15,
+  "easy": 15,
+  "lo": 12,
+  "hi": 15,
+  "help": "Largest deflection of a gimballed engine (§3)"
+ },
+ {
+  "name": "gimbal_rate",
+  "group": "engine",
+  "unit": "deg/s",
+  "nominal": 20,
+  "easy": 25,
+  "lo": 10,
+  "hi": 25,
+  "help": "How fast the gimballed engines swivel (§3, estimated)"
+ },
+ {
+  "name": "thrust_misalignment",
+  "group": "engine",
+  "unit": "deg",
+  "nominal": 0.1,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.4,
+  "help": "Fixed error in where the engines point"
+ },
+ {
+  "name": "ignition_delay",
+  "group": "engine",
+  "unit": "s",
+  "nominal": 2,
+  "easy": 1.5,
+  "lo": 1.5,
+  "hi": 3,
+  "help": "Time from a ring's start command to thrust (§3, estimated)"
+ },
+ {
+  "name": "max_ignitions",
+  "group": "engine",
+  "unit": "count",
+  "nominal": 2,
+  "easy": 3,
+  "lo": 1,
+  "hi": 3,
+  "help": "Starts each ring has left for this attempt (§3)"
+ },
+ {
+  "name": "relight_failure",
+  "group": "engine",
+  "unit": "-",
+  "nominal": 0.03,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.2,
+  "help": "Chance each engine fails to light: 1 of 13 on Flight 8 (§6)"
+ },
+ {
+  "name": "engine_out_chance",
+  "group": "engine",
+  "unit": "-",
+  "nominal": 0.05,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.5,
+  "help": "Chance a lit engine shuts down during the burn (§6)"
+ },
+ {
+  "name": "thrust_noise",
+  "group": "engine",
+  "unit": "-",
+  "nominal": 0.01,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.03,
+  "help": "Random thrust fluctuation"
+ },
+ {
+  "name": "ullage_min",
+  "group": "engine",
+  "unit": "m/s²",
+  "nominal": 0.3,
+  "easy": 0,
+  "lo": 0,
+  "hi": 1.0,
+  "help": "Settling push along the stage needed to start engines: the vented-gas settling thrusters are unpublished (§3, estimated)"
+ },
+ {
+  "name": "grid_fin_authority",
+  "group": "controls",
+  "unit": "x",
+  "nominal": 1,
+  "easy": 1.1,
+  "lo": 0.7,
+  "hi": 1.3,
+  "help": "Grid fin effectiveness (§5)"
+ },
+ {
+  "name": "fin_rate",
+  "group": "controls",
+  "unit": "1/s",
+  "nominal": 2,
+  "easy": 3,
+  "lo": 1,
+  "hi": 3,
+  "help": "How fast the fins reach their commanded angle (§5, estimated)"
+ },
+ {
+  "name": "fin_stall_angle",
+  "group": "controls",
+  "unit": "deg",
+  "nominal": 22,
+  "easy": 24,
+  "lo": 18,
+  "hi": 26,
+  "help": "Grid fin angle to the airflow where lift breaks down"
+ },
+ {
+  "name": "arm_close_time",
+  "group": "tower",
+  "unit": "s",
+  "nominal": 6,
+  "easy": 4,
+  "lo": 4,
+  "hi": 10,
+  "help": "Time for an arm to swing from fully open to closed (§8, estimated)"
+ },
+ {
+  "name": "carriage_speed",
+  "group": "tower",
+  "unit": "m/s",
+  "nominal": 0.25,
+  "easy": 0.4,
+  "lo": 0.2,
+  "hi": 0.5,
+  "help": "Fastest the carriage climbs or descends: 120 m in 7 to 9 min (§8)"
+ },
+ {
+  "name": "tower_sensor_noise",
+  "group": "tower",
+  "unit": "m",
+  "nominal": 0.05,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.3,
+  "help": "Noise of the tower's measurement of the booster (§8, estimated)"
+ },
+ {
+  "name": "tower_latency",
+  "group": "tower",
+  "unit": "s",
+  "nominal": 0.1,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.2,
+  "help": "Delay before the tower's measurements reach its computer"
+ },
+ {
+  "name": "tower_actuator_noise",
+  "group": "tower",
+  "unit": "-",
+  "nominal": 0.01,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.05,
+  "help": "Noise added to every arm and carriage command"
+ },
+ {
+  "name": "tower_wake",
+  "group": "tower",
+  "unit": "-",
+  "nominal": 0.3,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.6,
+  "help": "Share of the wind the tower's lattice takes away just behind it (§8, estimated)"
+ },
+ {
+  "name": "rail_stiffness",
+  "group": "tower",
+  "unit": "N/m",
+  "nominal": 7000000.0,
+  "easy": 7000000.0,
+  "lo": 3000000.0,
+  "hi": 15000000.0,
+  "help": "Spring of each rail's shock absorber under a pin (Phase 2; §9, estimated)"
+ },
+ {
+  "name": "rail_damping",
+  "group": "tower",
+  "unit": "N·s/m",
+  "nominal": 1000000.0,
+  "easy": 1000000.0,
+  "lo": 500000.0,
+  "hi": 2000000.0,
+  "help": "Damping of each rail's shock absorber (Phase 2; §9, estimated)"
+ },
+ {
+  "name": "rail_stroke",
+  "group": "tower",
+  "unit": "m",
+  "nominal": 0.85,
+  "easy": 0.85,
+  "lo": 0.6,
+  "hi": 1.0,
+  "help": "Travel of each rail's shock absorber (Phase 2; §9)"
+ },
+ {
+  "name": "rail_friction",
+  "group": "tower",
+  "unit": "-",
+  "nominal": 0.3,
+  "easy": 0.3,
+  "lo": 0.15,
+  "hi": 0.5,
+  "help": "Friction of a pin sliding along its rail (Phase 2; §9, estimated)"
+ },
+ {
+  "name": "bumper_stiffness",
+  "group": "tower",
+  "unit": "N/m",
+  "nominal": 2000000.0,
+  "easy": 2000000.0,
+  "lo": 1000000.0,
+  "hi": 4000000.0,
+  "help": "Spring of the bumpers where an arm meets the skin (Phase 2; §9, estimated)"
+ },
+ {
+  "name": "catch_hold_time",
+  "group": "tower",
+  "unit": "s",
+  "nominal": 3,
+  "easy": 2,
+  "lo": 2,
+  "hi": 5,
+  "help": "Time the booster must rest on the rails to count as caught (Phase 2)"
+ },
+ {
+  "name": "catch_abort_chance",
+  "group": "tower",
+  "unit": "-",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.3,
+  "help": "Chance the catch is called off and the booster must splash down offshore: Flight 6 (§6)"
+ },
+ {
+  "name": "splashdown_speed",
+  "group": "tower",
+  "unit": "m/s",
+  "nominal": 5,
+  "easy": 8,
+  "lo": 3,
+  "hi": 8,
+  "help": "Fastest touchdown on the water that counts as a soft splashdown (§6, estimated)"
+ },
+ {
+  "name": "catch_sink_speed",
+  "group": "tower",
+  "unit": "m/s",
+  "nominal": 1.5,
+  "easy": 2.5,
+  "lo": 1,
+  "hi": 2.5,
+  "help": "Fastest sink of the catch pins onto the rails that the arms' dampers absorb (§9, estimated)"
+ },
+ {
+  "name": "catch_drift_speed",
+  "group": "tower",
+  "unit": "m/s",
+  "nominal": 1.5,
+  "easy": 2,
+  "lo": 1,
+  "hi": 2,
+  "help": "Fastest sideways speed at contact for the pins to stay on the rails (§9, estimated)"
+ },
+ {
+  "name": "catch_tilt",
+  "group": "tower",
+  "unit": "deg",
+  "nominal": 3,
+  "easy": 5,
+  "lo": 2,
+  "hi": 5,
+  "help": "Largest lean at contact (§9, estimated)"
+ },
+ {
+  "name": "catch_rate",
+  "group": "tower",
+  "unit": "deg/s",
+  "nominal": 3,
+  "easy": 5,
+  "lo": 2,
+  "hi": 5,
+  "help": "Largest turning rate at contact (§9, estimated)"
+ },
+ {
+  "name": "pin_crush_speed",
+  "group": "tower",
+  "unit": "m/s",
+  "nominal": 4,
+  "easy": 6,
+  "lo": 3,
+  "hi": 6,
+  "help": "Sink speed onto the rails that breaks a catch pin (§9, estimated)"
+ },
+ {
+  "name": "start_altitude",
+  "group": "start",
+  "unit": "m",
+  "nominal": 7000,
+  "easy": 200,
+  "lo": 3000,
+  "hi": 8000,
+  "help": "Height of the booster's base at the start, about 20 s before the landing burn (§4)"
+ },
+ {
+  "name": "start_speed",
+  "group": "start",
+  "unit": "m/s",
+  "nominal": 340,
+  "easy": 20,
+  "lo": 220,
+  "hi": 400,
+  "help": "Descent speed at the start: about Mach 1 (§4)"
+ },
+ {
+  "name": "start_offset",
+  "group": "start",
+  "unit": "m",
+  "nominal": 1500,
+  "easy": 0,
+  "lo": 200,
+  "hi": 3000,
+  "help": "Horizontal distance offshore from the catch point (§4, §10, estimated)"
+ },
+ {
+  "name": "start_bearing",
+  "group": "start",
+  "unit": "deg",
+  "nominal": 0,
+  "easy": 0,
+  "lo": -40,
+  "hi": 40,
+  "help": "Bearing of the start from the tower, from east anticlockwise: the Gulf is east (§10)"
+ },
+ {
+  "name": "start_lateral_speed",
+  "group": "start",
+  "unit": "m/s",
+  "nominal": 20,
+  "easy": 0,
+  "lo": 0,
+  "hi": 60,
+  "help": "Horizontal speed at the start"
+ },
+ {
+  "name": "start_tilt",
+  "group": "start",
+  "unit": "deg",
+  "nominal": 3,
+  "easy": 0,
+  "lo": 0,
+  "hi": 10,
+  "help": "Tilt from vertical at the start"
+ },
+ {
+  "name": "start_spin",
+  "group": "start",
+  "unit": "deg/s",
+  "nominal": 0.5,
+  "easy": 0,
+  "lo": 0,
+  "hi": 3,
+  "help": "Tumble rate at the start"
+ },
+ {
+  "name": "start_roll",
+  "group": "start",
+  "unit": "deg",
+  "nominal": 10,
+  "easy": 0,
+  "lo": 0,
+  "hi": 90,
+  "help": "Roll error at the start: how far the catch pins are turned from facing the arms"
+ },
+ {
+  "name": "gps_noise",
+  "group": "sensors",
+  "unit": "m",
+  "nominal": 0.3,
+  "easy": 0,
+  "lo": 0,
+  "hi": 3,
+  "help": "Position measurement noise"
+ },
+ {
+  "name": "velocity_noise",
+  "group": "sensors",
+  "unit": "m/s",
+  "nominal": 0.1,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.8,
+  "help": "Velocity measurement noise"
+ },
+ {
+  "name": "attitude_noise",
+  "group": "sensors",
+  "unit": "deg",
+  "nominal": 0.1,
+  "easy": 0,
+  "lo": 0,
+  "hi": 1,
+  "help": "Attitude measurement noise"
+ },
+ {
+  "name": "sensor_latency",
+  "group": "sensors",
+  "unit": "s",
+  "nominal": 0.05,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.2,
+  "help": "Delay before measurements reach the computer"
+ },
+ {
+  "name": "gps_dropout",
+  "group": "sensors",
+  "unit": "1/s",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.05,
+  "help": "Rate of losing position fixes for a few seconds"
+ },
+ {
+  "name": "gyro_bias",
+  "group": "sensors",
+  "unit": "deg/s",
+  "nominal": 0.05,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.3,
+  "help": "Constant error of the rate gyros, different every flight"
+ },
+ {
+  "name": "accel_bias",
+  "group": "sensors",
+  "unit": "m/s²",
+  "nominal": 0.02,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.2,
+  "help": "Constant error of the accelerometers, different every flight"
+ },
+ {
+  "name": "actuator_noise",
+  "group": "sensors",
+  "unit": "-",
+  "nominal": 0.01,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.08,
+  "help": "Noise added to every actuator command"
+ }
+]

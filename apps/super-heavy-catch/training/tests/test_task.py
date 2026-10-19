@@ -1,0 +1,188 @@
+"""The catch task on top of the physics (whose equality with the TypeScript simulator tests/parity.test.ts checks):
+the parameter table, starting conditions, what both computers see, the scripted tower, the rewards and endings, the
+exam, the benchmark and the Labqoat lineup."""
+
+import json
+import math
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from hoverslam_rl import ppo
+
+from app import SCRATCH
+from catch import benchmark, env, exam, physics
+from catch.params import INDEX, PARAMS, columns, vector
+from tests.world import QUIET, SETTLED, Flight, aligned, over_catch, quiet, yawed
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def ts_list(name: str) -> list[str]:
+    """A named list of strings from src/sim/catch.ts."""
+    src = (ROOT / "src/sim/catch.ts").read_text()
+    body = src[src.index(f"export const {name} = [") :]
+    body = body[: body.index("] as const")]
+    return [part.strip().strip('"') for part in body.split("[", 1)[1].replace("\n", " ").split(",") if part.strip()]
+
+
+# ---------------------------------------------------------------- the interface
+
+
+def test_the_simulator_reads_this_parameter_table():
+    published = json.loads((ROOT / "public/params.json").read_text())
+    assert published == json.loads(json.dumps([p.__dict__ for p in PARAMS]))
+
+
+def test_both_computers_see_and_command_the_slots_the_simulator_names():
+    assert env.OBS_SIZE == len(ts_list("BOOSTER_OBSERVATION")) == 54
+    assert env.TOWER_OBS_SIZE == len(ts_list("TOWER_OBSERVATION")) == 35
+    assert env.ACTION_SIZE == len(ts_list("BOOSTER_ACTIONS")) == 10
+    assert env.TOWER_ACTION_SIZE == len(ts_list("TOWER_ACTIONS")) == 3
+    e, obs = env.reset(jax.random.PRNGKey(0), jnp.asarray(vector()))
+    assert obs.shape == (54,) and env.tower_observation(e).shape == (35,)
+
+
+def test_outcome_names_follow_the_simulator():
+    src = (ROOT / "src/sim/catch.ts").read_text()
+    for code, name in enumerate(env.OUTCOMES[1:], start=1):
+        assert f"{name.upper()}: {code}" in src
+
+
+# ---------------------------------------------------------------- starting conditions
+
+
+def starts(difficulty: float, n: int = 256):
+    table = jnp.asarray(columns())
+    keys = jax.random.split(jax.random.PRNGKey(3), n)
+    prm = jax.vmap(lambda k: env.sample_params(k, table, jnp.float32(difficulty)))(keys)
+    envs, _ = jax.vmap(env.reset)(jax.random.split(jax.random.PRNGKey(4), n), prm)
+    return envs, prm
+
+
+def test_the_easiest_attempts_drop_straight_onto_the_arms_from_175_m():
+    envs, _ = starts(0.0)
+    rel = jax.vmap(env.relative)(envs.world)
+    assert np.allclose(rel[:, :2], 0, atol=1e-3)
+    assert np.allclose(rel[:, 2], 200 + physics.PIN_HEIGHT - physics.RAIL_TOP, atol=1e-3)
+    assert np.allclose(envs.world.vel[:, 2], -20)
+    assert np.allclose(jax.vmap(env.roll_error)(envs.world), 0, atol=1e-3)
+    assert float(envs.world.go.min()) == 1 and float(envs.world.dead.sum()) == 0
+
+
+def test_the_hardest_attempts_come_from_kilometres_up_and_offshore():
+    envs, prm = starts(1.0)
+    rel = np.asarray(jax.vmap(env.relative)(envs.world))
+    distance = np.hypot(rel[:, 0], rel[:, 1])
+    assert distance.max() > 2000 and np.asarray(envs.world.pos[:, 2]).min() > 2900
+    # Mostly offshore, east of the waterline: short offsets start near the coast.
+    assert (np.asarray(envs.world.pos[:, 0]) > physics.SHORE_DISTANCE).mean() > 0.8
+    assert 0.03 < float(np.asarray(envs.world.dead).mean()) < 0.15  # up to 20% of engines fail to light
+    assert float(np.asarray(envs.world.go).mean()) < 1  # some catches are called off
+    assert float(np.asarray(prm[:, INDEX["max_ignitions"]] % 1).max()) == 0
+
+
+# ---------------------------------------------------------------- the scripted tower
+
+
+def test_the_scripted_tower_closes_the_arms_only_with_the_booster_close_above_the_catch_point():
+    for gap, across, go, closing in ((5, 0, 1, True), (25, 0, 1, False), (5, 8, 1, False), (5, 0, 0, False)):
+        f = Flight(quiet(gravity=0.01, air_density=0), pos=over_catch(gap, across), vel=(0, 0, 0), quat=aligned(), go=go).fly(1)
+        assert (float(f.s.arm_open[0]) < 1) == closing, (gap, across, go)
+
+
+# ---------------------------------------------------------------- rewards and endings
+
+
+def test_a_clean_catch_succeeds_and_earns_the_catch_bonus():
+    f = Flight(quiet(), pos=over_catch(0.05), vel=(0, 0, -0.5), quat=aligned(), arm_open=(0.0, 0.0)).fly(1)
+    assert f.outcome == env.CAUGHT and bool(env.succeeded(f.env))
+    assert f.rewards[-1] > 10 + 5 + 2 + 2  # centred, over the mount, gentle, upright, propellant left
+    worse = Flight(quiet(), pos=over_catch(0.05, 0.0, 4.0), vel=(0, 0, -0.9), quat=aligned(), arm_open=(0.0, 0.0)).fly(1)
+    assert worse.outcome == env.CAUGHT and worse.rewards[-1] < f.rewards[-1]
+
+
+def test_a_catch_earns_more_with_more_propellant_left():
+    def bonus(propellant):
+        return Flight(quiet(), pos=over_catch(0.05), vel=(0, 0, -0.5), quat=aligned(), arm_open=(0.0, 0.0), propellant=propellant).fly(1).rewards[-1]
+
+    assert bonus(60000) > bonus(20000)
+
+
+def test_failures_cost_more_the_faster_they_happen_and_most_at_the_tower():
+    ground = Flight(quiet(), pos=(-200, 0, 2), vel=(0, 0, -10), quat=yawed(0)).fly(2)
+    hard = Flight(quiet(), pos=(-200, 0, 2), vel=(0, 0, -40), quat=yawed(0)).fly(2)
+    assert ground.outcome == hard.outcome == env.GROUND
+    assert hard.rewards[-1] < ground.rewards[-1] < -5
+    struck = Flight(quiet(), pos=(8, 0, 70), vel=(0, 0, -10), quat=yawed(0)).fly(2)
+    assert struck.outcome == env.STRUCK and struck.rewards[-1] < ground.rewards[-1]
+
+
+def test_sliding_off_gently_costs_less_than_crushing_a_pin():
+    slid = Flight(quiet(), pos=over_catch(0.05), vel=(0, 0, -2.0), quat=aligned(), arm_open=(0.0, 0.0)).fly(1)
+    crushed = Flight(quiet(), pos=over_catch(0.05), vel=(0, 0, -5.0), quat=aligned(), arm_open=(0.0, 0.0)).fly(1)
+    assert (slid.outcome, crushed.outcome) == (env.SLID, env.CRUSHED)
+    assert slid.rewards[-1] > crushed.rewards[-1]
+
+
+def test_with_the_catch_called_off_a_soft_splashdown_succeeds_and_otherwise_fails():
+    sea = -physics.GROUND_ELEVATION + 0.05
+    off = Flight(quiet(), pos=(1500, 0, sea), vel=(0, 0, -2), quat=yawed(0), go=0).fly(2)
+    assert off.outcome == env.SPLASHDOWN and bool(env.succeeded(off.env)) and off.rewards[-1] > 10
+    on = Flight(quiet(), pos=(1500, 0, sea), vel=(0, 0, -2), quat=yawed(0), go=1).fly(2)
+    assert on.outcome == env.SPLASHDOWN and not bool(env.succeeded(on.env)) and on.rewards[-1] < -5
+
+
+def test_the_shaping_prefers_the_pins_across_the_arms_and_centred_near_the_catch():
+    P = jnp.asarray(vector(QUIET))
+    at = lambda **kw: float(env.place(P, **kw)[0].potential)
+    base = {"vel": (0, 0, -0.8), "quat": aligned()}
+    assert at(pos=over_catch(3), **base) > at(pos=over_catch(3, 1.0), **base)
+    assert at(pos=over_catch(3), **base) > at(pos=over_catch(3), vel=(0, 0, -0.8), quat=yawed(physics.PIN_HEADING + 0.6))
+    # High up, falling fast is right: the target sink grows with height.
+    high = over_catch(2000)
+    assert at(pos=high, vel=(0, 0, -150), quat=aligned()) > at(pos=high, vel=(0, 0, -10), quat=aligned())
+
+
+def test_a_hovering_booster_pays_for_propellant_and_time():
+    f = Flight(quiet(**SETTLED), pos=(3000, 0, 5000), vel=(0, 0, 0), quat=yawed(0)).fly(3, centre=1, throttle=1)
+    assert float(f.s.propellant) < float(vector()[INDEX["propellant"]])
+
+
+# ---------------------------------------------------------------- exam, benchmark, lineup
+
+
+def test_the_exam_flies_every_scenario_and_records_frames_in_the_simulator_s_layout(tmp_path):
+    fr = exam.frame(env.reset(jax.random.PRNGKey(0), jnp.asarray(vector()))[0], jnp.zeros(()), jnp.zeros(()))
+    assert fr.shape == (len(exam.FRAME_FIELDS),)
+    src = (ROOT / "src/sim/catch.ts").read_text()
+    for field in exam.FRAME_FIELDS:
+        assert f"{field}:" in src, field
+    rec = exam.CatchExam().recorder(tmp_path / "run", "run", {})
+    assert rec.index["frame_fields"] == list(exam.FRAME_FIELDS) and len(rec.index["scenarios"]) == len(exam.SCENARIOS)
+
+
+def test_the_benchmark_suite_has_its_four_parts_and_never_changes():
+    suite = benchmark.build_suite()
+    parts = {p: sum(g.stop - g.start for g in suite.groups if g.part == p) for p in ("realistic", "ladder", "sweep", "scenario")}
+    assert parts == {"realistic": 4000, "ladder": 20000, "sweep": 14 * 8 * 100, "scenario": 10 * 500}
+    assert np.array_equal(suite.table, benchmark.build_suite().table)
+    top = np.concatenate([suite.table[g.start : g.stop] for g in suite.rows("ladder", "1")])
+    for name in benchmark.SWEEPS:
+        lo, hi = columns()[INDEX[name], 1:]
+        assert top[:, INDEX[name]].min() >= lo - 1e-3 and top[:, INDEX[name]].max() <= hi + 1e-3
+
+
+def test_a_tiny_benchmark_flies_and_scores_a_pilot():
+    tester = benchmark.Benchmark(scale=0.002, chunk=64)
+    params = ppo.init_params(jax.random.PRNGKey(0), 32, env.OBS_SIZE, env.ACTION_SIZE)
+    result = tester(params, ppo.normalizer_init(env.OBS_SIZE))
+    assert 0 <= result["score"] <= 1 and set(result["sweeps"]) == set(benchmark.SWEEPS)
+    assert math.isclose(result["score"], (result["realistic"]["catch_rate"] + result["ladder_rate"]) / 2)
+
+
+def test_the_scratch_lineup_uses_known_settings():
+    assert list(SCRATCH) == ["base", "wide"]
+    for agent, hidden in SCRATCH.values():
+        assert set(agent) <= set(ppo.HYPER_DEFAULTS) and hidden in (256, 512)

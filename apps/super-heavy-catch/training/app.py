@@ -1,0 +1,281 @@
+"""Train Super Heavy catch pilots on Labqoat.
+
+    lab run --detach app.py::train --name smoke --minutes 15                 # one pilot on one GPU
+    lab run --detach app.py::scratch --prefix catch1 --minutes 480           # SCRATCH pilots, one GPU each, side by side
+    lab run --detach app.py::benchmark --run NAME                            # the final check, as a run of its own
+    lab run --detach app.py::benchmark_runs --runs '["A", "B"]'              # one benchmark run per training run
+
+Each pilot's exam flights land in the `catch-flights` volume as NAME (or NAME-AGENT for a population); fetch them
+for the viewer with `bun run fetch NAME` (in apps/super-heavy-catch).
+
+The shared training code (packages/rl, the `hoverslam_rl` package) travels in the image beside this project.
+"""
+
+import asyncio
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from labqoat import Artifact, Checkpoint, Resources, RunContext, compute
+
+# Where the shared training code is: in the image, and in this checkout.
+_SHARED = ("/opt/hoverslam", str(Path(__file__).resolve().parents[3] / "packages" / "rl"))
+for _path in _SHARED:
+    if Path(_path).is_dir() and _path not in sys.path:
+        sys.path.insert(0, _path)
+
+image = (
+    compute.Image.debian_slim(python_version="3.13")
+    .uv_sync(".")
+    .add_local_dir("../../../packages/rl/hoverslam_rl", "/opt/hoverslam/hoverslam_rl", ignore=("__pycache__",))
+)
+app = compute.App("super-heavy-catch", image=image)
+flights = compute.Volume("catch-flights")
+
+_CURRICULUM = {"curriculum_threshold": 0.3, "curriculum_step": 0.02}
+# Pilots trained from scratch, one per GPU: label -> (PPO settings, network width). Both step the curriculum up at
+# 30% successes and ease the learning rate to a tenth by the end; `wide` has a 512-wide network.
+SCRATCH: dict[str, tuple[dict[str, float], int]] = {
+    "base": (_CURRICULUM | {"lr_decay": 0.1}, 256),
+    "wide": (_CURRICULUM | {"lr_decay": 0.1}, 512),
+}
+
+
+@dataclass(frozen=True)
+class Meta:
+    """Where a saved training state stands."""
+
+    iteration: int
+    steps: int
+    seconds: float
+    next_exam: int
+
+
+@dataclass(frozen=True)
+class Trained:
+    """The best agent's final policy and every agent's last exam score."""
+
+    policy: Artifact
+    best: str  # flight-log directory of the best agent in the catch-flights volume
+    steps: int
+    catch_rates: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Benchmarked:
+    """A training run's checkpoints through the benchmark (catch/benchmark.py), and its winner."""
+
+    run: str
+    best: str  # RUN/EXAM
+    score: float
+    ci95: list[float]
+    scores: dict[str, float]
+    results: Artifact
+
+
+@app.function(cpu=1, memory=4096, timeout=1800, queue_timeout=1800)
+def check(context: RunContext) -> str:
+    """A cheap check that the image holds the shared training code and the physics flies: one attempt's first steps."""
+    import jax
+    import jax.numpy as jnp
+
+    from catch import env as E
+    from catch.params import vector
+
+    e, obs = E.reset(jax.random.PRNGKey(context.seed), jnp.asarray(vector()))
+    for i in range(20):
+        e, obs, reward, _ = jax.jit(E.step)(e, jnp.zeros(E.ACTION_SIZE), jax.random.PRNGKey(i))
+    return f"jax {jax.__version__} on {jax.devices()}: obs {obs.shape}, reward {float(reward):.3f}, height {float(e.world.pos[2]):.0f} m"
+
+
+@app.function(gpu="any", gpu_memory=20000, memory=16384, timeout=86400, queue_timeout=21600, volumes={"/flights": flights})
+def train(
+    context: RunContext,
+    name: str = "catch",
+    minutes: float = 60.0,
+    max_steps: int = 0,
+    num_envs: int = 8192,
+    rollout: int = 32,
+    hidden: int = 256,
+    agents: dict[str, dict[str, float]] | None = None,
+    ranges: dict[str, list[float]] | None = None,
+    fixed: dict[str, float] | None = None,
+    resume: Checkpoint[Meta] | None = None,
+    warm_run: str = "",
+    warm_exam: str = "",
+    exam_growth: float = 1.12,
+) -> Trained:
+    """Train catch pilots with PPO on one GPU, recording every agent's exam flights."""
+    import logging
+    import math
+
+    import jax
+    from hoverslam_rl import loop
+
+    from catch import env as E
+    from catch.exam import CatchExam
+    from catch.params import columns
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    log = logging.getLogger("hoverslam")
+    log.info("JAX devices: %s", jax.devices())
+    population = agents or {"base": dict(_CURRICULUM)}
+    out = Path("/flights") / name
+    settings = loop.Settings(
+        minutes=minutes,
+        max_steps=max_steps,
+        num_envs=num_envs,
+        rollout=rollout,
+        hidden=hidden,
+        seed=context.seed,
+        agents=population,
+        ranges=ranges or {},
+        fixed=fixed or {},
+        exam_growth=exam_growth,
+    )
+    exam = CatchExam()
+    state_path = context.scratch / "state.pkl"
+    warm = loop.load_warm_start(Path("/flights") / warm_run, warm_exam, None, E.ACTION_SIZE) if warm_run else None
+    dirs = dict(zip(population, loop.agent_dirs(out, list(population))))
+
+    restored = None
+    if resume is not None:
+        path, meta = context.checkpoints.restore(resume.id, metadata_type=Meta, destination=state_path)
+        restored = loop.load_state(path)
+        for d in dirs.values():  # exams recorded after this checkpoint will be flown again
+            recorder = exam.recorder(d, d.name, {})
+            recorder.index["exams"] = [e for e in recorder.index["exams"] if e["steps"] <= meta.steps]
+            recorder.flush()
+
+    track = context.training()
+    pending: dict[str, float] = {}
+
+    # Every Labqoat step below is the training iteration: environment steps pass 2^31 within hours.
+    def log_metrics(agent: str, metrics: dict[str, float], step: int) -> None:
+        context.log_metrics({f"train/{agent}/{k}": v for k, v in metrics.items() if not math.isnan(v)}, step=step)
+
+    def on_exam(agent: str, headline: dict[str, float], step: int) -> None:
+        track.validation(step, headline, group=agent)
+        pending[agent] = headline["catch_rate"]
+        if len(pending) == len(population):  # every agent flew this exam: rank the run by its best
+            track.validation(step, {"catch_rate": max(pending.values())})
+            pending.clear()
+
+    def save(ts, progress) -> None:
+        loop.save_state(state_path, ts, progress)
+        meta = Meta(progress.iteration, progress.steps, progress.seconds, progress.next_exam)
+        context.checkpoints.publish(state_path, meta, step=progress.iteration, key=f"checkpoint-{progress.iteration}")
+
+    _, progress, heads = loop.run(
+        E.TASK, exam, columns(settings.ranges, settings.fixed), settings, out,
+        log_metrics=log_metrics, on_exam=on_exam, save=save, resume=restored, warm=warm,
+    )  # fmt: skip
+    flights.commit()
+    stats = jax.devices()[0].memory_stats() or {}
+    if "peak_bytes_in_use" in stats:
+        log.info("GPU memory: peak %.1f GiB of %.1f GiB", stats["peak_bytes_in_use"] / 2**30, stats.get("bytes_limit", 0) / 2**30)
+    best = max(heads, key=lambda k: heads[k]["catch_rate"])
+    last = max(dirs[best].glob("exam_*.policy.bin"))
+    policy = context.assets.publish(last, media_type="application/octet-stream", name="policy.bin", step=progress.iteration)
+    return Trained(policy=policy, best=dirs[best].name, steps=progress.steps, catch_rates={k: h["catch_rate"] for k, h in heads.items()})
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def scratch(
+    context: RunContext, prefix: str = "catch1", gpu_model: str = "a10g", minutes: float = 480.0, only: list[str] | None = None
+) -> dict[str, float]:
+    """Train SCRATCH pilots from scratch (or ONLY some of them), each on its own GPU for MINUTES, side by side. Their
+    flight logs land in the volume as PREFIX-LABEL; benchmark them afterwards with benchmark_runs."""
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
+    labels = only or list(SCRATCH)
+
+    async def one(i: int, label: str) -> Trained:
+        agent, hidden = SCRATCH[label]
+        handle = await context.runs.with_options(key=f"{prefix}/{label}", seed=int(context.seed) + 1000 * i, resources=gpu).submit_async(
+            train, name=f"{prefix}-{label}", minutes=minutes, hidden=hidden, agents={label: agent}
+        )
+        return await handle.result_async()
+
+    done = await asyncio.gather(*(one(i, label) for i, label in enumerate(labels)), return_exceptions=True)
+    results = {f"{prefix}-{label}": r.catch_rates[label] for label, r in zip(labels, done) if not isinstance(r, BaseException)}
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results
+
+
+@app.function(gpu="any", gpu_memory=16000, memory=16384, timeout=4 * 3600, queue_timeout=21600, volumes={"/flights": flights})
+def benchmark(context: RunContext, run: str, exams: list[str] | None = None, top: int = 8, scale: float = 1.0, mark: bool = True) -> Benchmarked:
+    """The final check of a finished training run, as a run of its own: its best checkpoints by their training exams
+    (or EXAMS) fly the fixed benchmark (catch/benchmark.py; SCALE < 1 shrinks it). Every number is recorded as test
+    metrics, step = the checkpoint's exam number; the winner becomes the run's best model (MARK)."""
+    import json
+    import logging
+
+    import jax
+
+    from catch import benchmark as bench
+
+    log = logging.getLogger("hoverslam")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    log.info("JAX devices: %s", jax.devices())
+    flights.reload()
+    run_dir = Path("/flights") / run
+    index = json.loads((run_dir / "index.json").read_text())
+    chosen = exams or bench.candidates(index, top)
+    numbers = {e["name"]: i for i, e in enumerate(index["exams"])}
+    tester = bench.Benchmark(scale)
+    groups = tester.suite.groups
+    suite: dict[str, Any] = {
+        "run": run,
+        "version": bench.VERSION,
+        "attempts": tester.suite.attempts,
+        "fingerprints": tester.fingerprints,
+        "parts": {p: sum(g.stop - g.start for g in groups if g.part == p) for p in ("realistic", "ladder", "sweep", "scenario")},
+        "checkpoints": chosen,
+    }
+    context.milestone("Benchmark suite", suite)
+    track = context.training()
+    results = []
+    for done, name in enumerate(chosen):
+        result = tester.policy(run_dir / f"{name}.policy.bin")
+        results.append(result)
+        for group, scores in bench.metrics(result):
+            track.test(scores, group=group, step=numbers[name])
+        context.progress(done + 1, total=len(chosen))
+        log.info("%s", bench.table([result]).splitlines()[-1])
+        log.info("where it breaks:\n%s", bench.sweep_report(result))
+    log.info("\n%s", bench.table(sorted(results, key=lambda r: -r["score"])))
+    winner = max(results, key=lambda r: r["score"])
+    context.milestone("Benchmark winner", {"checkpoint": winner["policy"], "score": winner["score"], "ci95": winner["ci95"]})
+    if mark:
+        bench.mark_best(run_dir, results)
+        flights.commit()
+        source = run_dir / "benchmark.json"
+    else:
+        source = context.scratch / "benchmark.json"
+        source.write_text(json.dumps({"best": winner["policy"], "results": results}))
+    artifact = context.assets.publish(source, media_type="application/json", name="benchmark.json", step=len(results))
+    return Benchmarked(run, winner["policy"], winner["score"], list(winner["ci95"]), {r["policy"]: r["score"] for r in results}, artifact)
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def benchmark_runs(
+    context: RunContext, runs: list[str], gpu_model: str = "a10g", top: int = 8, scale: float = 1.0
+) -> dict[str, dict[str, float | str]]:
+    """One benchmark run per training run, side by side; returns each run's winner and its score."""
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=16000, gpu_model=gpu_model)
+
+    async def one(i: int, run: str) -> Benchmarked:
+        handle = await context.runs.with_options(key=f"benchmark/{run}", seed=int(context.seed) + i, resources=gpu).submit_async(
+            benchmark, run=run, top=top, scale=scale
+        )
+        return await handle.result_async()
+
+    done = await asyncio.gather(*(one(i, run) for i, run in enumerate(runs)), return_exceptions=True)
+    results = {r.run: {"best": r.best, "score": r.score} for r in done if not isinstance(r, BaseException)}
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results

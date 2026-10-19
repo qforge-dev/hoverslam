@@ -183,24 +183,25 @@ export class Tower {
     return Math.exp(-down / (10 * width)) * Math.exp(-((across / spread) ** 2));
   }
 
-  /** Opening of an arm at which its inner face, at rail height, just meets the booster's skin plus the bumper. */
+  /**
+   * Opening of an arm at which its inner face, at rail height, just meets the booster's skin plus the bumper, if
+   * the arm closing from `open` would meet it; otherwise 0. In the arm's frame the axis point stands `a` along the
+   * tower's u from the hinge and `d` in from the arm's centreline; turned out by θ, the arm clears it while
+   * a sin θ + d cos θ ≥ c (c the arm's half width, the radius and the bumper): solved in closed form.
+   */
   stallOpening(axis: Vec3, side: 0 | 1, carriage: number, open: number): number {
-    // The face moves monotonically with the opening; bisect between closed and the arm's present opening.
-    const clear = (o: number) => {
-      const pose = this.arms({ carriage, open: side === 0 ? [o, 0] : [0, o] }).poses[side];
-      const [along, out] = this.armCoordinates(axis, pose);
-      return along < -RADIUS || along > this.g.armLength + RADIUS || -out > this.g.armWidth / 2 + RADIUS + this.g.bumper;
-    };
-    if (clear(0)) return 0;
-    let lo = 0;
-    let hi = open;
-    if (!clear(hi)) return hi;
-    for (let i = 0; i < 30; i++) {
-      const mid = (lo + hi) / 2;
-      if (clear(mid)) hi = mid;
-      else lo = mid;
-    }
-    return hi;
+    void carriage;
+    const g = this.g;
+    const s = side === 0 ? 1 : -1;
+    const [pa, pb] = this.local(axis);
+    const a = pa - g.halfWidth;
+    const d = g.closedFace + g.armWidth / 2 - s * pb;
+    const c = g.armWidth / 2 + RADIUS + g.bumper;
+    if (a < -RADIUS || a > g.armLength + RADIUS || d >= c) return 0;
+    const r = Math.hypot(a, d);
+    if (c > r) return open;
+    const theta = Math.asin(c / r) - Math.atan2(d, a);
+    return clamp(theta / g.openAngle, 0, open);
   }
 
   private world(local: Vec2): Vec2 {

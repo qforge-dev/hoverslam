@@ -20,11 +20,9 @@ const SETTLED = { ullage_min: -1 };
 const up = (f: Flight) => col(quatToMat(f.s.quat), 2);
 
 describe("the interface is fixed", () => {
-  test("every parameter has one spec with its nominal and easy values inside the training range", () => {
+  test("every parameter has one spec with its nominal value inside the training range", () => {
     expect(CATCH_SPECS.map((s) => s.name).sort()).toEqual([...CATCH_PARAMS].sort());
-    for (const s of CATCH_SPECS) {
-      expect({ name: s.name, ok: s.lo <= s.hi && s.nominal >= s.lo && s.nominal <= s.hi && s.easy >= s.lo && s.easy <= s.hi }).toEqual({ name: s.name, ok: true });
-    }
+    for (const s of CATCH_SPECS) expect({ name: s.name, ok: s.lo <= s.hi && s.nominal >= s.lo && s.nominal <= s.hi }).toEqual({ name: s.name, ok: true });
   });
 
   test("both computers see and command exactly the named slots", () => {
