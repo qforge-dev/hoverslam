@@ -39,6 +39,8 @@ class Hyper(NamedTuple):
     curriculum_step: jax.Array
 
 
+WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
+
 HYPER_DEFAULTS = {
     "learning_rate": 3e-4,
     "entropy": 1e-3,
@@ -275,7 +277,10 @@ def make_iteration(cfg: Config, table: jax.Array):
                 mb = jax.tree.map(lambda x: x[idx], flat)
                 grads, aux = jax.grad(loss_fn, has_aux=True)(params, mb, hyper.entropy)
                 updates, opt_state = optimizer.update(grads, opt_state, params)
-                updates = jax.tree.map(lambda u: -hyper.learning_rate * u, updates)
+                # Ramp the step size up over the first updates: a fresh Adam state takes full-size steps at
+                # once, which knocks a trained network (a continued model) off its peak.
+                warmup = jnp.minimum(optax.tree_utils.tree_get(opt_state, "count") / WARMUP_UPDATES, 1.0)
+                updates = jax.tree.map(lambda u: -hyper.learning_rate * warmup * u, updates)
                 return (optax.apply_updates(params, updates), opt_state), aux
 
             return jax.lax.scan(minibatch, (params, opt_state), perm)

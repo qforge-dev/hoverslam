@@ -14,9 +14,11 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from rocket import env as E
 from rocket import exam, ppo
@@ -61,6 +63,69 @@ def load_state(path: Path) -> tuple[ppo.TrainState, Progress]:
     return jax.device_put(blob["state"]), Progress(**blob["progress"])
 
 
+@dataclass
+class WarmStart:
+    """A trained model to continue from instead of a fresh network, and where its training stood."""
+
+    params: ppo.Params
+    norm_mean: np.ndarray
+    norm_var: np.ndarray
+    difficulty: float
+    steps: int
+    seconds: float
+
+
+class _Loose(pickle.Unpickler):
+    """Reads a saved training state from older code: the project's own classes become plain tuples."""
+
+    def find_class(self, module: str, name: str):
+        return _Fields if module.startswith("rocket") else super().find_class(module, name)
+
+
+class _Fields(tuple):
+    def __new__(cls, *args, **kwargs):
+        return tuple.__new__(cls, args)
+
+    def __setstate__(self, state):
+        pass
+
+
+def find_log_std(state_bytes: bytes) -> np.ndarray | None:
+    """The policy's exploration noise from a saved training state, which the exam files leave out."""
+
+    def search(x):
+        if isinstance(x, dict):
+            if "log_std" in x:
+                return np.asarray(x["log_std"]).reshape(-1, E.ACTION_SIZE)[0]
+            x = list(x.values())
+        if isinstance(x, (list, tuple)):
+            for y in x:
+                found = search(y)
+                if found is not None:
+                    return found
+        return None
+
+    return search(_Loose(__import__("io").BytesIO(state_bytes)).load())
+
+
+def load_warm_start(run_dir: Path, exam_name: str, log_std: np.ndarray | None) -> WarmStart:
+    """A checkpoint's model from its exam files (weights and observation normaliser), plus log_std."""
+    import json
+
+    index = json.loads((run_dir / "index.json").read_text())
+    entry = next(e for e in index["exams"] if e["name"] == exam_name)
+    blob = np.frombuffer((run_dir / f"{exam_name}.policy.bin").read_bytes(), dtype=np.float32)
+    parts = {p["name"]: blob[p["offset"] : p["offset"] + int(np.prod(p["shape"]))].reshape(p["shape"]) for p in index["policy_layout"]}
+    params: dict[str, Any] = {
+        net: [{"w": jnp.asarray(parts[f"{net}.{i}.w"]), "b": jnp.asarray(parts[f"{net}.{i}.b"])} for i in range(3)]
+        for net in ("actor", "critic")
+    }
+    # Without the trained noise, -2.2 holds a trained model's level; the -1.0 a fresh network starts from adds
+    # so much noise that continued training first unlearns its landings.
+    params["log_std"] = jnp.asarray(log_std if log_std is not None else np.full(E.ACTION_SIZE, -2.2), jnp.float32)
+    return WarmStart(params, parts["norm_mean"], parts["norm_var"], float(entry["difficulty"]), int(entry["steps"]), float(entry["seconds"]))
+
+
 def agent_dirs(out: Path, labels: list[str]) -> list[Path]:
     """One flight log per agent: NAME for a single agent, NAME-LABEL for a population."""
     if len(labels) == 1:
@@ -76,6 +141,7 @@ def run(
     save: Callable[[ppo.TrainState, Progress], None] | None = None,
     save_every_minutes: float = 10.0,
     resume: tuple[ppo.TrainState, Progress] | None = None,
+    warm: WarmStart | None = None,
 ) -> tuple[ppo.TrainState, Progress, dict[str, dict[str, float]]]:
     labels = list(settings.agents)
     variants = [settings.agents[k] for k in labels]
@@ -103,6 +169,20 @@ def run(
         keys = jax.random.split(jax.random.PRNGKey(settings.seed), count)
         ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table))(keys)
         progress = Progress()
+        if warm is not None:
+            # Every agent continues from the same trained model with a fresh optimizer, at the curriculum
+            # level it had reached; its counts carry on so the run's charts continue where it left off.
+            stack = lambda x: jnp.broadcast_to(jnp.asarray(x, jnp.float32), (count,) + jnp.shape(x))
+            params = jax.tree.map(stack, warm.params)
+            norm = ppo.Normalizer(jnp.full(count, float(warm.steps)), stack(warm.norm_mean), stack(warm.norm_var))
+            ts = ts._replace(
+                params=params,
+                opt_state=jax.vmap(ppo.make_optimizer(cfg).init)(params),
+                norm=norm,
+                difficulty=jnp.full(count, warm.difficulty, jnp.float32),
+            )
+            progress = Progress(steps=warm.steps, seconds=warm.seconds, next_exam=warm.steps)
+            log.info("Continuing from a trained model at %d steps, curriculum %.2f", warm.steps, warm.difficulty)
     log.info("Training %d agents x %d environments: %s", count, cfg.num_envs, ", ".join(labels))
 
     # Exam files are written by one background thread so the GPU never waits for the disk.
@@ -172,6 +252,9 @@ def run(
 
     heads: dict[str, dict[str, float]] = {}
     start = time.time() - progress.seconds
+    # A continued model's earlier training does not count against this run's time budget (also when the
+    # platform resumes this run from its own checkpoint, whose clock includes it).
+    budget_offset = warm.seconds if warm is not None else 0.0
     last_save = time.time()
     last_report, last_report_steps = time.time(), progress.steps
     pending_exam = None
@@ -181,7 +264,7 @@ def run(
         if progress.steps >= progress.next_exam:
             pending_exam = dispatch_exam()
             progress.next_exam = max(progress.steps + settings.exam_min_gap, int(progress.steps * settings.exam_growth))
-        out_of_time = progress.seconds >= settings.minutes * 60
+        out_of_time = progress.seconds - budget_offset >= settings.minutes * 60
         out_of_steps = settings.max_steps and progress.steps >= settings.max_steps
         if out_of_time or out_of_steps:
             break
@@ -231,6 +314,8 @@ def main() -> None:
     parser.add_argument("--agents", type=int, default=1, help="population size (seeds of the default settings)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, default=Path("viewer/runs/local"))
+    parser.add_argument("--warm", default="", help="continue a trained model: RUN_DIR/EXAM, e.g. viewer/runs/first-flight/exam_0052")
+    parser.add_argument("--warm-log-std", type=float, default=None, help="its exploration noise, when no checkpoint holds it")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     settings = Settings(
@@ -242,7 +327,9 @@ def main() -> None:
         agents={f"s{i}": {} for i in range(args.agents)},
         exam_min_gap=max(args.num_envs * args.rollout * 4, 100_000),
     )
-    _, progress, heads = run(settings, args.out)
+    noise = None if args.warm_log_std is None else np.full(E.ACTION_SIZE, args.warm_log_std)
+    warm = load_warm_start(Path(args.warm).parent, Path(args.warm).name, noise) if args.warm else None
+    _, progress, heads = run(settings, args.out, warm=warm)
     rates = {k: round(h["landing_rate"], 2) for k, h in heads.items()}
     print(f"done: {progress.steps} steps per agent in {progress.seconds:.0f}s, exam landing rates {rates}")
 
