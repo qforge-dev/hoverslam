@@ -54,9 +54,11 @@ def action(
     gimbal: tuple[float, float] = (0, 0),
     fins: tuple[float, float] = (0, 0),
     rcs: tuple[float, float, float] = (0, 0, 0),
+    legs: float = 0,
 ) -> jax.Array:
-    """Engine above 0.3 asks for an ignition, below -0.3 cuts it; throttle -1 is the minimum, 1 full."""
-    return jnp.array([engine, throttle, *gimbal, *fins, *rcs], jnp.float32)
+    """Engine above 0.3 asks for an ignition, below -0.3 cuts it; throttle -1 is the minimum, 1 full; legs
+    above 0.3 deploys them."""
+    return jnp.array([engine, throttle, *gimbal, *fins, *rcs, legs], jnp.float32)
 
 
 def height_above_deck(params: jax.Array, quat, gap: float, fuel: float | None = None) -> float:

@@ -38,10 +38,12 @@ export interface Command {
   gimbal?: [number, number];
   fins?: [number, number];
   rcs?: Vec3;
+  /** Above 0.3 deploys the legs. */
+  legs?: number;
 }
 
-export const action = ({ engine = 0, throttle = 0, gimbal = [0, 0], fins = [0, 0], rcs = [0, 0, 0] }: Command = {}): number[] => [
-  engine, throttle, ...gimbal, ...fins, ...rcs,
+export const action = ({ engine = 0, throttle = 0, gimbal = [0, 0], fins = [0, 0], rcs = [0, 0, 0], legs = 0 }: Command = {}): number[] => [
+  engine, throttle, ...gimbal, ...fins, ...rcs, legs,
 ];
 
 /** Height of the centre of mass at which the lowest foot is `gap` metres above a still deck. */

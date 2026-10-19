@@ -6,7 +6,7 @@ import { col, quatToMat } from "@hoverslam/sim";
 import {
   ambientPressure, BODY, CONTROL_DT, DECK_HEIGHT, deckAt, engineThrust, inertiaOf, MAX_TIME, massFlow, Outcome,
 } from "../src/sim/droneship";
-import { FLAT_AIR, Flight, heightAboveDeck, quiet, tiltedX, UPRIGHT, VACUUM } from "./world";
+import { action, FLAT_AIR, Flight, heightAboveDeck, quiet, tiltedX, UPRIGHT, VACUUM } from "./world";
 
 const G0 = 9.80665;
 const HIGH: [number, number, number] = [0, 0, 3000];
@@ -32,14 +32,15 @@ describe("free flight", () => {
     const P = quiet(VACUUM);
     const falling = new Flight(P, { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT }).fly(1);
     expect(falling.s.specificForce.map((a) => Math.abs(a))).toEqual([0, 0, 0]);
-    const standing = new Flight(P, { pos: [0, 0, heightAboveDeck(P, UPRIGHT, 0.01)], vel: [0, 0, 0], quat: UPRIGHT }).fly(1);
+    const standing = new Flight(P, { pos: [0, 0, heightAboveDeck(P, UPRIGHT, 0.01)], vel: [0, 0, 0], quat: UPRIGHT, legs: 1 }).fly(1);
     expect(standing.s.specificForce[2]).toBeCloseTo(P.gravity, 2);
   });
 
   test("holds its terminal speed and slows down to it from above", () => {
     const P = quiet(FLAT_AIR);
     const mass = P.dry_mass + 1000;
-    const terminal = Math.sqrt((2 * mass * P.gravity) / (P.air_density * P.drag_coefficient * BODY.body.axialArea));
+    const dragArea = P.drag_coefficient * BODY.body.axialArea + BODY.body.finDragArea; // body and grid fins
+    const terminal = Math.sqrt((2 * mass * P.gravity) / (P.air_density * dragArea));
     const steady = new Flight(P, { pos: [0, 0, 5000], vel: [0, 0, -terminal], quat: UPRIGHT, fuel: 1000 }).fly(2);
     expect(steady.s.vel[2] / -terminal).toBeCloseTo(1, 4);
     const fast = new Flight(P, { pos: [0, 0, 5000], vel: [0, 0, -1.5 * terminal], quat: UPRIGHT, fuel: 1000 }).fly(5);
@@ -129,7 +130,7 @@ describe("engine", () => {
 
   test("cannot start while standing on its legs", () => {
     const P = quiet();
-    const f = new Flight(P, { pos: [0, 0, heightAboveDeck(P, UPRIGHT, 0.01)], vel: [0, 0, 0], quat: UPRIGHT }).fly(0.2);
+    const f = new Flight(P, { pos: [0, 0, heightAboveDeck(P, UPRIGHT, 0.01)], vel: [0, 0, 0], quat: UPRIGHT, legs: 1 }).fly(0.2);
     f.fly(1, { engine: 1 });
     expect({ on: f.s.engineOn, left: f.s.ignitionsLeft }).toEqual({ on: 0, left: P.max_ignitions });
   });
@@ -224,12 +225,87 @@ describe("steering", () => {
   });
 });
 
+describe("legs, thrusters and sensors", () => {
+  test("legs deploy over leg_deploy_time and cannot be stowed again", () => {
+    const P = quiet({ ...VACUUM, leg_deploy_time: 2 });
+    const f = new Flight(P, { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT }).fly(CONTROL_DT, { legs: 1 });
+    f.fly(1 - CONTROL_DT, { legs: -1 }); // asking to stow them changes nothing
+    expect(f.s.legs).toBeCloseTo(0.5, 9);
+    expect(f.observation.at(-1)).toBeCloseTo(0.5, 9); // the flight computer sees it
+    f.fly(1.5);
+    expect(f.s.legs).toBe(1);
+  });
+
+  test("a pilot trained before legs could be commanded gets them deployed when they would survive", () => {
+    const P = quiet();
+    const nineOutputs = action().slice(0, 9);
+    const high = new Flight(P, { pos: HIGH, vel: [0, 0, -50], quat: UPRIGHT });
+    high.sim.step(high.s, nineOutputs, P);
+    expect(high.s.legsCmd).toBe(0); // too high
+    const fast = new Flight(P, { pos: [0, 0, 300], vel: [0, 0, -150], quat: UPRIGHT });
+    fast.sim.step(fast.s, nineOutputs, P);
+    expect(fast.s.legsCmd).toBe(0); // too fast
+    const low = new Flight(P, { pos: [0, 0, 300], vel: [0, 0, -50], quat: UPRIGHT });
+    low.sim.step(low.s, nineOutputs, P);
+    expect(low.s.legsCmd).toBe(1);
+  });
+
+  test("coming down on the deck without legs is a crash", () => {
+    const P = quiet();
+    const onDeck = (Q: ReturnType<typeof quiet>) => [0, 0, heightAboveDeck(Q, UPRIGHT, 0.05, 500)] as [number, number, number];
+    expect(new Flight(P, { pos: onDeck(P), vel: [0, 0, -1], quat: UPRIGHT, fuel: 500 }).fly(5).s.outcome).toBe(Outcome.CRASHED);
+    // Deploying but not yet locked when the base reaches the deck: they take no load.
+    const slow = quiet({ leg_deploy_time: 4 });
+    expect(new Flight(slow, { pos: onDeck(slow), vel: [0, 0, -1], quat: UPRIGHT, fuel: 500, legs: 0.9 }).fly(5).s.outcome).toBe(Outcome.CRASHED);
+  });
+
+  test("legs deployed into too strong an airflow are torn off", () => {
+    const P = quiet({ leg_max_q: 10 });
+    const fast = new Flight(P, { pos: [0, 0, 500], vel: [0, 0, -150], quat: UPRIGHT }).fly(0.2, { legs: 1 }); // q ≈ 13 kPa
+    expect(fast.s.legsBroken).toBe(1);
+    expect(fast.observation.at(-1)).toBe(-1); // the flight computer knows
+    const slow = new Flight(P, { pos: [0, 0, 500], vel: [0, 0, -60], quat: UPRIGHT }).fly(0.2, { legs: 1 }); // q ≈ 2 kPa
+    expect(slow.s.legsBroken).toBe(0);
+  });
+
+  test("torn-off legs cannot be landed on", () => {
+    const P = quiet();
+    const f = new Flight(P, { pos: [0, 0, heightAboveDeck(P, UPRIGHT, 0.05, 500)], vel: [0, 0, -1], quat: UPRIGHT, fuel: 500, legs: 1 });
+    f.s.legsBroken = 1;
+    expect(f.fly(5).s.outcome).toBe(Outcome.CRASHED);
+  });
+
+  test("cold gas thrusters push as well as turn", () => {
+    const f = new Flight(quiet(VACUUM), { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT }).fly(0.5, { rcs: [0, 1, 0] });
+    expect(f.s.vel[0]).toBeGreaterThan(0); // pushed sideways at the top...
+    expect(f.s.omega[1]).toBeGreaterThan(0); // ...which also turns it
+  });
+
+  test("a pitch swing dies out in air and not in vacuum", () => {
+    const swing = (overrides: Record<string, number>) => {
+      const omegas: number[] = [];
+      new Flight(quiet(overrides), { pos: HIGH, vel: [0, 0, -150], quat: UPRIGHT, omega: [0.1, 0, 0] }).fly(8, {}, (f) => omegas.push(f.s.omega[0]));
+      return omegas;
+    };
+    expect(swing(VACUUM).at(-1)! / 0.1).toBeCloseTo(1, 3);
+    // In air the stage weathervanes back and forth, ever less.
+    expect(Math.max(...swing({}).slice(120).map(Math.abs))).toBeLessThan(0.1 * 0.1);
+  });
+
+  test("the flight computer reads its gyros and accelerometers with their bias", () => {
+    const bias: [number, number, number, number, number, number] = [0.01, -0.02, 0.005, 0.3, -0.1, 0.2];
+    const f = new Flight(quiet(VACUUM), { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT, omega: [0.05, 0, 0], bias });
+    [0.05 + bias[0], bias[1], bias[2]].forEach((w, i) => expect(f.observation[18 + i]).toBeCloseTo(w * 2, 9));
+    bias.slice(3).forEach((a, i) => expect(f.observation[21 + i]).toBeCloseTo(a / 20, 9)); // weightless: only the bias
+  });
+});
+
 describe("touchdown and endings", () => {
   const onDeck = (P: ReturnType<typeof quiet>, quat = UPRIGHT, gap = 0.05) => [0, 0, heightAboveDeck(P, quat, gap, 500)] as [number, number, number];
 
   test("a gentle touchdown settles on the legs and counts as landed", () => {
     const P = quiet();
-    const f = new Flight(P, { pos: onDeck(P), vel: [0, 0, -1], quat: UPRIGHT, fuel: 500 }).fly(10);
+    const f = new Flight(P, { pos: onDeck(P), vel: [0, 0, -1], quat: UPRIGHT, fuel: 500, legs: 1 }).fly(10);
     expect(f.s.outcome).toBe(Outcome.LANDED);
     expect(f.s.contacts).toBe(4);
     expect(f.s.impact).toBeLessThan(P.leg_crush_speed);
@@ -238,14 +314,14 @@ describe("touchdown and endings", () => {
 
   test("touching down faster than the legs can take is a crash", () => {
     const P = quiet();
-    const f = new Flight(P, { pos: onDeck(P), vel: [0, 0, -(P.leg_crush_speed + 2)], quat: UPRIGHT, fuel: 500 }).fly(5);
+    const f = new Flight(P, { pos: onDeck(P), vel: [0, 0, -(P.leg_crush_speed + 2)], quat: UPRIGHT, fuel: 500, legs: 1 }).fly(5);
     expect(f.s.outcome).toBe(Outcome.CRASHED);
   });
 
   test("touching down leaning over tips it", () => {
     const P = quiet();
     const quat = tiltedX((20 * Math.PI) / 180);
-    const f = new Flight(P, { pos: onDeck(P, quat), vel: [0, 0, -1], quat, fuel: 500 }).fly(5);
+    const f = new Flight(P, { pos: onDeck(P, quat), vel: [0, 0, -1], quat, fuel: 500, legs: 1 }).fly(5);
     expect(f.s.outcome).toBe(Outcome.TIPPED);
   });
 
@@ -271,7 +347,7 @@ describe("touchdown and endings", () => {
 
   test("an empty, upright booster on a calm sea stays put on the deck", () => {
     const P = quiet();
-    const f = new Flight(P, { pos: onDeck(P, UPRIGHT, 0.0), vel: [0, 0, 0], quat: UPRIGHT, fuel: 500 }).fly(1);
+    const f = new Flight(P, { pos: onDeck(P, UPRIGHT, 0.0), vel: [0, 0, 0], quat: UPRIGHT, fuel: 500, legs: 1 }).fly(1);
     expect(f.s.pos[2]).toBeGreaterThan(DECK_HEIGHT);
     expect(Math.hypot(...f.s.vel)).toBeLessThan(0.05);
     expect(up(f)[2]).toBeCloseTo(1, 6);

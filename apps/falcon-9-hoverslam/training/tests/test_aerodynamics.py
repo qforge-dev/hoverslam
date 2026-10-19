@@ -26,10 +26,28 @@ class Loads(NamedTuple):
     fins_torque: np.ndarray
 
 
-def loads(v, fins=(0.0, 0.0), h=H, air=RHO, sound=SOUND) -> Loads:
-    v_air, f = jnp.asarray(v, jnp.float32), jnp.asarray(fins, jnp.float32)
-    out = physics.aerodynamics(v_air, jnp.asarray(air), jnp.asarray(sound), f, jnp.asarray(h), jnp.zeros(2), P)
+def loads(
+    v, fins=(0.0, 0.0), h=H, air=RHO, sound=SOUND, omega=(0.0, 0.0, 0.0), legs=0.0, thrust=0.0, com=(0, 0)
+) -> Loads:
+    out = physics.aerodynamics(
+        jnp.asarray(v, jnp.float32),
+        jnp.asarray(omega, jnp.float32),
+        jnp.asarray(air),
+        jnp.asarray(sound),
+        jnp.asarray(fins, jnp.float32),
+        jnp.asarray(legs),
+        jnp.asarray(thrust),
+        jnp.asarray(h),
+        jnp.asarray(com, jnp.float32),
+        P,
+    )
     return Loads(*(np.asarray(x, np.float64) for x in out))
+
+
+@pytest.fixture
+def lift_only(monkeypatch):
+    """Grid fins without their drag, to look at their lift alone."""
+    monkeypatch.setattr(physics, "FIN_DRAG_AREA", 0.0)
 
 
 def angled(deg: float, speed: float = 100.0) -> tuple[float, float, float]:
@@ -78,12 +96,8 @@ def test_side_on_it_is_a_cylinder_in_crossflow_acting_halfway_up():
 
 
 def test_drag_along_the_body_twists_a_stage_with_its_centre_of_mass_off_the_axis():
-    v_air = jnp.asarray((0.0, 0.0, -100.0), jnp.float32)
-    out = physics.aerodynamics(
-        v_air, jnp.asarray(RHO), jnp.asarray(SOUND), jnp.zeros(2), jnp.asarray(H), jnp.array([0.2, -0.1]), P
-    )
-    axial = float(out.drag[2])
-    assert np.asarray(out.drag_torque) == pytest.approx([0.1 * axial, 0.2 * axial, 0.0], rel=1e-5)
+    out = loads((0.0, 0.0, -100.0), com=(0.2, -0.1))
+    assert out.drag_torque == pytest.approx([0.1 * out.drag[2], 0.2 * out.drag[2], 0.0], rel=1e-5)
 
 
 def test_side_drag_turns_the_nose_against_the_motion():
@@ -94,7 +108,7 @@ def test_side_drag_turns_the_nose_against_the_motion():
 # ---------------------------------------------------------------- grid fins
 
 
-def test_fins_follow_their_deflection_in_air_from_either_end():
+def test_fins_follow_their_deflection_in_air_from_either_end(lift_only):
     falling = loads((0, 0, -100), (1, 0)).fins
     authority = float(P[INDEX["grid_fin_authority"]])
     assert falling[0] == pytest.approx(authority * q(100) * physics.FIN_AREA, rel=1e-5)
@@ -119,7 +133,7 @@ def test_fin_lift_is_linear_up_to_the_stall_then_breaks_down():
     assert lift(-(stall_deg + 8)) == pytest.approx(-lift(stall_deg + 8), rel=1e-5)
 
 
-def test_sideways_airflow_adds_to_a_fins_angle_and_can_stall_it():
+def test_sideways_airflow_adds_to_a_fins_angle_and_can_stall_it(lift_only):
     assert loads(angled(-10), (1, 0)).fins[0] < loads(angled(-10), (0.5, 0)).fins[0]
     assert loads(angled(10), (1, 0)).fins[0] > loads(angled(10), (0.5, 0)).fins[0]
 
@@ -129,8 +143,9 @@ def test_undeflected_fins_push_against_sideways_motion():
     assert loads(angled(-10)).fins[0] > 0
 
 
-def test_fins_fade_out_broadside():
-    assert loads((100, 0, 0), (1, 0)).fins == pytest.approx([0, 0, 0])
+def test_fin_lift_fades_out_broadside_leaving_their_drag():
+    fins = loads((100, 0, 0), (1, 0)).fins
+    assert fins == pytest.approx([-q(100) * physics.FIN_DRAG_AREA, 0, 0], rel=1e-5)
 
 
 def test_fins_choke_near_mach_1():
@@ -150,7 +165,50 @@ def test_speed_of_sound():
     assert float(physics.speed_of_sound(jnp.float32(20000))) == float(physics.speed_of_sound(jnp.float32(11000)))
 
 
-def test_reversed_flow_mirrors_sideways_airflow_too():
+def test_reversed_flow_mirrors_sideways_airflow_too(lift_only):
     # Tail first and sliding sideways, undeflected fins still push against the sliding.
     assert loads((10, 0, 100)).fins[0] < 0
     assert loads((-10, 0, 100)).fins[0] > 0
+
+
+# ---------------------------------------------------------------- what the newer effects add
+
+
+def test_fin_drag_acts_along_the_flow_and_grows_with_lift():
+    straight = loads((0, 0, -100)).fins
+    assert straight == pytest.approx([0, 0, q(100) * physics.FIN_DRAG_AREA], rel=1e-5)
+    deflected = loads((0, 0, -100), (0.5, 0)).fins
+    assert deflected[2] == pytest.approx(straight[2] * (1 + physics.FIN_INDUCED_DRAG * 0.25), rel=1e-5)
+
+
+def test_fins_at_the_top_steady_the_stage_like_an_arrows_feathers():
+    # Sliding +x while falling engine first: fin drag at the top swings the nose against the motion.
+    assert loads(angled(10)).fins_torque[1] < 0
+
+
+def test_deployed_legs_add_drag():
+    stowed, deployed = loads((0, 0, -100)).drag[2], loads((0, 0, -100), legs=1.0).drag[2]
+    assert deployed - stowed == pytest.approx(q(100) * physics.LEG_DRAG_AREA, rel=1e-5)
+    assert loads((0, 0, -100), legs=0.5).drag[2] - stowed == pytest.approx(0.5 * (deployed - stowed), rel=1e-5)
+
+
+def test_the_plume_blanks_out_base_drag_when_firing_into_the_flow():
+    base = loads((0, 0, -100)).drag[2]
+    firing = loads((0, 0, -100), thrust=800e3).drag[2]
+    assert firing < 0.3 * base
+    assert loads((0, 0, -100), thrust=20e3).drag[2] > 0.5 * base  # a weak plume barely shields
+    # With the air arriving from the top the plume points downstream and shields nothing.
+    assert loads((0, 0, 100), thrust=800e3).drag[2] == pytest.approx(loads((0, 0, 100)).drag[2], rel=1e-5)
+
+
+def test_turning_through_the_air_is_damped():
+    spin = (0.1, -0.05, 0.0)
+    still, turning = loads((0, 0, -150)), loads((0, 0, -150), omega=spin)
+    damping = turning.drag_torque - still.drag_torque
+    assert damping[0] < 0 < damping[1]  # against the turn
+    cd = float(P[INDEX["drag_coefficient"]])
+    sweep = ((physics.LENGTH - H) ** 3 + H**3) / 3
+    expected = -0.5 * RHO * cd * (physics.LATERAL_AREA / physics.LENGTH) * 150 * sweep
+    assert damping[:2] == pytest.approx([expected * 0.1, expected * -0.05], rel=1e-3)
+    # The fins sweeping through the air resist the turn too.
+    assert (turning.fins_torque - still.fins_torque)[0] < 0

@@ -44,16 +44,15 @@ def test_feels_weightless_in_free_fall_and_g_standing_on_the_deck():
     P = quiet(**VACUUM)
     falling = Flight(P, pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT).fly(1)
     assert vec(falling.s.specific_force) == pytest.approx([0, 0, 0], abs=1e-4)
-    standing = Flight(P, pos=(0, 0, height_above_deck(P, UPRIGHT, 0.01)), vel=(0, 0, 0), quat=UPRIGHT).fly(1)
+    standing = Flight(P, pos=(0, 0, height_above_deck(P, UPRIGHT, 0.01)), vel=(0, 0, 0), quat=UPRIGHT, legs=1.0).fly(1)
     assert float(standing.s.specific_force[2]) == pytest.approx(p(P, "gravity"), abs=0.01)
 
 
 def test_holds_terminal_speed_and_slows_down_to_it():
     P = quiet(**FLAT_AIR)
     mass = p(P, "dry_mass") + 1000
-    terminal = math.sqrt(
-        2 * mass * p(P, "gravity") / (p(P, "air_density") * p(P, "drag_coefficient") * physics.AXIAL_AREA)
-    )
+    drag_area = p(P, "drag_coefficient") * physics.AXIAL_AREA + physics.FIN_DRAG_AREA  # body and grid fins
+    terminal = math.sqrt(2 * mass * p(P, "gravity") / (p(P, "air_density") * drag_area))
     steady = Flight(P, pos=(0, 0, 5000), vel=(0, 0, -terminal), quat=UPRIGHT, fuel=1000).fly(2)
     assert -float(steady.s.vel[2]) == pytest.approx(terminal, rel=1e-4)
     fast = Flight(P, pos=(0, 0, 5000), vel=(0, 0, -1.5 * terminal), quat=UPRIGHT, fuel=1000).fly(5)
@@ -146,7 +145,7 @@ def test_allows_max_ignitions_starts_and_no_more():
 
 def test_cannot_start_standing_on_its_legs():
     P = quiet()
-    f = Flight(P, pos=(0, 0, height_above_deck(P, UPRIGHT, 0.01)), vel=(0, 0, 0), quat=UPRIGHT).fly(0.2)
+    f = Flight(P, pos=(0, 0, height_above_deck(P, UPRIGHT, 0.01)), vel=(0, 0, 0), quat=UPRIGHT, legs=1.0).fly(0.2)
     f.fly(1, engine=1)
     assert (float(f.s.engine_on), float(f.s.ignitions_left)) == (0, p(P, "max_ignitions"))
 
@@ -265,6 +264,71 @@ def test_cold_gas_thrusters_turn_it_until_the_gas_runs_out():
     assert np.abs(vec(f.s.omega)) == pytest.approx(np.abs(spin), abs=0.01)
 
 
+# ---------------------------------------------------------------- legs, thrusters and sensors
+
+
+def test_legs_deploy_over_leg_deploy_time_and_cannot_be_stowed_again():
+    P = quiet(**VACUUM, leg_deploy_time=2.0)
+    f = Flight(P, pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT).fly(DT, legs=1)
+    f.fly(1 - DT, legs=-1)  # asking to stow them changes nothing
+    assert float(f.s.legs) == pytest.approx(0.5, abs=1e-5)
+    assert float(f.obs[-1]) == pytest.approx(0.5, abs=1e-5)  # the flight computer sees it
+    f.fly(1.5)
+    assert float(f.s.legs) == 1
+
+
+def test_coming_down_on_the_deck_without_legs_is_a_crash():
+    P = quiet()
+    f = Flight(P, pos=on_deck(P), vel=(0, 0, -1), quat=UPRIGHT, fuel=500).fly(5)
+    assert f.outcome == env.CRASHED
+    # Deploying but not yet locked when the base reaches the deck: they take no load.
+    slow = quiet(leg_deploy_time=4.0)
+    half = Flight(slow, pos=on_deck(slow), vel=(0, 0, -1), quat=UPRIGHT, fuel=500, legs=0.9).fly(5)
+    assert half.outcome == env.CRASHED
+
+
+def test_legs_deployed_into_too_strong_an_airflow_are_torn_off():
+    P = quiet(leg_max_q=10.0)
+    fast = Flight(P, pos=(0, 0, 500), vel=(0, 0, -150), quat=UPRIGHT).fly(0.2, legs=1)  # q ≈ 13 kPa
+    assert float(fast.s.legs_broken) == 1
+    assert float(fast.obs[-1]) == -1  # the flight computer knows
+    slow = Flight(P, pos=(0, 0, 500), vel=(0, 0, -60), quat=UPRIGHT).fly(0.2, legs=1)  # q ≈ 2 kPa
+    assert float(slow.s.legs_broken) == 0
+
+
+def test_torn_off_legs_cannot_be_landed_on():
+    P = quiet(leg_max_q=10.0)
+    f = Flight(P, pos=on_deck(P), vel=(0, 0, -1), quat=UPRIGHT, fuel=500, legs=1.0)
+    f.env = f.env._replace(world=f.s._replace(legs_broken=jnp.ones(())))
+    assert f.fly(5).outcome == env.CRASHED
+
+
+def test_cold_gas_thrusters_push_as_well_as_turn():
+    P = quiet(**VACUUM)
+    f = Flight(P, pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT).fly(0.5, rcs=(0, 1, 0))
+    assert float(f.s.vel[0]) > 0  # pushed sideways at the top...
+    assert float(f.s.omega[1]) > 0  # ...which also turns it
+
+
+def test_a_pitch_swing_dies_out_in_air_and_not_in_vacuum():
+    def swing(**overrides) -> np.ndarray:
+        f = Flight(quiet(**overrides), pos=HIGH, vel=(0, 0, -150), quat=UPRIGHT, omega=(0.1, 0, 0))
+        return np.array([float(f.fly(DT).s.omega[0]) for _ in range(160)])
+
+    assert swing(**VACUUM)[-1] == pytest.approx(0.1, rel=1e-3)
+    # In air the stage weathervanes back and forth, ever less.
+    in_air = swing()
+    assert np.abs(in_air[120:]).max() < 0.1 * 0.1
+
+
+def test_the_flight_computer_reads_its_gyros_and_accelerometers_with_their_bias():
+    P = quiet(**VACUUM)
+    bias = (0.01, -0.02, 0.005, 0.3, -0.1, 0.2)
+    f = Flight(P, pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT, omega=(0.05, 0, 0), bias=bias)
+    assert vec(f.obs[18:21]) == pytest.approx((np.array([0.05, 0, 0]) + bias[:3]) * 2, abs=1e-6)
+    assert vec(f.obs[21:24]) == pytest.approx(np.array(bias[3:]) / 20, abs=1e-6)  # weightless: only the bias
+
+
 # ---------------------------------------------------------------- touchdown and endings
 
 
@@ -274,7 +338,7 @@ def on_deck(P, quat=UPRIGHT, gap=0.05):
 
 def test_a_gentle_touchdown_settles_and_counts_as_landed():
     P = quiet()
-    f = Flight(P, pos=on_deck(P), vel=(0, 0, -1), quat=UPRIGHT, fuel=500).fly(10)
+    f = Flight(P, pos=on_deck(P), vel=(0, 0, -1), quat=UPRIGHT, fuel=500, legs=1.0).fly(10)
     assert f.outcome == env.LANDED
     assert float(f.s.contacts) == 4
     assert float(f.s.impact) < p(P, "leg_crush_speed")
@@ -283,14 +347,14 @@ def test_a_gentle_touchdown_settles_and_counts_as_landed():
 
 def test_touching_down_too_fast_is_a_crash():
     P = quiet()
-    f = Flight(P, pos=on_deck(P), vel=(0, 0, -(p(P, "leg_crush_speed") + 2)), quat=UPRIGHT, fuel=500).fly(5)
+    f = Flight(P, pos=on_deck(P), vel=(0, 0, -(p(P, "leg_crush_speed") + 2)), quat=UPRIGHT, fuel=500, legs=1.0).fly(5)
     assert f.outcome == env.CRASHED
 
 
 def test_touching_down_leaning_over_tips_it():
     P = quiet()
     quat = tilted_x(math.radians(20))
-    f = Flight(P, pos=on_deck(P, quat), vel=(0, 0, -1), quat=quat, fuel=500).fly(5)
+    f = Flight(P, pos=on_deck(P, quat), vel=(0, 0, -1), quat=quat, fuel=500, legs=1.0).fly(5)
     assert f.outcome == env.TIPPED
 
 
@@ -316,7 +380,7 @@ def test_still_flying_after_a_minute_is_a_timeout():
 
 def test_an_upright_booster_on_a_calm_sea_stays_put():
     P = quiet()
-    f = Flight(P, pos=on_deck(P, gap=0.0), vel=(0, 0, 0), quat=UPRIGHT, fuel=500).fly(1)
+    f = Flight(P, pos=on_deck(P, gap=0.0), vel=(0, 0, 0), quat=UPRIGHT, fuel=500, legs=1.0).fly(1)
     assert float(f.s.pos[2]) > physics.DECK_HEIGHT
     assert np.linalg.norm(vec(f.s.vel)) < 0.05
     assert float(physics.quat_to_mat(f.s.quat)[2, 2]) == pytest.approx(1, abs=1e-6)

@@ -28,6 +28,8 @@ interface Recorded {
         drift_dir?: number;
         misalign?: Vec2;
         com_xy?: Vec2;
+        legs?: number;
+        bias?: [number, number, number, number, number, number];
       };
       actions: number[][];
       frames: Record<string, number | number[]>[];
@@ -44,7 +46,7 @@ const FIELDS: Record<string, (s: DroneshipState) => number | readonly number[]> 
   rcs_gas: (s) => s.rcsGas, throttle: (s) => s.throttle, engine_on: (s) => s.engineOn, ignite_timer: (s) => s.igniteTimer,
   ignitions_left: (s) => s.ignitionsLeft, gimbal: (s) => s.gimbal, fins: (s) => s.fins, slosh: (s) => s.slosh,
   ship: (s) => s.ship, specific_force: (s) => s.specificForce, contacts: (s) => s.contacts, touched: (s) => s.touched,
-  impact: (s) => s.impact, settle: (s) => s.settle, outcome: (s) => s.outcome,
+  impact: (s) => s.impact, settle: (s) => s.settle, outcome: (s) => s.outcome, legs: (s) => s.legs, legs_cmd: (s) => s.legsCmd, legs_broken: (s) => s.legsBroken,
 };
 
 /** Both sides compute in float64 but in different orders; they agree to about 1e-13, so this only allows rounding. */
@@ -75,7 +77,7 @@ describe("parity with the Python physics", () => {
       const { at } = c;
       const s = sim.place(P, {
         pos: at.pos, vel: at.vel, quat: at.quat, omega: at.omega, fuel: at.fuel, phases: at.phases,
-        driftDir: at.drift_dir, misalign: at.misalign, comXY: at.com_xy,
+        driftDir: at.drift_dir, misalign: at.misalign, comXY: at.com_xy, legs: at.legs, bias: at.bias,
       });
       let obs = sim.firstObservation(s);
       const mismatches: string[] = [];

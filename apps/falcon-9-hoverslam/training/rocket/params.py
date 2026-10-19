@@ -70,6 +70,8 @@ PARAMS: tuple[Param, ...] = (
     Param('drag_coefficient', 'booster', '-', 0.8, 0.8, 0.6, 1.1, 'Body drag coefficient'),
     Param('leg_stiffness', 'booster', 'N/m', 1500000, 1500000, 1000000, 2200000, 'Spring stiffness of each landing leg'),
     Param('leg_damping', 'booster', 'N·s/m', 200000, 200000, 130000, 280000, 'Shock absorber damping of each leg'),
+    Param('leg_deploy_time', 'booster', 's', 2.5, 1.5, 1.5, 4, 'Time for the landing legs to swing down and lock'),
+    Param('leg_max_q', 'booster', 'kPa', 10, 40, 7, 14, 'Dynamic pressure the deployed legs survive'),
     Param('leg_crush_speed', 'booster', 'm/s', 6, 8, 4.5, 7, 'Touchdown speed that crushes the legs'),
     # Engine
     Param('max_thrust', 'engine', 'N', 854000, 854000, 800000, 935000, 'Full thrust of the centre engine'),
@@ -101,6 +103,8 @@ PARAMS: tuple[Param, ...] = (
     Param('attitude_noise', 'sensors', 'deg', 0.1, 0, 0, 1.2, 'Attitude measurement noise'),
     Param('sensor_latency', 'sensors', 's', 0.05, 0, 0, 0.2, 'Delay before measurements reach the computer'),
     Param('gps_dropout', 'sensors', '1/s', 0, 0, 0, 0.08, 'Rate of losing position fixes for a few seconds'),
+    Param('gyro_bias', 'sensors', 'deg/s', 0.05, 0, 0, 0.3, 'Constant error of the rate gyros, different every flight'),
+    Param('accel_bias', 'sensors', 'm/s²', 0.02, 0, 0, 0.2, 'Constant error of the accelerometers, different every flight'),
     Param('actuator_noise', 'sensors', '-', 0.01, 0, 0, 0.08, 'Noise added to every actuator command'),
 )
 # fmt: on

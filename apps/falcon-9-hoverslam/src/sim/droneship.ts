@@ -32,7 +32,8 @@ export const CONTROL_DT = PHYSICS_DT * SUBSTEPS;
 /** The booster as the air sees it. */
 export const BODY = new Aerodynamics({
   length: LENGTH, axialArea: 12.0, lateralArea: LENGTH * 2 * RADIUS, cpFraction: 0.62, cpBroadside: 0.5, crossflowDrag: 1.2,
-  finArea: 6.0, finDrop: 1, finMaxDeflection: rad(20), finStallFalloff: rad(4),
+  finArea: 6.0, finDrop: 1, finMaxDeflection: rad(20), finStallFalloff: rad(4), finDragArea: 3.0, finInducedDrag: 1.0,
+  legDragArea: 4.0, plumeShield: 0.8, plumeThrustScale: 0.5,
 });
 const FEET: readonly Vec2[] = [[LEG_SPAN, 0], [-LEG_SPAN, 0], [0, LEG_SPAN], [0, -LEG_SPAN]];
 
@@ -74,6 +75,14 @@ export interface DroneshipState extends WeatherState {
   slosh: Four;
   /** Barge heave, roll and pitch, each with its rate. */
   ship: Six;
+  /** How far the landing legs are deployed, 0..1; they take load only at 1. */
+  legs: number;
+  /** 1 once deployment has been commanded (it cannot be undone). */
+  legsCmd: number;
+  /** 1 once the airflow has torn the legs off, out above leg_max_q. */
+  legsBroken: number;
+  /** This attempt's gyro (rad/s) and accelerometer (m/s²) biases. */
+  bias: Six;
   /** The last few observations, newest first: sensor latency reads an older one. */
   buffer: number[][];
 }
@@ -92,6 +101,8 @@ export interface DroneshipFrame extends CoreFrame {
   phase3?: number;
   slosh_x?: number;
   slosh_y?: number;
+  /** How far the legs are deployed, 0..1. */
+  legs?: number;
 }
 
 interface WaveTrain {
@@ -125,6 +136,9 @@ export interface Placement extends Partial<WeatherState> {
   driftDir?: number;
   misalign?: Vec2;
   comXY?: Vec2;
+  /** Legs deployed, 0..1; stowed when left out. */
+  legs?: number;
+  bias?: Six;
 }
 
 interface Command {
@@ -133,6 +147,9 @@ interface Command {
   fins: Vec2;
   rcs: Vec3;
 }
+
+/** What the flight computer and the recordings see of the legs: deployed share, or -1 once torn off. */
+export const legsSeen = (s: Pick<DroneshipState, "legs" | "legsBroken">): number => (s.legsBroken > 0 ? -1 : s.legs);
 
 /** Height of the centre of mass above the base, which falls as the propellant burns. */
 export const comHeightOf = (s: Pick<DroneshipState, "fuel">, P: DroneshipParams): number =>
@@ -307,12 +324,17 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       misalign: [rad(P.thrust_misalignment) * Math.cos(misAngle), rad(P.thrust_misalignment) * Math.sin(misAngle)],
       comXY: [P.com_offset * Math.cos(comAngle), P.com_offset * Math.sin(comAngle)],
       micro: startMicroburst(P, rng),
+      // This flight's sensor biases: rate gyros, then accelerometers.
+      bias: [
+        rng.gaussian() * rad(P.gyro_bias), rng.gaussian() * rad(P.gyro_bias), rng.gaussian() * rad(P.gyro_bias),
+        rng.gaussian() * P.accel_bias, rng.gaussian() * P.accel_bias, rng.gaussian() * P.accel_bias,
+      ],
     });
   }
 
   /**
    * An attempt from an exact state: what `reset` draws at random is given here, and anything left out is
-   * calm (no gusts, no microburst, no misalignment, the ship's phases at zero). With the noise
+   * calm (no gusts, no microburst, no misalignment, no sensor bias, the ship's phases at zero; legs stowed). With the noise
    * parameters at zero the attempt is fully determined, which is what the tests use.
    */
   place(P: DroneshipParams, at: Placement): DroneshipState {
@@ -348,6 +370,10 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       outcome: Outcome.FLYING,
       slosh: [0, 0, 0, 0],
       ship: [0, 0, 0, 0, 0, 0],
+      legs: at.legs ?? 0,
+      legsCmd: (at.legs ?? 0) > 0 ? 1 : 0,
+      legsBroken: 0,
+      bias: at.bias ?? [0, 0, 0, 0, 0, 0],
       buffer: [],
     };
     s.ship = shipAtRest(0, s, P);
@@ -369,6 +395,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
   step(s: DroneshipState, action: readonly number[], P: DroneshipParams): readonly number[] {
     const cmd = this.decode(action, P);
     this.engineLogic(s, action, P, CONTROL_DT);
+    this.legLogic(s, action, P, CONTROL_DT);
     advanceWeather(s, P, CONTROL_DT, this.rng);
     for (let i = 0; i < SUBSTEPS; i++) this.physicsStep(s, cmd, P);
     if (s.gpsOut > 0) {
@@ -398,7 +425,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       deck_x: deck.centre[0], deck_y: deck.centre[1], deck_z: deck.centre[2], deck_roll: deck.roll, deck_pitch: deck.pitch,
       contacts: s.contacts, value, confidence, t: s.t, outcome: s.outcome, gps_out: s.gpsOut,
       com_z: comHeightOf(s, P), phase0: s.phases[0], phase1: s.phases[1], phase2: s.phases[2], phase3: s.phases[3],
-      slosh_x: s.slosh[0], slosh_y: s.slosh[1],
+      slosh_x: s.slosh[0], slosh_y: s.slosh[1], legs: legsSeen(s),
       ended: s.outcome !== Outcome.FLYING, index: Math.round(s.t / CONTROL_DT),
     };
   }
@@ -414,6 +441,24 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       fins: [a[4]!, a[5]!],
       rcs: [a[6]!, a[7]!, a[8]!],
     };
+  }
+
+  /**
+   * Landing legs: commanded once (action 9 above +0.3), they swing down over leg_deploy_time and lock; out above
+   * leg_max_q of dynamic pressure the airflow tears them off (see physicsStep). Pilots trained before legs could
+   * be commanded have nine outputs; for them the legs deploy as an autopilot would, below 600 m above the deck
+   * and with the airflow under half the legs' limit.
+   */
+  private legLogic(s: DroneshipState, action: readonly number[], P: DroneshipParams, dt: number): void {
+    const wanted = action[9] ?? (this.legsSafe(s, P) ? 1 : 0);
+    s.legsCmd = Math.max(s.legsCmd, wanted > 0.3 ? 1 : 0);
+    s.legs = Math.min(s.legs + (s.legsCmd * dt) / P.leg_deploy_time, 1);
+  }
+
+  private legsSafe(s: DroneshipState, P: DroneshipParams): boolean {
+    const vAir = sub(s.vel, windAt(s.pos[2], s.t, s, P));
+    const q = 0.5 * airDensity(s.pos[2], P) * dot(vAir, vAir);
+    return s.pos[2] - deckAt(s.t, s, P).centre[2] < 600 && q < 0.5 * P.leg_max_q * 1000;
   }
 
   private engineLogic(s: DroneshipState, action: readonly number[], P: DroneshipParams, dt: number): void {
@@ -462,15 +507,26 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     const burnt = Math.min(running * massFlow(s.throttle, P) * dt, s.fuel);
 
     const vAirB = mtv(rot, sub(s.vel, windAt(s.pos[2], s.t, s, P)));
-    const aero = BODY.loads(vAirB, airDensity(s.pos[2], P), speedOfSound(s.pos[2]), s.fins, h, s.comXY, P);
+    // Legs out in too strong an airflow are torn off: no more drag from them, nothing to land on.
+    const air = airDensity(s.pos[2], P);
+    if (s.legs > 0 && 0.5 * air * dot(vAirB, vAirB) > P.leg_max_q * 1000) s.legsBroken = 1;
+    const legsOut = s.legs * (1 - s.legsBroken);
+    const aero = BODY.loads(
+      { vAir: vAirB, omega: s.omega, air, sound: speedOfSound(s.pos[2]), fins: s.fins, legs: legsOut, thrust, h, comXY: s.comXY },
+      P,
+    );
     force = add(force, mv(rot, aero.drag));
     torque = add(torque, aero.dragTorque);
     force = add(force, mv(rot, aero.fins));
     torque = add(torque, aero.finsTorque);
 
+    // Cold gas thrusters near the top, while gas lasts: pitch and yaw pods push sideways (turning the stage and
+    // nudging it), the roll pair is a couple.
     const rcsForce = P.rcs_thrust * (s.rcsGas > 0 ? 1 : 0);
-    const arm = LENGTH - h - 2;
-    torque = add(torque, mul([cmd.rcs[0] * arm, cmd.rcs[1] * arm, cmd.rcs[2] * 2 * RADIUS], rcsForce));
+    const rcsB: Vec3 = [rcsForce * cmd.rcs[1], rcsForce * -cmd.rcs[0], 0];
+    force = add(force, mv(rot, rcsB));
+    torque = add(torque, cross([-cx, -cy, LENGTH - h - 2], rcsB));
+    torque = add(torque, [0, 0, rcsForce * cmd.rcs[2] * 2 * RADIUS]);
     s.rcsGas = Math.max(s.rcsGas - ((Math.abs(cmd.rcs[0]) + Math.abs(cmd.rcs[1]) + Math.abs(cmd.rcs[2])) / 3) * dt, 0);
 
     // Propellant slosh as a damped spring-mass driven by the stage's sideways acceleration.
@@ -505,7 +561,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       const local = mtv(deck.rotation, rel);
       const inside = Math.abs(local[0]) < deck.halfLength && Math.abs(local[1]) < deck.halfWidth;
       const depth = -local[2];
-      if (!(inside && depth > 0 && depth < 3)) continue;
+      if (!(inside && depth > 0 && depth < 3 && legsOut >= 1)) continue; // legs take load once locked
       const vRel = sub(add(s.vel, cross(omegaW, rW)), add(deck.velocity, cross(deck.angular, rel)));
       const vn = dot(vRel, normal);
       const fn = Math.max(P.leg_stiffness * depth - P.leg_damping * vn, 0);
@@ -574,12 +630,12 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       clamp(vrel[0] / 5, -3, 3), clamp(vrel[1] / 5, -3, 3), clamp(vrel[2] / 5, -3, 3),
       rot[0][2] + att(), rot[1][2] + att(), rot[2][2] + att(),
       rot[0][0] + att(), rot[1][0] + att(), rot[2][0] + att(),
-      s.omega[0] * 2, s.omega[1] * 2, s.omega[2] * 2,
-      s.specificForce[0] / 20, s.specificForce[1] / 20, s.specificForce[2] / 20,
+      (s.omega[0] + s.bias[0]) * 2, (s.omega[1] + s.bias[1]) * 2, (s.omega[2] + s.bias[2]) * 2,
+      (s.specificForce[0] + s.bias[3]) / 20, (s.specificForce[1] + s.bias[4]) / 20, (s.specificForce[2] + s.bias[5]) / 20,
       s.fuel / 7000, s.rcsGas / 60, s.throttle, s.engineOn, s.igniteTimer > 0 ? 1 : 0, Math.min(s.ignitionsLeft, 3) / 3,
       s.gimbal[0] / 0.1, s.gimbal[1] / 0.1, s.fins[0], s.fins[1],
       deck.roll * 10, deck.pitch * 10, deck.velocity[2] / 2, s.contacts / 4, s.t / MAX_TIME,
-      P.min_throttle, P.max_thrust / (mass * g) / 3, g / 10,
+      P.min_throttle, P.max_thrust / (mass * g) / 3, g / 10, legsSeen(s),
     ];
   }
 

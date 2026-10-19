@@ -122,7 +122,7 @@ FRAME_FIELDS = (
     "rcs_x", "rcs_y", "rcs_z", "fuel", "wind_x", "wind_y", "wind_z",
     "deck_x", "deck_y", "deck_z", "deck_roll", "deck_pitch", "contacts",
     "value", "confidence", "t", "outcome", "gps_out",
-    "com_z", "phase0", "phase1", "phase2", "phase3", "slosh_x", "slosh_y",
+    "com_z", "phase0", "phase1", "phase2", "phase3", "slosh_x", "slosh_y", "legs",
 )  # fmt: skip
 
 
@@ -169,6 +169,7 @@ def frame(env: E.Env, action: jax.Array, value: jax.Array, confidence: jax.Array
             jnp.array([physics.com_height_of(s)]),
             s.phases[:4],
             s.slosh[:2],
+            jnp.array([physics.legs_seen(s)]),
         ]
     )
 

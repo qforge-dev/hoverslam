@@ -1,7 +1,7 @@
 """The landing task on top of the physics: resets, observations, rewards and endings.
 
-Action (9 numbers in -1..1):
-    0 engine on/off, 1 throttle, 2-3 engine gimbal, 4-5 grid fins, 6-8 cold gas thrusters.
+Action (10 numbers in -1..1):
+    0 engine on/off, 1 throttle, 2-3 engine gimbal, 4-5 grid fins, 6-8 cold gas thrusters, 9 deploy the legs.
 """
 
 from typing import NamedTuple
@@ -21,8 +21,8 @@ from rocket.physics import (
     p_,
 )
 
-ACTION_SIZE = 9
-OBS_SIZE = 42
+ACTION_SIZE = 10
+OBS_SIZE = 43
 
 # How an episode ended. 0 means it is still flying.
 FLYING, LANDED, CRASHED, TIPPED, SPLASHED, LOST, TIMEOUT = range(7)
@@ -64,7 +64,7 @@ def sample_params(key: jax.Array, table: jax.Array, difficulty: jax.Array) -> ja
 
 def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
     """Start a landing attempt with the given parameter vector."""
-    ks = jax.random.split(key, 12)
+    ks = jax.random.split(key, 13)
     prm = params
     angle = jax.random.uniform(ks[0], (), minval=0, maxval=2 * jnp.pi)
     offset = p_(prm, "start_offset")
@@ -107,6 +107,10 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
     com_angle = jax.random.uniform(ks[8]) * 6.283
     com = p_(prm, "com_offset") * jnp.array([jnp.cos(com_angle), jnp.sin(com_angle)])
     gusts = jax.random.normal(ks[9], (6,))
+    # This flight's sensor biases: rate gyros, then accelerometers.
+    bias = jax.random.normal(ks[12], (6,)) * jnp.concatenate(
+        [jnp.full(3, jnp.deg2rad(p_(prm, "gyro_bias"))), jnp.full(3, p_(prm, "accel_bias"))]
+    )
     return place(
         prm,
         pos=pos,
@@ -121,6 +125,7 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
         micro=micro,
         misalign=mis,
         com_xy=com,
+        bias=bias,
         key=key,
     )
 
@@ -141,11 +146,13 @@ def place(
     micro: jax.Array | None = None,
     misalign: jax.Array | None = None,
     com_xy: jax.Array | None = None,
+    legs: jax.Array | float = 0.0,
+    bias: jax.Array | None = None,
     key: jax.Array | None = None,
 ) -> tuple[Env, jax.Array]:
     """Start an attempt from an exact state: what `reset` draws at random is given here, and anything
-    left out is calm (no gusts, no microburst, no misalignment, the ship's phases at zero; a full
-    propellant load). With the noise parameters at zero the attempt is fully determined, which is what
+    left out is calm (no gusts, no microburst, no misalignment, no sensor bias, the ship's phases at zero; a
+    full propellant load, legs stowed). With the noise parameters at zero the attempt is fully determined, which is what
     the tests use. A port of DroneshipSimulator.place in the viewer."""
     prm = params
     world = State(
@@ -180,6 +187,10 @@ def place(
         fuel_used=jnp.zeros(()),
         slosh=jnp.zeros(4),
         ship=jnp.zeros(6),
+        legs=jnp.asarray(legs, prm.dtype),
+        legs_cmd=(jnp.asarray(legs, prm.dtype) > 0).astype(prm.dtype),
+        legs_broken=jnp.zeros((), prm.dtype),
+        bias=jnp.zeros(6, prm.dtype) if bias is None else jnp.asarray(bias, prm.dtype),
         params=prm,
     )
     world = world._replace(ship=physics.ship_at_rest(world.t, world))
@@ -221,8 +232,8 @@ def sense(s: State, key: jax.Array) -> jax.Array:
             jnp.clip(vrel / 5.0, -3, 3),
             rot[:, 2] + att[:3],
             rot[:, 0] + att[3:],
-            s.omega * 2.0,
-            s.specific_force / 20.0,
+            (s.omega + s.bias[:3]) * 2.0,
+            (s.specific_force + s.bias[3:]) / 20.0,
             jnp.array(
                 [
                     s.fuel / 7000.0,
@@ -245,6 +256,7 @@ def sense(s: State, key: jax.Array) -> jax.Array:
                     p_(prm, "min_throttle"),
                     p_(prm, "max_thrust") / (mass * g) / 3.0,
                     g / 10.0,
+                    physics.legs_seen(s),
                 ]
             ),
         ]
@@ -322,6 +334,7 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     prm = s.params
     cmd = physics.decode(action, s, k_cmd)
     s = physics.engine_logic(s, action, CONTROL_DT)
+    s = physics.leg_logic(s, action, CONTROL_DT)
     s = physics.advance_weather(s, k_weather, CONTROL_DT)
 
     def sub(state, k):

@@ -26,6 +26,11 @@ CP_BROADSIDE = 0.5  # where it moves to with the air arriving side on
 CROSSFLOW_DRAG = 1.2  # drag coefficient of a cylinder in crossflow
 FIN_MAX_DEFLECTION = math.radians(20)  # grid fin deflection at a command of 1
 FIN_STALL_FALLOFF = math.radians(4)  # how quickly lift drops past the stall
+FIN_DRAG_AREA = 3.0  # drag area (Cd × A) of the four grid fins in line with the flow, m²
+FIN_INDUCED_DRAG = 1.0  # extra fin drag at full lift, as a share of that
+LEG_DRAG_AREA = 4.0  # drag area of the four deployed legs, m²
+PLUME_SHIELD = 0.8  # share of the base drag the exhaust plume can blank out when firing into the flow
+PLUME_THRUST_SCALE = 0.5  # thrust coefficient T / (q A) at which the shielding is two-thirds established
 DECK_HEIGHT = 3.0  # deck above the barge's still waterline (freeboard), m
 G0 = 9.80665
 # Propellant left for landing lies at the bottoms of the RP-1 (low) and LOX (higher) tanks.
@@ -91,6 +96,10 @@ class State(NamedTuple):
     fuel_used: jax.Array  # kg this control step
     slosh: jax.Array  # (4,) sloshing propellant: body-frame lateral offset (x, y) and its velocity
     ship: jax.Array  # (6,) droneship heave, heave rate, roll, roll rate, pitch, pitch rate
+    legs: jax.Array  # () how far the landing legs are deployed, 0..1; they take load only at 1
+    legs_cmd: jax.Array  # () 1 once deployment has been commanded (it cannot be undone)
+    legs_broken: jax.Array  # () 1 once the airflow has torn the legs off, out above leg_max_q
+    bias: jax.Array  # (6,) this attempt's gyro (rad/s) and accelerometer (m/s²) biases
     params: jax.Array  # (COUNT,)
 
 
@@ -312,9 +321,9 @@ def advance_weather(s: State, key: jax.Array, dt: float) -> State:
 class AeroLoads(NamedTuple):
     """Air loads on the stage in the body frame; torques are about the centre of mass."""
 
-    drag: jax.Array  # (3,) axial and lateral drag
-    drag_torque: jax.Array  # (3,) of the drag, acting at the centre of pressure on the axis
-    fins: jax.Array  # (3,) grid fin side force
+    drag: jax.Array  # (3,) axial and lateral drag of the body and legs
+    drag_torque: jax.Array  # (3,) of that drag at the centre of pressure, and the body's pitch damping
+    fins: jax.Array  # (3,) grid fin lift and drag
     fins_torque: jax.Array  # (3,)
 
 
@@ -345,44 +354,68 @@ def fin_lift(alpha: jax.Array, stall: jax.Array) -> jax.Array:
 
 def aerodynamics(
     v_air_b: jax.Array,
+    omega_b: jax.Array,
     air: jax.Array,
     sound: jax.Array,
     fins: jax.Array,
+    legs: jax.Array,
+    thrust: jax.Array,
     h: jax.Array,
     com_xy: jax.Array,
     prm: jax.Array,
 ) -> AeroLoads:
-    """Drag and grid fin loads for air flowing past at v_air_b (body frame, the stage's velocity through
-    the air), density `air`, speed of sound `sound`, fin deflections `fins` (-1..1) and centre of mass h
-    above the engine plane. A port of packages/sim/src/aerodynamics.ts; keep the two in step."""
+    """Drag and grid fin loads, in the body frame, for the stage moving through the air at v_air_b and turning
+    at omega_b, in air of density `air` and speed of sound `sound`, with the fins deflected by `fins` (-1..1),
+    the legs `legs` deployed (0..1), the engine giving `thrust` and the centre of mass h above the engine plane.
+    A port of packages/sim/src/aerodynamics.ts; keep the two in step."""
     cx, cy = com_xy
     speed = jnp.linalg.norm(v_air_b) + 1e-6
     mach = speed / sound
+    q = 0.5 * air * speed**2
+    w = -v_air_b  # the air as the stage feels it
+    from_base = jnp.clip(4 * w[2] / speed, 0.0, 1.0)  # 1 with the air arriving from the engine end
     # Angle of attack: 0 with the air arriving along the axis from the base, as falling engine first.
     side2 = (v_air_b[0] ** 2 + v_air_b[1] ** 2) / (speed * speed)  # sin² of it
     cd = p_(prm, "drag_coefficient") * drag_rise(mach)
-    # Axial drag, and side drag that grows towards a cylinder's crossflow drag as the stage turns broadside;
-    # the side drag acts at a centre of pressure that moves from CP_FRACTION towards the middle.
+    # Axial drag: the base, which the exhaust plume blanks out when the engine fires into the oncoming air,
+    # plus the deployed legs.
+    thrust_coefficient = thrust / (q * AXIAL_AREA + 1.0)
+    shield = PLUME_SHIELD * (1 - jnp.exp(-thrust_coefficient / PLUME_THRUST_SCALE)) * from_base
+    axial_area = cd * AXIAL_AREA * (1 - shield) + LEG_DRAG_AREA * legs * drag_rise(mach)
+    axial = -0.5 * air * axial_area * speed * v_air_b[2]
+    # Side drag grows towards a cylinder's crossflow drag as the stage turns broadside, and acts at a centre of
+    # pressure that moves from CP_FRACTION towards the middle.
     cd_side = cd + (CROSSFLOW_DRAG - cd) * side2
-    axial = -0.5 * air * cd * AXIAL_AREA * speed * v_air_b[2]
     lateral = -0.5 * air * cd_side * LATERAL_AREA * speed * v_air_b[:2]
     cp = (CP_FRACTION + (CP_BROADSIDE - CP_FRACTION) * side2) * LENGTH
-    cp_r = jnp.array([-cx, -cy, cp - h])
     drag_b = jnp.array([lateral[0], lateral[1], axial])
-    # Each pair of grid fins meets the air at its deflection plus the airflow's sideways angle in its plane,
-    # and stalls past fin_stall_angle. The lattice works with air from either end: from the top (tail first)
-    # the same deflection pushes the other way. Fins fade out as the flow turns broadside.
-    w = -v_air_b  # the air as the stage feels it
-    inflow = jnp.arctan2(w[:2], w[2])
+    drag_torque = jnp.cross(jnp.array([-cx, -cy, cp - h]), drag_b)
+    # Turning, each slice of the body sweeps sideways through the air: summed along the length, a torque
+    # against the turn (pitch damping).
+    sweep = ((LENGTH - h) ** 3 + h**3) / 3
+    damping = -0.5 * air * cd_side * (LATERAL_AREA / LENGTH) * speed * sweep
+    drag_torque = drag_torque + damping * jnp.array([omega_b[0], omega_b[1], 0.0])
+
+    # Grid fins meet the air as it passes them, the stage's turning included. Each pair meets it at its
+    # deflection plus the airflow's sideways angle in its plane, and stalls past fin_stall_angle. The lattice
+    # works with air from either end: from the top (tail first) the same deflection pushes the other way. Lift
+    # fades as the flow turns broadside; drag, more with lift, acts along the flow.
+    fin_r = jnp.array([-cx, -cy, LENGTH - h - 1.0])
+    v_fin = v_air_b + jnp.cross(omega_b, fin_r)
+    fin_speed = jnp.linalg.norm(v_fin) + 1e-6
+    fin_mach = fin_speed / sound
+    fin_q = 0.5 * air * fin_speed**2
+    w_fin = -v_fin
+    inflow = jnp.arctan2(w_fin[:2], w_fin[2])
     alpha = fins * FIN_MAX_DEFLECTION + inflow
     alpha = alpha - jnp.pi * jnp.floor((alpha + jnp.pi / 2) / jnp.pi)  # a fin is a line: either end alike
-    lift = fin_lift(alpha, jnp.deg2rad(p_(prm, "fin_stall_angle"))) * jnp.sign(w[2])
-    reach = jnp.clip(4 * jnp.abs(w[2]) / speed, 0.0, 1.0)
-    q = 0.5 * air * speed**2
-    fin_force = p_(prm, "grid_fin_authority") * q * FIN_AREA * reach * fin_choke(mach)
-    fins_b = jnp.array([lift[0] * fin_force, lift[1] * fin_force, 0.0])
-    fin_r = jnp.array([-cx, -cy, LENGTH - h - 1.0])
-    return AeroLoads(drag_b, jnp.cross(cp_r, drag_b), fins_b, jnp.cross(fin_r, fins_b))
+    lift = fin_lift(alpha, jnp.deg2rad(p_(prm, "fin_stall_angle"))) * jnp.sign(w_fin[2])
+    reach = jnp.clip(4 * jnp.abs(w_fin[2]) / fin_speed, 0.0, 1.0)
+    fin_force = p_(prm, "grid_fin_authority") * fin_q * FIN_AREA * reach * fin_choke(fin_mach)
+    made = lift * reach  # the lift the fins actually make, for their induced drag
+    fin_drag = fin_q * FIN_DRAG_AREA * drag_rise(fin_mach) * (1 + FIN_INDUCED_DRAG * (made[0] ** 2 + made[1] ** 2))
+    fins_b = jnp.array([lift[0] * fin_force, lift[1] * fin_force, 0.0]) - fin_drag * v_fin / fin_speed
+    return AeroLoads(drag_b, drag_torque, fins_b, jnp.cross(fin_r, fins_b))
 
 
 # ---------------------------------------------------------------- the booster
@@ -461,6 +494,19 @@ def engine_logic(s: State, action: jax.Array, dt: float) -> State:
     return s._replace(engine_on=on, ignite_timer=timer, ignitions_left=ignitions, throttle=throttle)
 
 
+def legs_seen(s: State) -> jax.Array:
+    """What the flight computer and the recordings see of the legs: deployed share, or -1 once torn off."""
+    return jnp.where(s.legs_broken > 0, -1.0, s.legs)
+
+
+def leg_logic(s: State, action: jax.Array, dt: float) -> State:
+    """Landing legs: commanded once (action 9 above +0.3), they swing down over leg_deploy_time and lock.
+    Out above leg_max_q of dynamic pressure, the airflow tears them off (see physics_step)."""
+    cmd = jnp.maximum(s.legs_cmd, (action[9] > 0.3).astype(s.params.dtype))
+    legs = jnp.minimum(s.legs + cmd * dt / p_(s.params, "leg_deploy_time"), 1.0)
+    return s._replace(legs=legs, legs_cmd=cmd)
+
+
 def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
     """One 10 ms integration step of the whole booster, and of the droneship under it."""
     s = advance_ship(s, PHYSICS_DT)
@@ -499,17 +545,25 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
     # Aerodynamics: drag and grid fins.
     v_air_b = rot.T @ (s.vel - wind_at(s.pos[2], s.t, s))
     air = air_density(s.pos[2], prm)
-    aero = aerodynamics(v_air_b, air, speed_of_sound(s.pos[2]), fins, h, s.com_xy, prm)
+    # Legs out in too strong an airflow are torn off: no more drag from them, nothing to land on.
+    q = 0.5 * air * jnp.dot(v_air_b, v_air_b)
+    torn = (s.legs > 0) & (q > p_(prm, "leg_max_q") * 1000.0)
+    legs_broken = jnp.maximum(s.legs_broken, torn.astype(prm.dtype))
+    legs_out = s.legs * (1 - legs_broken)
+    aero = aerodynamics(v_air_b, s.omega, air, speed_of_sound(s.pos[2]), fins, legs_out, thrust, h, s.com_xy, prm)
     force = force + rot @ aero.drag
     torque_b = torque_b + aero.drag_torque
     force = force + rot @ aero.fins
     torque_b = torque_b + aero.fins_torque
 
-    # Cold gas thrusters: pure torques while gas lasts.
+    # Cold gas thrusters near the top, while gas lasts: pitch and yaw pods push sideways (turning the stage and
+    # nudging it), the roll pair is a couple.
     gas = (s.rcs_gas > 0).astype(prm.dtype)
     rcs_force = p_(prm, "rcs_thrust") * gas
-    arm = LENGTH - h - 2.0
-    torque_b = torque_b + rcs_force * jnp.array([cmd.rcs[0] * arm, cmd.rcs[1] * arm, cmd.rcs[2] * 2 * RADIUS])
+    rcs_b = rcs_force * jnp.array([cmd.rcs[1], -cmd.rcs[0], 0.0])
+    force = force + rot @ rcs_b
+    torque_b = torque_b + jnp.cross(jnp.array([-cx, -cy, LENGTH - h - 2.0]), rcs_b)
+    torque_b = torque_b + jnp.array([0.0, 0.0, rcs_force * cmd.rcs[2] * 2 * RADIUS])
     rcs_gas = jnp.maximum(s.rcs_gas - jnp.sum(jnp.abs(cmd.rcs)) / 3 * dt, 0.0)
 
     # Propellant slosh: the first sloshing mode as a damped spring-mass, its frequency set by how hard
@@ -547,7 +601,7 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
         local = deck.rotation.T @ rel
         inside = (jnp.abs(local[0]) < deck.half_length) & (jnp.abs(local[1]) < deck.half_width)
         depth = -local[2]
-        touching = inside & (depth > 0) & (depth < 3.0)
+        touching = inside & (depth > 0) & (depth < 3.0) & (legs_out >= 1.0)  # legs take load once locked
         v_rel = s.vel + jnp.cross(omega_w, r_w) - (deck.velocity + jnp.cross(deck.angular, rel))
         vn = jnp.dot(v_rel, normal)
         fn = jnp.maximum(k * depth - c * vn, 0.0)
@@ -597,4 +651,5 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
         impact=jnp.maximum(s.impact, impacts.max()),
         fuel_used=s.fuel_used + burnt,
         slosh=jnp.concatenate([s_pos, s_vel]),
+        legs_broken=legs_broken,
     )

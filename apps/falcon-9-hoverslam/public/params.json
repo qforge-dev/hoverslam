@@ -360,6 +360,26 @@
   "help": "Shock absorber damping of each leg"
  },
  {
+  "name": "leg_deploy_time",
+  "group": "booster",
+  "unit": "s",
+  "nominal": 2.5,
+  "easy": 1.5,
+  "lo": 1.5,
+  "hi": 4,
+  "help": "Time for the landing legs to swing down and lock"
+ },
+ {
+  "name": "leg_max_q",
+  "group": "booster",
+  "unit": "kPa",
+  "nominal": 10,
+  "easy": 40,
+  "lo": 7,
+  "hi": 14,
+  "help": "Dynamic pressure the deployed legs survive"
+ },
+ {
   "name": "leg_crush_speed",
   "group": "booster",
   "unit": "m/s",
@@ -628,6 +648,26 @@
   "lo": 0,
   "hi": 0.08,
   "help": "Rate of losing position fixes for a few seconds"
+ },
+ {
+  "name": "gyro_bias",
+  "group": "sensors",
+  "unit": "deg/s",
+  "nominal": 0.05,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.3,
+  "help": "Constant error of the rate gyros, different every flight"
+ },
+ {
+  "name": "accel_bias",
+  "group": "sensors",
+  "unit": "m/s\u00b2",
+  "nominal": 0.02,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.2,
+  "help": "Constant error of the accelerometers, different every flight"
  },
  {
   "name": "actuator_noise",

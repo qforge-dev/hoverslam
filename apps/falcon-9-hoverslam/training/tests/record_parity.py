@@ -29,6 +29,7 @@ OUT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "python-parit
 STATE_FIELDS = (
     *("t", "pos", "vel", "quat", "omega", "fuel", "rcs_gas", "throttle", "engine_on", "ignite_timer"),
     *("ignitions_left", "gimbal", "fins", "slosh", "ship", "specific_force", "contacts", "touched", "impact", "settle"),
+    *("legs", "legs_cmd", "legs_broken"),
 )
 WEATHER = {
     "wind_speed": 12,
@@ -50,8 +51,9 @@ def params(overrides: dict[str, float]) -> jax.Array:
     return jnp.array([values[p.name] for p in PARAMS], jnp.float64)
 
 
-def scripted(t: float, engine_after: float, gain: float) -> list[float]:
-    """Ignite after `engine_after` seconds and sweep every control, steering by up to `gain`."""
+def scripted(t: float, engine_after: float, gain: float, legs_after: float) -> list[float]:
+    """Ignite after `engine_after` seconds, deploy the legs after `legs_after` and sweep every control,
+    steering by up to `gain`."""
     return [
         1.0 if t > engine_after else -1.0,
         math.sin(t),
@@ -62,6 +64,7 @@ def scripted(t: float, engine_after: float, gain: float) -> list[float]:
         gain * 0.3 * math.sin(2 * t),
         gain * 0.3 * math.cos(2 * t),
         gain * 0.1,
+        1.0 if t > legs_after else -1.0,
     ]
 
 
@@ -76,6 +79,7 @@ class Case:
     overrides: dict[str, float] = field(default_factory=dict)
     engine_after: float = 99.0
     gain: float = 0.0
+    legs_after: float = 99.0
     seconds: float = 30.0
 
 
@@ -89,6 +93,7 @@ CASES = {
         },
         engine_after=1.5,
         gain=1.0,
+        legs_after=8.0,
     ),
     "transonic": Case(
         at={"pos": [0.0, 0.0, 5800.0], "vel": [25.0, 0.0, -330.0], "quat": tilt(3, 0.0), "omega": [0.0, 0.02, 0.0]},
@@ -101,6 +106,7 @@ CASES = {
         at={"pos": [40.0, 30.0, 2500.0], "vel": [-3.0, -2.0, -150.0], "quat": tilt(2, 4.0)},
         engine_after=12.0,
         gain=0.15,
+        legs_after=10.0,
         seconds=40.0,
     ),
     "weather": Case(
@@ -115,9 +121,11 @@ CASES = {
             "drift_dir": 1.1,
             "misalign": [0.004, -0.003],
             "com_xy": [0.15, -0.1],
+            "bias": [0.002, -0.001, 0.0005, 0.05, -0.03, 0.02],
         },
         engine_after=0.5,
         gain=0.5,
+        legs_after=4.0,
     ),
     "touchdown": Case(
         overrides={**WEATHER, "wave_height": 1, "swell_height": 0.5},
@@ -129,7 +137,9 @@ CASES = {
             "fuel": 600.0,
             "phases": PHASES,
             "drift_dir": 1.1,
+            "legs": 1.0,
         },
+        legs_after=0.0,
         seconds=8.0,
     ),
 }
@@ -158,7 +168,7 @@ def fly(case: Case) -> dict:
     for k in range(round(case.seconds / env.CONTROL_DT)):
         if int(state.outcome) != env.FLYING:
             break
-        a = scripted(k * env.CONTROL_DT, case.engine_after, case.gain)
+        a = scripted(k * env.CONTROL_DT, case.engine_after, case.gain, case.legs_after)
         actions.append(a)
         state, obs, _, _ = step(state, jnp.array(a, jnp.float64), key)
         record()

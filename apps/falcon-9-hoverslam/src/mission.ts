@@ -51,7 +51,12 @@ export const droneshipMission: Mission<DroneshipFrame, DroneshipState, Droneship
     { key: "startup", callout: "LANDING BURN STARTUP", happens: (p, f) => f.starting > 0.5 && p.starting < 0.5, sound: (s, d) => s.ignition(d) },
     { key: "relight", callout: "ENGINE RELIGHT", tone: "warn", happens: (p, f, c) => f.engine_on > 0.5 && p.engine_on < 0.5 && c.happened("cutoff") },
     { key: "cutoff", callout: "ENGINE CUTOFF", tone: "warn", happens: (p, f) => f.engine_on < 0.5 && p.engine_on > 0.5 && f.contacts < 0.5 },
-    { key: "legs", once: true, callout: "LANDING LEGS DEPLOY", happens: (_p, _f, c) => c.height < 350, sound: (s, d) => s.legs(d) },
+    {
+      key: "legs", once: true, callout: "LANDING LEGS DEPLOY", sound: (s, d) => s.legs(d),
+      // When the pilot commands them; in recordings from before that, below ~350 m.
+      happens: (p, f, c) => (f.legs !== undefined && !Number.isNaN(f.legs) ? f.legs > 0 && (p.legs ?? 0) <= 0 : c.height < 350),
+    },
+    { key: "legs-torn", once: true, callout: "LANDING LEGS TORN OFF", tone: "bad", happens: (p, f) => (f.legs ?? 0) < 0 && (p.legs ?? 0) >= 0 },
     { key: "gps", callout: "GPS SIGNAL LOST", tone: "warn", happens: (p, f) => f.gps_out > 0.5 && p.gps_out < 0.5 },
     {
       key: "touchdown", once: true, callout: "TOUCHDOWN", happens: (p, f) => f.contacts > 0.5 && p.contacts < 0.5,

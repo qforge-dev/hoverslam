@@ -396,15 +396,29 @@ export class Falcon9Model implements VehicleModel<DroneshipFrame> {
 
   reset(): void {
     this.legDeploy = 0;
+    for (const leg of this.legs) {
+      leg.arm.visible = true;
+      if (leg.strut) leg.strut.visible = true;
+    }
   }
 
   update(f: DroneshipFrame, dt: number, time: number, airDensity: number, params: ParamValues): void {
     this.group.position.set(f.x, f.y, f.z);
     this.group.quaternion.set(f.qx, f.qy, f.qz, f.qw);
-    // Legs deploy below ~350 m above the deck.
-    const height = f.z - f.deck_z - this.comHeight - FOOT_DROP;
-    const target = height < 350 || f.contacts > 0 ? 1 : 0;
-    this.legDeploy += (target - this.legDeploy) * Math.min(dt * 1.6, 1);
+    // Legs as the simulation deploys them; recordings from before legs were commanded show them deploying
+    // below ~350 m above the deck.
+    if (f.legs !== undefined && !Number.isNaN(f.legs)) {
+      this.legDeploy = Math.max(f.legs, 0);
+      // Torn off by the airflow (recorded as -1): gone.
+      for (const leg of this.legs) {
+        leg.arm.visible = f.legs >= 0;
+        if (leg.strut) leg.strut.visible = f.legs >= 0;
+      }
+    } else {
+      const height = f.z - f.deck_z - this.comHeight - FOOT_DROP;
+      const target = height < 350 || f.contacts > 0 ? 1 : 0;
+      this.legDeploy += (target - this.legDeploy) * Math.min(dt * 1.6, 1);
+    }
     const deployed = Math.atan2(LEG_SPAN - RADIUS - 0.3, -(1.6 + FOOT_DROP)); // from +z towards outward
     for (const leg of this.legs) {
       leg.arm.rotation.y = this.legDeploy * deployed;

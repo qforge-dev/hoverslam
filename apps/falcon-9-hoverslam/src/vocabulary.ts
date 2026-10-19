@@ -22,7 +22,7 @@ export const DRONESHIP_VOCABULARY: ControlsVocabulary = {
     deck_friction: "Deck grip", dry_mass: "Empty mass", fuel_mass: "Fuel at start", com_height: "Centre of mass height",
     com_offset: "Centre of mass offset", slosh_fraction: "Sloshing fuel", slosh_damping: "Slosh baffles",
     drag_coefficient: "Drag", leg_stiffness: "Leg stiffness", leg_damping: "Leg shock absorbers",
-    leg_crush_speed: "Legs crush above", max_thrust: "Engine thrust", min_throttle: "Lowest throttle",
+    leg_deploy_time: "Leg deployment time", leg_max_q: "Legs survive airflow up to", leg_crush_speed: "Legs crush above", max_thrust: "Engine thrust", min_throttle: "Lowest throttle",
     throttle_lag: "Throttle lag", gimbal_range: "Engine gimbal", gimbal_rate: "Gimbal speed",
     thrust_misalignment: "Engine misalignment", isp: "Engine efficiency (Isp)", ignition_delay: "Ignition delay",
     max_ignitions: "Engine ignitions", thrust_noise: "Thrust jitter", grid_fin_authority: "Grid fin power",
@@ -30,7 +30,7 @@ export const DRONESHIP_VOCABULARY: ControlsVocabulary = {
     start_altitude: "Start height", start_speed: "Start descent speed", start_offset: "Start distance from ship",
     start_lateral_speed: "Start sideways speed", start_tilt: "Start tilt", start_spin: "Start tumble",
     gps_noise: "GPS noise", velocity_noise: "Velocity noise", attitude_noise: "Attitude noise",
-    sensor_latency: "Sensor delay", gps_dropout: "GPS dropouts", actuator_noise: "Actuator noise",
+    sensor_latency: "Sensor delay", gps_dropout: "GPS dropouts", gyro_bias: "Gyro bias", accel_bias: "Accelerometer bias", actuator_noise: "Actuator noise",
   },
   compasses: {
     wind_direction: { title: "Wind", magnitude: "wind_speed", from: true },
