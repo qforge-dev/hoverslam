@@ -19,11 +19,63 @@ export class Run {
   constructor(name, index) {
     this.name = name;
     this.index = index;
-    // Trust the recorded frame size: some runs list more field names than their frames hold.
-    this.nf = index.exams[0]?.shape?.[3] ?? index.frame_fields.length;
+    // A packed run (the published page, see scripts/build_site.py) holds one compact file per scenario
+    // and only the best model; a full run (local) holds every exam's flights and weights.
+    this.packed = index.packed ?? null;
+    // Trust the recorded size: some runs list more field names than their frames hold.
+    this.nf = this.packed ? this.packed.lo.length : index.exams[0]?.shape?.[3] ?? index.frame_fields.length;
     this.fields = Object.fromEntries(index.frame_fields.slice(0, this.nf).map((f, i) => [f, i]));
     this.flights = new Map();
     this.pending = new Map();
+    this.scenarioData = new Map();
+    if (this.packed) {
+      // Where each attempt starts in its scenario's file: attempts are stored exam by exam, each up to its end.
+      const [S, R] = index.exams[0].shape;
+      this.starts = Array.from({ length: S }, (_, s) => {
+        const starts = new Int32Array(index.exams.length * R);
+        let at = 0;
+        for (let e = 0; e < index.exams.length; e++) for (let r = 0; r < R; r++) {
+          starts[e * R + r] = at;
+          at += this.packed.ends[e][s * R + r] + 1;
+        }
+        return starts;
+      });
+    }
+  }
+
+  // The weights of a checkpoint's model, for flying it live. A packed run ships only the best one.
+  policyUrl(examIndex) {
+    return this.packed ? `runs/${this.name}/model.bin` : `runs/${this.name}/${this.exams[examIndex].name}.policy.bin`;
+  }
+
+  // Packed runs: fetch and decode one scenario's recording of every checkpoint, once.
+  loadScenario(s) {
+    if (!this.packed) return Promise.resolve();
+    if (this.scenarioData.has(s)) return this.scenarioData.get(s);
+    const key = this.scenarios[s].key;
+    const { lo, hi } = this.packed;
+    const p = fetch(`runs/${this.name}/training/${key}.bin`)
+      .then((r) => { if (!r.ok) throw new Error(`missing ${key}`); return r.arrayBuffer(); })
+      .then((buf) => {
+        const q = new Uint16Array(buf);
+        const data = new Float32Array(q.length);
+        const nf = this.nf;
+        for (let i = 0; i < q.length; i++) {
+          const k = i % nf;
+          data[i] = lo[k] + ((hi[k] - lo[k]) * q[i]) / 65535;
+        }
+        this.scenarioData.set(s, data);
+        return data;
+      });
+    this.scenarioData.set(s, p);
+    return p;
+  }
+
+  // Where attempt (s, r) of a flight lies in memory: the array and the index of its first value.
+  locate(flight, s, r) {
+    if (!this.packed) return [flight.data, (s * flight.R + r) * flight.F * flight.NF];
+    const data = this.scenarioData.get(s);
+    return [data instanceof Float32Array ? data : null, this.starts[s][flight.exam * flight.R + r] * this.nf];
   }
 
   get exams() { return this.index.exams; }
@@ -32,6 +84,16 @@ export class Run {
 
   async flightsOf(examIndex) {
     if (this.flights.has(examIndex)) return this.flights.get(examIndex);
+    if (this.packed) {
+      const [S, R, F] = this.exams[examIndex].shape;
+      const flight = {
+        exam: examIndex, S, R, F, NF: this.nf,
+        ends: Int32Array.from(this.packed.ends[examIndex]),
+        outcomes: Int32Array.from(this.packed.outcomes[examIndex]),
+      };
+      this.flights.set(examIndex, flight);
+      return flight;
+    }
     if (this.pending.has(examIndex)) return this.pending.get(examIndex);
     const exam = this.exams[examIndex];
     const p = fetch(`runs/${this.name}/${exam.name}.flights.bin`)
@@ -39,7 +101,7 @@ export class Run {
       .then((buf) => {
         const data = new Float32Array(buf);
         const [S, R, F, NF] = exam.shape;
-        const flight = { data, S, R, F, NF };
+        const flight = { exam: examIndex, data, S, R, F, NF };
         // The end of each attempt: the first frame whose outcome is set.
         flight.ends = new Int32Array(S * R).fill(F - 1);
         flight.outcomes = new Int32Array(S * R);
@@ -60,11 +122,13 @@ export class Run {
 
   // An interpolated frame at time t (seconds) as an object keyed by field name.
   frame(flight, s, r, t, out = {}) {
-    const { data, R, F, NF } = flight;
+    const { R, NF } = flight;
+    const [data, start] = this.locate(flight, s, r);
+    if (!data) return out; // a packed scenario still loading
     const end = flight.ends[s * R + r];
     const x = Math.min(Math.max(t * this.hz, 0), end);
     const i0 = Math.floor(x), i1 = Math.min(i0 + 1, end), a = x - i0;
-    const b0 = ((s * R + r) * F + i0) * NF, b1 = ((s * R + r) * F + i1) * NF;
+    const b0 = start + i0 * NF, b1 = start + i1 * NF;
     for (const [name, k] of Object.entries(this.fields)) out[name] = data[b0 + k] + (data[b1 + k] - data[b0 + k]) * a;
     // Quaternion: normalised lerp, taking the short way round.
     let dot = 0;
@@ -89,11 +153,12 @@ export class Run {
 
   // A series of one field over an attempt, for the in-flight confidence sparkline.
   series(flight, s, r, field) {
-    const { data, R, F, NF } = flight;
+    const { R, NF } = flight;
+    const [data, start] = this.locate(flight, s, r);
     const end = flight.ends[s * R + r];
     const k = this.fields[field];
     const out = new Float32Array(end + 1);
-    for (let f = 0; f <= end; f++) out[f] = data[((s * R + r) * F + f) * NF + k];
+    if (data) for (let f = 0; f <= end; f++) out[f] = data[start + f * NF + k];
     return out;
   }
 }

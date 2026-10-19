@@ -53,10 +53,12 @@ Add `?runs` to the URL for a picker of every fetched training run, or `?run=NAME
 bigger curriculum steps, `lr5` / `lr7` use a learning rate of 5e-4 / 7e-4, `ent3` a larger exploration
 bonus, `gamma998` a longer horizon, `base` the defaults. `first-flight` was the first single run.
 
-Publish the page (the best run, trimmed to fit) to the `gh-pages` branch:
+Publish the page to the `gh-pages` branch. It ships the best model's weights and a compact recording of
+training (every checkpoint and attempt, one file per scenario loaded on demand, 16-bit, cut at each
+attempt's end): about 15 MB instead of 120, with under 2 MB fetched before it plays.
 
 ```bash
-python3 scripts/build_site.py first-flight
+uv run python scripts/build_site.py first-flight
 cd site && git init -q -b gh-pages && git add -A && git commit -qm Deploy \
   && git push -f https://github.com/qforge-dev/hoverslam.git gh-pages && rm -rf .git
 ```

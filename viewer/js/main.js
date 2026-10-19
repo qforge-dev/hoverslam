@@ -153,7 +153,7 @@ function applyPreset(i) {
 
 async function loadSandboxPolicy() {
   const run = state.run, exam = run.exams[state.exam];
-  sandbox.policy = await Sim.Policy.load(`runs/${run.name}/${exam.name}.policy.bin`, run.index.policy_layout);
+  sandbox.policy = await Sim.Policy.load(run.policyUrl(state.exam), run.index.policy_layout);
   $("pilot").value = state.exam;
 }
 
@@ -234,6 +234,7 @@ async function buildSupercut(scenarioIndex = null) {
     .join("");
   $("supercut-scenario").value = s;
 
+  await run.loadScenario(s);
   state.scenario = s;
   state.attempt = hero.attempt;
   state.exam = hero.exam;
@@ -378,10 +379,12 @@ function fillPilots(selectBest) {
   const label = (i) => (i === best ? "Best model" : i === last ? "Final checkpoint" : `Checkpoint ${i + 1}`);
   $("pilot").innerHTML = run.exams
     .map((e, i) => ({ e, i }))
+    .filter(({ i }) => !run.packed || i === best) // the published page ships only the best model
     .reverse()
     .map(({ e, i }) => `<option value="${i}">${label(i)} · ${formatSteps(e.steps)} steps</option>`)
     .join("");
   if (selectBest) state.exam = best;
+  $("pilot").closest("label").style.display = run.packed ? "none" : "";
   $("pilot").value = state.exam;
 }
 
@@ -441,11 +444,14 @@ async function loadRun(name) {
   $("exam").max = run.exams.length - 1;
   state.milestones = findMilestones(run);
   renderMilestones();
+  state.scenario = 0;
+  await run.loadScenario(0);
   await setExam(0);
-  setScenario(0);
+  await setScenario(0);
   $("loading").style.display = "none";
-  // Warm the cache in the background so scrubbing is instant.
-  for (let i = 0; i < run.exams.length; i++) run.flightsOf(i).catch(() => {});
+  // Full runs: warm the cache in the background so scrubbing is instant. A packed run already has
+  // every checkpoint of the scenario on screen in one file.
+  if (!run.packed) for (let i = 0; i < run.exams.length; i++) run.flightsOf(i).catch(() => {});
 }
 
 async function setExam(i) {
@@ -461,7 +467,8 @@ async function setExam(i) {
   if (sandbox.on) await loadSandboxPolicy();
 }
 
-function setScenario(i) {
+async function setScenario(i) {
+  await state.run.loadScenario(i);
   state.scenario = i;
   $("scenario").value = i;
   const sc = state.run.scenarios[i];
