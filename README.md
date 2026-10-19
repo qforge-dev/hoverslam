@@ -33,8 +33,7 @@ Locally, without a GPU: `PYTHONPATH=. uv run python -m rocket.train --minutes 2 
 
 ## Watch
 
-Live: https://glowing-fishstick-1gkkvmv.pages.github.io/ (GitHub Pages; visible to members of the
-repository while it is internal).
+Live: https://qforge-dev.github.io/hoverslam/
 
 ```bash
 ./scripts/fetch.sh first-flight       # NAME-AGENT; run again to pick up new exams
