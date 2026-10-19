@@ -33,9 +33,33 @@ Locally, without a GPU: `PYTHONPATH=. uv run python -m rocket.train --minutes 2 
 
 ## Watch
 
+Live: https://glowing-fishstick-1gkkvmv.pages.github.io/ (GitHub Pages; visible to members of the
+repository while it is internal).
+
 ```bash
-./scripts/fetch.sh wave2g0-cur40      # NAME-AGENT; run again to pick up new exams
+./scripts/fetch.sh first-flight       # NAME-AGENT; run again to pick up new exams
 uv run python viewer/serve.py         # then open http://localhost:8765
+```
+
+The viewer shows one model: the best one. Exam scores use 24 attempts per scenario and are noisy, so
+candidates are flown again locally, 200 attempts per scenario on the current physics, and the winner is
+marked in its run's index:
+
+```bash
+PYTHONPATH=. uv run python scripts/evaluate.py --mark viewer/runs/*/exam_005*.policy.bin
+```
+
+Add `?runs` to the URL for a picker of every fetched training run, or `?run=NAME` for one. Run names are
+`wave{sweep}g{gpu}-{variant}`: `cur25` advances the curriculum once 25% of attempts land, `fast` takes
+bigger curriculum steps, `lr5` / `lr7` use a learning rate of 5e-4 / 7e-4, `ent3` a larger exploration
+bonus, `gamma998` a longer horizon, `base` the defaults. `first-flight` was the first single run.
+
+Publish the page (the best run, trimmed to fit) to the `gh-pages` branch:
+
+```bash
+python3 scripts/build_site.py first-flight
+cd site && git init -q -b gh-pages && git add -A && git commit -qm Deploy \
+  && git push -f https://github.com/qforge-dev/hoverslam.git gh-pages && rm -rf .git
 ```
 
 Three modes:
@@ -44,7 +68,7 @@ Three modes:
   checkpoint flies the same scenarios with the same seeds, so differences come from the model alone.
   Diamonds mark milestones; **Learning curves** shows landing rates and how the strategy changes;
   **Ghosts** (`g`) flies earlier checkpoints alongside.
-- **Test the model** hides all of that: pick a pilot (the final model by default), pick conditions, and
+- **Test the model** hides all of that: pick a pilot (the best model by default), pick conditions, and
   it flies live in the browser in a JavaScript port of the simulator ([viewer/js/sim.js](viewer/js/sim.js)).
   Sliders change the world mid-flight; ⟲ settings apply at the next launch.
 

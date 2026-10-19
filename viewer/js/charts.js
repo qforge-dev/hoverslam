@@ -1,7 +1,7 @@
 // Learning curves: an interactive panel showing how the pilot's skill, its ways of failing and its strategy
 // change over training. Three views; every series can be switched on and off; hover reads out a checkpoint,
 // click jumps the 3D view to it.
-import { formatSteps, formatDuration } from "./data.js";
+import { formatSteps, formatDuration, MILESTONE_KINDS } from "./data.js";
 
 // Muted, distinguishable hues that sit with Labqoat's sage-and-paper palette.
 export const SCENARIO_COLORS = [
@@ -232,10 +232,14 @@ export class LearningPanel {
   // The checkpoint shown in 3D, the milestones, and the checkpoint under the cursor.
   markers(cell, dots = []) {
     const g = this.g, exams = this.run.exams;
-    for (const m of this.milestones) {
-      const x = this.xOf(cell, exams[m.exam].steps);
-      g.fillStyle = m.exam <= this.exam ? "rgba(233,210,154,0.95)" : "rgba(233,210,154,0.35)";
-      g.beginPath(); g.moveTo(x, cell.y + cell.h + 1); g.lineTo(x + 4, cell.y + cell.h + 7); g.lineTo(x - 4, cell.y + cell.h + 7); g.fill();
+    if (!cell.lane) {
+      for (const m of this.milestones) {
+        const x = this.xOf(cell, exams[m.exam].steps);
+        g.globalAlpha = m.exam <= this.exam ? 0.95 : 0.35;
+        g.fillStyle = MILESTONE_KINDS[m.kind]?.[1] ?? "#e9d29a";
+        g.beginPath(); g.moveTo(x, cell.y + cell.h + 1); g.lineTo(x + 4, cell.y + cell.h + 7); g.lineTo(x - 4, cell.y + cell.h + 7); g.fill();
+      }
+      g.globalAlpha = 1;
     }
     const line = (i, style, dash) => {
       const x = this.xOf(cell, exams[i].steps);
@@ -273,10 +277,37 @@ export class LearningPanel {
     g.setLineDash([]); g.globalAlpha = 1;
   }
 
+  // Numbered milestone badges in a lane above the chart, in two staggered rows so neighbours stay legible.
+  lane(cell) {
+    const g = this.g, exams = this.run.exams;
+    const rows = [-1e9, -1e9];
+    this.badges = [];
+    this.milestones.forEach((m, n) => {
+      const x = this.xOf(cell, exams[m.exam].steps);
+      let row = rows.findIndex((last) => x - last >= 19);
+      if (row < 0) row = rows[0] <= rows[1] ? 0 : 1;
+      rows[row] = x;
+      const y = cell.y - 13 - row * 19;
+      const color = MILESTONE_KINDS[m.kind]?.[1] ?? "#e9d29a";
+      const lit = m.exam <= this.exam || m.exam === this.hover;
+      g.globalAlpha = lit ? 0.6 : 0.2;
+      g.strokeStyle = color;
+      g.beginPath(); g.moveTo(x, y + 8); g.lineTo(x, cell.y); g.stroke();
+      g.globalAlpha = lit ? 1 : 0.32;
+      g.fillStyle = color;
+      g.beginPath(); g.arc(x, y, m.exam === this.hover ? 9.5 : 8, 0, Math.PI * 2); g.fill();
+      g.fillStyle = "#101713"; g.font = `600 9px ${MONO}`; g.textAlign = "center";
+      g.fillText(String(n + 1), x, y + 3);
+      g.textAlign = "left"; g.globalAlpha = 1;
+      this.badges.push({ x, y, exam: m.exam });
+    });
+  }
+
   drawSkill(cw, ch) {
     const { run } = this;
-    const cell = { x: 40, y: 10, w: cw - 52, h: ch - 34 };
+    const cell = { x: 40, y: 48, w: cw - 52, h: ch - 72, lane: true };
     this.cells.push(cell);
+    this.lane(cell);
     this.grid(cell, [0, 0.25, 0.5, 0.75, 1], (v) => (v === 0.25 || v === 0.75 ? "" : pct(v)));
     if (this.curriculum) {
       const d = run.exams.map((e) => e.difficulty);
@@ -299,8 +330,9 @@ export class LearningPanel {
   drawOutcomes(cw, ch) {
     const { run, g } = this;
     const key = run.scenarios[this.focus].key;
-    const cell = { x: 40, y: 10, w: cw - 52, h: ch - 34 };
+    const cell = { x: 40, y: 48, w: cw - 52, h: ch - 72, lane: true };
     this.cells.push(cell);
+    this.lane(cell);
     const shown = OUTCOMES.filter(([k]) => !this.hidden.outcomes.has(k));
     const series = shown.map(([k]) => smoothed(run.exams.map((e) => e.stats[key]?.[`rate_${k}`] ?? 0), this.smooth));
     const exams = run.exams;
@@ -378,6 +410,8 @@ export class LearningPanel {
     const exams = this.run.exams;
     let best = 0;
     exams.forEach((ex, i) => { if (Math.abs(ex.steps - steps) < Math.abs(exams[best].steps - steps)) best = i; });
+    const badge = cell.lane && this.badges?.find((b) => Math.hypot(b.x - mx, b.y - my) < 10);
+    if (badge) best = badge.exam;
     this.hoverCell = cell;
     if (best !== this.hover) { this.hover = best; this.draw(); }
     this.showTip(mx, my, r.width);
@@ -404,7 +438,11 @@ export class LearningPanel {
       rows = METRICS.filter(([k]) => !this.hidden.strategy.has(k)).map(([k, title, fmt, color]) => row(color, title, st[k] != null ? fmt(st[k]) : "–")).join("");
       rows += row("#b5d7b4", "Lands", pct(st.landing_rate ?? 0));
     }
-    const ms = this.milestones.filter((m) => m.exam === i).map((m) => `<div class="tm">★ ${m.title}</div>`).join("");
+    const ms = this.milestones
+      .map((m, n) => [m, n])
+      .filter(([m]) => m.exam === i)
+      .map(([m, n]) => `<div class="tm" style="--c:${MILESTONE_KINDS[m.kind]?.[1] ?? "#e9d29a"}"><b>${n + 1}</b><span>${m.title}<i>${m.detail}</i></span></div>`)
+      .join("");
     const tip = this.$("lc-tip");
     tip.innerHTML =
       `<div class="th"><b>Checkpoint ${i + 1}</b><span>${formatSteps(e.steps)} steps · ${formatDuration(e.seconds)}</span></div>` +

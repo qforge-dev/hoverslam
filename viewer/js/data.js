@@ -100,31 +100,79 @@ export class Run {
 
 export const OUTCOME_NAMES = ["flying", "landed", "crashed", "tipped", "splashed", "lost", "timeout"];
 
-// Moments worth marking on the training timeline, from the exam statistics alone.
+// The kinds of progress, each with its colour on the charts and the timeline.
+export const MILESTONE_KINDS = {
+  control: ["Control", "#c3a6dd"],
+  aim: ["Aim", "#8fb8d8"],
+  landing: ["Landing", "#b5d7b4"],
+  weather: ["Weather", "#7fc8c0"],
+  finesse: ["Finesse", "#e9d29a"],
+  curriculum: ["Curriculum", "#a3aca4"],
+};
+
+// Moments worth marking on the training timeline, from the exam statistics alone. Each one is the first
+// checkpoint where its condition holds.
 export function findMilestones(run) {
   const exams = run.exams;
   const inside = run.scenarios.filter((s) => s.in_training).map((s) => s.key);
+  const has = (key) => run.scenarios.some((s) => s.key === key);
+  const title = (key) => run.scenarios.find((s) => s.key === key)?.title ?? key;
   const found = [];
-  const once = (key, title, detail, test) => {
-    const i = exams.findIndex(test);
-    if (i >= 0) found.push({ key, exam: i, title, detail });
+  const once = (kind, key, name, detail, test) => {
+    const i = exams.findIndex((e) => { try { return test(e); } catch { return false; } });
+    if (i >= 0) found.push({ key, kind, exam: i, title: name, detail });
   };
   const st = (e, k) => e.stats[k] ?? {};
-  once("engine", "Discovers the engine", "Lights the engine on purpose in calm conditions", (e) => (st(e, "calm").ignitions ?? 0) >= 0.9);
-  once("upright", "Stays upright", "Nine of ten calm attempts end without losing control", (e) => (st(e, "calm").rate_lost ?? 1) < 0.1 && (st(e, "calm").rate_splashed ?? 1) < 0.5);
-  once("deck", "Finds the droneship", "Most calm attempts reach the deck", (e) => (st(e, "calm").rate_splashed ?? 1) < 0.25 && (st(e, "calm").rate_lost ?? 1) < 0.25);
-  once("first", "First landing", "A landing in any exam scenario", (e) => Object.values(e.stats).some((s) => s.landing_rate > 0));
-  once("calm50", "Lands half the time", "50% of calm attempts land", (e) => (st(e, "calm").landing_rate ?? 0) >= 0.5);
-  once("calm90", "Reliable in calm weather", "90% of calm attempts land", (e) => (st(e, "calm").landing_rate ?? 0) >= 0.9);
-  once("hoverslam", "Learns the hoverslam", "Lights the landing burn below 1.2 km and still lands", (e) => (st(e, "calm").landing_rate ?? 0) >= 0.5 && (st(e, "calm").burn_altitude ?? 1e9) < 1200);
-  once("soft", "Soft touch", "Average touchdown below 3 m/s", (e) => (st(e, "calm").landing_rate ?? 0) >= 0.5 && (st(e, "calm").touchdown_speed ?? 99) < 3);
-  once("waves", "Times the waves", "80% landings on a rough sea", (e) => (st(e, "rough_sea").landing_rate ?? 0) >= 0.8);
-  once("storm", "Survives the storm", "Half of the storm attempts land", (e) => (st(e, "storm").landing_rate ?? 0) >= 0.5);
-  once("burst", "Rides out a microburst", "Half of the microburst attempts land", (e) => (st(e, "microburst").landing_rate ?? 0) >= 0.5);
-  once("blind", "Flies half-blind", "Half of the degraded-sensor attempts land", (e) => (st(e, "degraded").landing_rate ?? 0) >= 0.5);
-  once("all", "Masters every condition", "90% landings averaged over all trained scenarios", (e) => inside.reduce((a, k) => a + (st(e, k).landing_rate ?? 0), 0) / inside.length >= 0.9);
-  once("mars", "Lands on Mars", "A landing on Mars, which it never trained for", (e) => (st(e, "mars").landing_rate ?? 0) > 0);
-  return found.sort((a, b) => a.exam - b.exam);
+  const calm = (e) => st(e, "calm");
+  const lands = (e, k, r = 0) => (st(e, k).landing_rate ?? 0) > r;
+  const reachesDeck = (s) => (s.rate_landed ?? 0) + (s.rate_crashed ?? 0) + (s.rate_tipped ?? 0);
+  const landedIn = (e) => inside.filter((k) => lands(e, k)).length;
+
+  // Control: from tumbling and splashing to a booster that flies.
+  once("control", "engine", "Discovers the engine", "Lights the engine on purpose in calm conditions", (e) => (calm(e).ignitions ?? 0) >= 0.9);
+  once("control", "upright", "Stays upright", "Nine of ten calm attempts end without losing control", (e) => (calm(e).rate_lost ?? 1) < 0.1 && (calm(e).rate_splashed ?? 1) < 0.5);
+  once("control", "oneburn", "One burn, no relights", "Lights the engine once and keeps it lit to the end", (e) => Math.abs((calm(e).ignitions ?? 0) - 1) < 0.08 && (calm(e).rate_lost ?? 1) < 0.2);
+  once("control", "notimeout", "Commits to the descent", "Stops hovering until the clock runs out", (e) => (calm(e).ignitions ?? 0) >= 0.9 && (calm(e).rate_timeout ?? 1) === 0 && (calm(e).rate_lost ?? 1) < 0.2);
+  // Aim: getting to the droneship at all, then to its centre.
+  once("aim", "firsthit", "Hits the droneship", "An attempt reaches the deck for the first time, landed or not", (e) => reachesDeck(calm(e)) > 0);
+  once("aim", "deck", "Finds the droneship", "Most calm attempts reach the deck", (e) => (calm(e).rate_splashed ?? 1) < 0.25 && (calm(e).rate_lost ?? 1) < 0.25);
+  once("aim", "aim20", "Aims within 20 m", "Half of calm attempts reach the deck, within 20 m of the target on average", (e) => reachesDeck(calm(e)) >= 0.5 && (calm(e).miss_distance ?? 1e9) < 20);
+  once("aim", "aim10", "Aims within 10 m", "Most calm attempts reach the deck, within 10 m of the target on average", (e) => reachesDeck(calm(e)) >= 0.6 && (calm(e).miss_distance ?? 1e9) < 10);
+  once("aim", "bullseye", "Bullseye", "Calm attempts end within 4 m of the centre of the deck", (e) => reachesDeck(calm(e)) >= 0.7 && (calm(e).miss_distance ?? 1e9) < 4);
+  // Landing: the first one, then reliability.
+  once("landing", "first", "First landing", "A landing in any exam scenario", (e) => Object.values(e.stats).some((s) => (s.landing_rate ?? 0) > 0));
+  once("landing", "calm10", "Lands one in ten", "10% of calm attempts land", (e) => (calm(e).landing_rate ?? 0) >= 0.1);
+  once("landing", "calm25", "Lands one in four", "25% of calm attempts land", (e) => (calm(e).landing_rate ?? 0) >= 0.25);
+  once("landing", "calm50", "Lands half the time", "50% of calm attempts land", (e) => (calm(e).landing_rate ?? 0) >= 0.5);
+  once("landing", "calm75", "Lands three in four", "75% of calm attempts land", (e) => (calm(e).landing_rate ?? 0) >= 0.75);
+  once("landing", "calm90", "Reliable in calm weather", "90% of calm attempts land", (e) => (calm(e).landing_rate ?? 0) >= 0.9);
+  once("landing", "nocrash", "Stops crashing", "Fewer than one calm attempt in ten hits the deck too hard", (e) => (calm(e).landing_rate ?? 0) >= 0.3 && (calm(e).rate_crashed ?? 1) < 0.1);
+  once("landing", "notip", "Stops tipping over", "Almost no calm landing topples after touchdown", (e) => (calm(e).landing_rate ?? 0) >= 0.3 && (calm(e).rate_tipped ?? 1) < 0.05);
+  once("landing", "three", "Lands in three conditions", "Landings in three different trained scenarios", (e) => landedIn(e) >= 3);
+  once("landing", "every", "Lands in every condition", "At least one landing in every trained scenario", (e) => landedIn(e) === inside.length);
+  // Weather and trouble: the first landing in each harder scenario, then mastering it.
+  for (const [key, verb] of [["breezy", "First landing in a breeze"], ["shear", "First landing through wind shear"], ["rough_sea", "First landing on a rough sea"], ["storm", "First landing in a storm"], ["microburst", "Survives a microburst"], ["low_fuel", "Lands on fumes"], ["hot_approach", "Saves a hot approach"], ["degraded", "Lands half-blind"]]) {
+    if (has(key)) once("weather", `first_${key}`, verb, `A landing in the ${title(key).toLowerCase()} exam`, (e) => lands(e, key));
+  }
+  once("weather", "waves", "Times the waves", "80% landings on a rough sea", (e) => (st(e, "rough_sea").landing_rate ?? 0) >= 0.8);
+  once("weather", "storm", "Masters the storm", "Half of the storm attempts land", (e) => (st(e, "storm").landing_rate ?? 0) >= 0.5);
+  once("weather", "burst", "Rides out microbursts", "Half of the microburst attempts land", (e) => (st(e, "microburst").landing_rate ?? 0) >= 0.5);
+  once("weather", "blind", "Flies half-blind", "Half of the degraded-sensor attempts land", (e) => (st(e, "degraded").landing_rate ?? 0) >= 0.5);
+  once("weather", "all", "Masters every condition", "90% landings averaged over all trained scenarios", (e) => inside.reduce((a, k) => a + (st(e, k).landing_rate ?? 0), 0) / inside.length >= 0.9);
+  if (has("mars")) once("weather", "mars", "Lands on Mars", "A landing on Mars, which it never trained for", (e) => lands(e, "mars"));
+  // Finesse: flying it like the real thing.
+  once("finesse", "later", "Burns later", "Lights the landing burn below 2 km and still lands", (e) => (calm(e).landing_rate ?? 0) >= 0.2 && (calm(e).burn_altitude ?? 1e9) < 2000);
+  once("finesse", "hoverslam", "Learns the hoverslam", "Lights the landing burn below 1.2 km and still lands", (e) => (calm(e).landing_rate ?? 0) >= 0.5 && (calm(e).burn_altitude ?? 1e9) < 1200);
+  once("finesse", "gentle", "Gentle touchdowns", "Average touchdown below 5 m/s", (e) => (calm(e).landing_rate ?? 0) >= 0.3 && (calm(e).touchdown_speed ?? 99) < 5);
+  once("finesse", "soft", "Soft touch", "Average touchdown below 3 m/s", (e) => (calm(e).landing_rate ?? 0) >= 0.5 && (calm(e).touchdown_speed ?? 99) < 3);
+  once("finesse", "fuel", "Saves fuel", "Lands with more than a third of the propellant left", (e) => (calm(e).landing_rate ?? 0) >= 0.3 && (calm(e).fuel_left ?? 0) > 0.33);
+  // Curriculum: how hard the world it trains in has become.
+  for (const level of [0.25, 0.5, 0.75, 1]) {
+    once("curriculum", `level${level}`, level < 1 ? `Curriculum at ${level * 100}%` : "Full difficulty",
+      level < 1 ? `Earned harder training weather: ${level * 100}% of the full range` : "Trains in the full range of weather and faults",
+      (e) => (e.difficulty ?? 0) >= level);
+  }
+  return found.sort((a, b) => a.exam - b.exam || Object.keys(MILESTONE_KINDS).indexOf(a.kind) - Object.keys(MILESTONE_KINDS).indexOf(b.kind));
 }
 
 export function formatSteps(n) {

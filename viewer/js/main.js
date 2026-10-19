@@ -7,7 +7,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { World } from "./world.js";
 import { Booster, Effects, Particles, FOOT_DROP } from "./booster.js";
-import { Run, listRuns, findMilestones, formatSteps, formatDuration, OUTCOME_NAMES } from "./data.js";
+import { Run, listRuns, findMilestones, formatSteps, formatDuration, OUTCOME_NAMES, MILESTONE_KINDS } from "./data.js";
 import { LearningPanel, SCENARIO_COLORS } from "./charts.js";
 import { Sound } from "./audio.js";
 import * as Sim from "./sim.js";
@@ -413,11 +413,16 @@ window.hoverslam.pose = (p, t, fov = 50) => {
 
 // ------------------------------------------------------------------ loading
 async function init() {
-  const runs = await listRuns();
+  // One model: the best one. Every training run is still reachable for development with ?runs (a picker)
+  // or ?run=NAME.
+  const params = new URLSearchParams(location.search);
+  const all = await listRuns();
+  const wanted = all.find((r) => r.name === params.get("run"));
+  const runs = params.has("runs") ? all : [wanted ?? all.find((r) => r.best) ?? all[0]].filter(Boolean);
   const pick = $("run");
   pick.innerHTML = runs.map((r) => `<option value="${r.name}">${r.name} · ${r.exams} exams</option>`).join("");
-  const wanted = new URLSearchParams(location.search).get("run");
-  const first = runs.find((r) => r.name === wanted) ?? runs[0];
+  pick.style.display = runs.length > 1 ? "" : "none";
+  const first = runs[0];
   if (!first) {
     $("loading").textContent = "No runs yet. Fetch one with ./scripts/fetch.sh NAME, then reload.";
     return;
@@ -451,6 +456,7 @@ async function setExam(i) {
   state.flight = await run.flightsOf(i);
   restart();
   updateCheckpointLabel();
+  announceMilestones(i);
   if (state.ghosts) await buildGhosts();
   if (sandbox.on) await loadSandboxPolicy();
 }
@@ -737,27 +743,52 @@ function updateCheckpointLabel() {
   $("exam-score").textContent = `${Math.round(100 * (s.landing_rate ?? 0))}% of ${run.index.seeds} exam attempts land`;
   learning.update(run, state.exam, state.scenario, state.milestones);
   // Milestones already reached at this checkpoint, the latest of them, and those still ahead.
-  const reached = state.milestones.filter((m) => m.exam <= state.exam).at(-1);
+  const reached = state.milestones.filter((m) => m.exam <= state.exam);
+  const latest = reached.at(-1);
   document.querySelectorAll("#milestone-list li[data-exam]").forEach((li) => {
     li.classList.toggle("ahead", +li.dataset.exam > state.exam);
-    li.classList.toggle("now", reached != null && +li.dataset.exam === reached.exam);
+    li.classList.toggle("now", latest != null && +li.dataset.exam === latest.exam);
   });
+  document.querySelectorAll("#marks .mark").forEach((el) => el.classList.toggle("ahead", +el.dataset.exam > state.exam));
+  $("ms-count").textContent = state.milestones.length ? `${reached.length} / ${state.milestones.length} reached` : "";
 }
 
 function renderMilestones() {
   const run = state.run;
   const n = run.exams.length;
+  const color = (m) => MILESTONE_KINDS[m.kind]?.[1] ?? "var(--warn)";
   $("marks").innerHTML = state.milestones
-    .map((m) => `<button class="mark" style="left:${(100 * m.exam) / Math.max(n - 1, 1)}%" data-exam="${m.exam}" title="${m.title}: ${m.detail}"></button>`)
+    .map((m, k) => `<button class="mark" style="left:${(100 * m.exam) / Math.max(n - 1, 1)}%;background:${color(m)}" data-exam="${m.exam}" title="${k + 1}. ${m.title}: ${m.detail}"></button>`)
     .join("");
   $("milestone-list").innerHTML = state.milestones.length
     ? state.milestones
-        .map((m) => `<li data-exam="${m.exam}"><span>${formatSteps(run.exams[m.exam].steps)}</span><b>${m.title}</b><i>${m.detail}</i></li>`)
+        .map((m, k) => `<li data-exam="${m.exam}" style="--c:${color(m)}"><span><em>${k + 1}</em>${formatSteps(run.exams[m.exam].steps)}</span><b>${m.title}</b><i>${m.detail}</i></li>`)
         .join("")
     : "<li><i>No milestones yet: the model is still learning.</i></li>";
   document.querySelectorAll("[data-exam]").forEach((el) => {
     el.onclick = () => setExam(+el.dataset.exam);
   });
+}
+
+// A card on the left whenever the checkpoint on screen is the one where something new was learned.
+let milestoneTimer = null;
+function announceMilestones(exam) {
+  if (state.mode !== "watch") return;
+  const fresh = state.milestones.map((m, k) => [m, k]).filter(([m]) => m.exam === exam);
+  if (!fresh.length) return;
+  const card = $("milestone-card");
+  let shown = 0;
+  clearTimeout(milestoneTimer);
+  const next = () => {
+    if (shown >= fresh.length) { card.classList.remove("show"); return; }
+    const [m, k] = fresh[shown++];
+    const [kind, color] = MILESTONE_KINDS[m.kind] ?? ["Milestone", "var(--warn)"];
+    card.style.setProperty("--c", color);
+    card.innerHTML = `<div class="num">${k + 1}</div><div class="kind">Milestone ${k + 1} of ${state.milestones.length} · ${kind}</div><div class="title">${m.title}</div><div class="detail">${m.detail}</div>`;
+    card.classList.add("show");
+    milestoneTimer = setTimeout(next, 4200);
+  };
+  next();
 }
 
 // ------------------------------------------------------------------ callouts, like a launch webcast
