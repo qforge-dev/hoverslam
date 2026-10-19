@@ -1,3 +1,4 @@
+export * from "./aerodynamics";
 export * from "./atmosphere";
 export * from "./math";
 export * from "./params";

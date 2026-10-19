@@ -115,7 +115,10 @@ def load_warm_start(run_dir: Path, exam_name: str, log_std: np.ndarray | None) -
     index = json.loads((run_dir / "index.json").read_text())
     entry = next(e for e in index["exams"] if e["name"] == exam_name)
     blob = np.frombuffer((run_dir / f"{exam_name}.policy.bin").read_bytes(), dtype=np.float32)
-    parts = {p["name"]: blob[p["offset"] : p["offset"] + int(np.prod(p["shape"]))].reshape(p["shape"]) for p in index["policy_layout"]}
+    parts = {
+        p["name"]: blob[p["offset"] : p["offset"] + int(np.prod(p["shape"]))].reshape(p["shape"])
+        for p in index["policy_layout"]
+    }
     params: dict[str, Any] = {
         net: [{"w": jnp.asarray(parts[f"{net}.{i}.w"]), "b": jnp.asarray(parts[f"{net}.{i}.b"])} for i in range(3)]
         for net in ("actor", "critic")
@@ -123,7 +126,14 @@ def load_warm_start(run_dir: Path, exam_name: str, log_std: np.ndarray | None) -
     # Without the trained noise, -2.2 holds a trained model's level; the -1.0 a fresh network starts from adds
     # so much noise that continued training first unlearns its landings.
     params["log_std"] = jnp.asarray(log_std if log_std is not None else np.full(E.ACTION_SIZE, -2.2), jnp.float32)
-    return WarmStart(params, parts["norm_mean"], parts["norm_var"], float(entry["difficulty"]), int(entry["steps"]), float(entry["seconds"]))
+    return WarmStart(
+        params,
+        parts["norm_mean"],
+        parts["norm_var"],
+        float(entry["difficulty"]),
+        int(entry["steps"]),
+        float(entry["seconds"]),
+    )
 
 
 def agent_dirs(out: Path, labels: list[str]) -> list[Path]:
@@ -314,8 +324,12 @@ def main() -> None:
     parser.add_argument("--agents", type=int, default=1, help="population size (seeds of the default settings)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, default=Path("../public/runs/local"))
-    parser.add_argument("--warm", default="", help="continue a trained model: RUN_DIR/EXAM, e.g. ../public/runs/first-flight/exam_0052")
-    parser.add_argument("--warm-log-std", type=float, default=None, help="its exploration noise, when no checkpoint holds it")
+    parser.add_argument(
+        "--warm", default="", help="continue a trained model: RUN_DIR/EXAM, e.g. ../public/runs/first-flight/exam_0052"
+    )
+    parser.add_argument(
+        "--warm-log-std", type=float, default=None, help="its exploration noise, when no checkpoint holds it"
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     settings = Settings(

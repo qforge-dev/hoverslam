@@ -94,7 +94,7 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
     omega = jnp.deg2rad(p_(prm, "start_spin")) * spin_dir / (jnp.linalg.norm(spin_dir) + 1e-9)
 
     storm = p_(prm, "storm")
-    micro_on = (jax.random.uniform(ks[4]) < p_(prm, "microburst_chance") * (1 + storm)).astype(jnp.float32)
+    micro_on = (jax.random.uniform(ks[4]) < p_(prm, "microburst_chance") * (1 + storm)).astype(prm.dtype)
     micro = jnp.array(
         [
             micro_on,
@@ -107,14 +107,54 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
     com_angle = jax.random.uniform(ks[8]) * 6.283
     com = p_(prm, "com_offset") * jnp.array([jnp.cos(com_angle), jnp.sin(com_angle)])
     gusts = jax.random.normal(ks[9], (6,))
-
-    world = State(
-        t=jnp.zeros(()),
+    return place(
+        prm,
         pos=pos,
         vel=vel,
         quat=quat,
         omega=omega,
-        fuel=p_(prm, "fuel_mass"),
+        phases=jax.random.uniform(ks[10], (6,)) * 6.283,
+        drift_dir=jax.random.uniform(ks[11]) * 6.283,
+        gust=gusts[:2] * p_(prm, "gust_strength") * (1 + 2 * storm),
+        turb=gusts[2:5] * p_(prm, "turbulence") * (1 + 2 * storm),
+        updraft=gusts[5] * p_(prm, "updraft") * (1 + storm),
+        micro=micro,
+        misalign=mis,
+        com_xy=com,
+        key=key,
+    )
+
+
+def place(
+    params: jax.Array,
+    pos: jax.Array,
+    vel: jax.Array,
+    quat: jax.Array,
+    omega: jax.Array | None = None,
+    *,
+    fuel: jax.Array | float | None = None,
+    phases: jax.Array | None = None,
+    drift_dir: jax.Array | float = 0.0,
+    gust: jax.Array | None = None,
+    turb: jax.Array | None = None,
+    updraft: jax.Array | float = 0.0,
+    micro: jax.Array | None = None,
+    misalign: jax.Array | None = None,
+    com_xy: jax.Array | None = None,
+    key: jax.Array | None = None,
+) -> tuple[Env, jax.Array]:
+    """Start an attempt from an exact state: what `reset` draws at random is given here, and anything
+    left out is calm (no gusts, no microburst, no misalignment, the ship's phases at zero; a full
+    propellant load). With the noise parameters at zero the attempt is fully determined, which is what
+    the tests use. A port of DroneshipSimulator.place in the viewer."""
+    prm = params
+    world = State(
+        t=jnp.zeros(()),
+        pos=jnp.asarray(pos, prm.dtype),
+        vel=jnp.asarray(vel, prm.dtype),
+        quat=jnp.asarray(quat, prm.dtype),
+        omega=jnp.zeros(3, prm.dtype) if omega is None else jnp.asarray(omega, prm.dtype),
+        fuel=p_(prm, "fuel_mass") if fuel is None else jnp.asarray(fuel, prm.dtype),
         rcs_gas=p_(prm, "rcs_gas"),
         throttle=jnp.zeros(()),
         engine_on=jnp.zeros(()),
@@ -122,14 +162,14 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
         ignitions_left=p_(prm, "max_ignitions"),
         gimbal=jnp.zeros(2),
         fins=jnp.zeros(2),
-        gust=gusts[:2] * p_(prm, "gust_strength") * (1 + 2 * storm),
-        turb=gusts[2:5] * p_(prm, "turbulence") * (1 + 2 * storm),
-        updraft=gusts[5] * p_(prm, "updraft") * (1 + storm),
-        phases=jax.random.uniform(ks[10], (6,)) * 6.283,
-        drift_dir=jax.random.uniform(ks[11]) * 6.283,
-        misalign=mis,
-        com_xy=com,
-        micro=micro,
+        gust=jnp.zeros(2) if gust is None else gust,
+        turb=jnp.zeros(3) if turb is None else turb,
+        updraft=jnp.asarray(updraft, prm.dtype),
+        phases=jnp.zeros(6, prm.dtype) if phases is None else jnp.asarray(phases, prm.dtype),
+        drift_dir=jnp.asarray(drift_dir, prm.dtype),
+        misalign=jnp.zeros(2) if misalign is None else misalign,
+        com_xy=jnp.zeros(2) if com_xy is None else com_xy,
+        micro=jnp.zeros(3) if micro is None else micro,
         gps_out=jnp.zeros(()),
         gps_hold=jnp.zeros(3),
         specific_force=jnp.zeros(3),
@@ -145,7 +185,7 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
     world = world._replace(ship=physics.ship_at_rest(world.t, world))
     deck = physics.deck_at(world.t, world)
     world = world._replace(gps_hold=world.pos - deck.centre)
-    obs = sense(world, key)
+    obs = sense(world, jax.random.PRNGKey(0) if key is None else key)
     env = Env(
         world=world,
         obs_buffer=jnp.tile(obs, (LATENCY_SLOTS, 1)),
@@ -189,7 +229,7 @@ def sense(s: State, key: jax.Array) -> jax.Array:
                     s.rcs_gas / 60.0,
                     s.throttle,
                     s.engine_on,
-                    (s.ignite_timer > 0).astype(jnp.float32),
+                    (s.ignite_timer > 0).astype(prm.dtype),
                     jnp.minimum(s.ignitions_left, 3.0) / 3.0,
                 ]
             ),
@@ -294,7 +334,7 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     ku, kd = jax.random.split(k_gps)
     lose = jax.random.uniform(ku) < p_(prm, "gps_dropout") * CONTROL_DT
     regain = jax.random.uniform(kd) < 0.5 * CONTROL_DT
-    gps_out = jnp.where(s.gps_out > 0, jnp.where(regain, 0.0, 1.0), lose.astype(jnp.float32))
+    gps_out = jnp.where(s.gps_out > 0, jnp.where(regain, 0.0, 1.0), lose.astype(prm.dtype))
     deck = physics.deck_at(s.t, s)
     gps_hold = jnp.where(gps_out > 0, s.gps_hold, s.pos - deck.centre)
     s = s._replace(gps_out=gps_out, gps_hold=gps_hold)

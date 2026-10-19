@@ -282,6 +282,41 @@ def advance_weather(s: State, key: jax.Array, dt: float) -> State:
     return s._replace(gust=gust, turb=turb, updraft=updraft)
 
 
+# ---------------------------------------------------------------- aerodynamics
+
+
+class AeroLoads(NamedTuple):
+    """Air loads on the stage in the body frame; torques are about the centre of mass."""
+
+    drag: jax.Array  # (3,) axial and lateral drag
+    drag_torque: jax.Array  # (3,) of the lateral drag, acting at the centre of pressure
+    fins: jax.Array  # (3,) grid fin side force
+    fins_torque: jax.Array  # (3,)
+
+
+def aerodynamics(
+    v_air_b: jax.Array, air: jax.Array, fins: jax.Array, h: jax.Array, com_xy: jax.Array, prm: jax.Array
+) -> AeroLoads:
+    """Drag and grid fin loads for air flowing past at v_air_b (body frame, the stage's velocity through
+    the air), density `air`, fin deflections `fins` (-1..1) and centre of mass h above the engine plane."""
+    cx, cy = com_xy
+    speed = jnp.linalg.norm(v_air_b) + 1e-6
+    cd = p_(prm, "drag_coefficient")
+    # Axial and lateral drag; the lateral part acts at the centre of pressure.
+    axial = -0.5 * air * cd * AXIAL_AREA * speed * v_air_b[2]
+    lateral = -0.5 * air * cd * LATERAL_AREA * speed * v_air_b[:2]
+    cp_r = jnp.array([-cx, -cy, CP_FRACTION * LENGTH - h])
+    lateral_b = jnp.array([lateral[0], lateral[1], 0.0])
+    drag_b = jnp.array([lateral[0], lateral[1], axial])
+    # Grid fins work only with air flowing up past them (engine-first descent).
+    flow = jnp.clip(-v_air_b[2] / speed, 0.0, 1.0)
+    q = 0.5 * air * speed**2
+    fin_force = p_(prm, "grid_fin_authority") * q * FIN_AREA * flow
+    fins_b = jnp.array([fins[0] * fin_force, fins[1] * fin_force, 0.0])
+    fin_r = jnp.array([-cx, -cy, LENGTH - h - 1.0])
+    return AeroLoads(drag_b, jnp.cross(cp_r, lateral_b), fins_b, jnp.cross(fin_r, fins_b))
+
+
 # ---------------------------------------------------------------- the booster
 
 
@@ -319,9 +354,9 @@ def engine_logic(s: State, action: jax.Array, dt: float) -> State:
     want_on, want_off = action[0] > 0.3, action[0] < -0.3
     can_start = want_on & ~running & ~starting & (s.ignitions_left > 0) & (s.fuel > 0) & (s.contacts == 0)
     timer = jnp.where(can_start, p_(prm, "ignition_delay"), s.ignite_timer)
-    ignitions = s.ignitions_left - can_start.astype(jnp.float32)
+    ignitions = s.ignitions_left - can_start.astype(prm.dtype)
     lit = (timer > 0) & (timer - dt <= 1e-4)  # tolerance keeps float32 and float64 ports in step
-    timer = jnp.maximum(timer - dt, 0.0)
+    timer = jnp.where(lit, 0.0, jnp.maximum(timer - dt, 0.0))  # no rounding crumbs: it lights once
     on = jnp.where(lit, 1.0, s.engine_on)
     throttle = jnp.where(lit, p_(prm, "min_throttle"), s.throttle)
     # Flight software cuts the engine as soon as a leg senses touchdown.
@@ -357,7 +392,7 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
 
     # Engine.
     noise = 1 + p_(prm, "thrust_noise") * jax.random.normal(key)
-    has_fuel = (s.fuel > 0).astype(jnp.float32)
+    has_fuel = (s.fuel > 0).astype(prm.dtype)
     thrust = s.engine_on * has_fuel * throttle * p_(prm, "max_thrust") * noise
     direction = jnp.array([jnp.tan(gimbal[0]) + s.misalign[0], jnp.tan(gimbal[1]) + s.misalign[1], 1.0])
     thrust_b = thrust * direction / jnp.linalg.norm(direction)
@@ -366,31 +401,16 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
     torque_b = torque_b + jnp.cross(engine_r, thrust_b)
     burnt = jnp.minimum(thrust / (p_(prm, "isp") * G0) * dt, s.fuel)
 
-    # Aerodynamics: axial and lateral drag, lateral drag acting at the centre of pressure.
-    air = air_density(s.pos[2], prm)
-    v_air = s.vel - wind_at(s.pos[2], s.t, s)
-    v_air_b = rot.T @ v_air
-    speed = jnp.linalg.norm(v_air_b) + 1e-6
-    cd = p_(prm, "drag_coefficient")
-    axial = -0.5 * air * cd * AXIAL_AREA * speed * v_air_b[2]
-    lateral = -0.5 * air * cd * LATERAL_AREA * speed * v_air_b[:2]
-    cp_r = jnp.array([-cx, -cy, CP_FRACTION * LENGTH - h])
-    lateral_b = jnp.array([lateral[0], lateral[1], 0.0])
-    drag_b = jnp.array([lateral[0], lateral[1], axial])
-    force = force + rot @ drag_b
-    torque_b = torque_b + jnp.cross(cp_r, lateral_b)
-
-    # Grid fins work only with air flowing up past them (engine-first descent).
-    flow = jnp.clip(-v_air_b[2] / speed, 0.0, 1.0)
-    q = 0.5 * air * speed**2
-    fin_force = p_(prm, "grid_fin_authority") * q * FIN_AREA * flow
-    fins_b = jnp.array([fins[0] * fin_force, fins[1] * fin_force, 0.0])
-    fin_r = jnp.array([-cx, -cy, LENGTH - h - 1.0])
-    force = force + rot @ fins_b
-    torque_b = torque_b + jnp.cross(fin_r, fins_b)
+    # Aerodynamics: drag and grid fins.
+    v_air_b = rot.T @ (s.vel - wind_at(s.pos[2], s.t, s))
+    aero = aerodynamics(v_air_b, air_density(s.pos[2], prm), fins, h, s.com_xy, prm)
+    force = force + rot @ aero.drag
+    torque_b = torque_b + aero.drag_torque
+    force = force + rot @ aero.fins
+    torque_b = torque_b + aero.fins_torque
 
     # Cold gas thrusters: pure torques while gas lasts.
-    gas = (s.rcs_gas > 0).astype(jnp.float32)
+    gas = (s.rcs_gas > 0).astype(prm.dtype)
     rcs_force = p_(prm, "rcs_thrust") * gas
     arm = LENGTH - h - 2.0
     torque_b = torque_b + rcs_force * jnp.array([cmd.rcs[0] * arm, cmd.rcs[1] * arm, cmd.rcs[2] * 2 * RADIUS])
@@ -455,14 +475,14 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
     pos = s.pos + vel * dt
     omega_dot = (torque_b - jnp.cross(s.omega, inertia * s.omega)) / inertia
     omega = s.omega + omega_dot * dt
-    contacts = touching.sum().astype(jnp.float32)
+    contacts = touching.sum().astype(prm.dtype)
     omega = omega.at[2].multiply(jnp.exp(-dt * 8.0 * friction * contacts / 4))
     quat = s.quat + 0.5 * quat_mul(s.quat, jnp.concatenate([jnp.zeros(1), omega])) * dt
     quat = quat / jnp.linalg.norm(quat)
 
     gravity_w = jnp.array([0.0, 0.0, -g])
     return s._replace(
-        t=s.t + dt,
+        t=jnp.round((s.t + dt) / dt) * dt,  # on the 10 ms grid: float32 sums drift 0.05 s a minute
         pos=pos,
         vel=vel,
         quat=quat,
@@ -474,7 +494,7 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
         fins=fins,
         specific_force=rot.T @ (acc - gravity_w),
         contacts=contacts,
-        touched=jnp.maximum(s.touched, (contacts > 0).astype(jnp.float32)),
+        touched=jnp.maximum(s.touched, (contacts > 0).astype(prm.dtype)),
         impact=jnp.maximum(s.impact, impacts.max()),
         fuel_used=s.fuel_used + burnt,
         slosh=jnp.concatenate([s_pos, s_vel]),

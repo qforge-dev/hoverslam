@@ -3,7 +3,7 @@
 // changes under it. Keep the two in step; tests/droneship.test.ts checks the port against recorded flights.
 
 import {
-  add, advanceWeather, airDensity, clamp, col, cross, dot, FLYING, mtv, mul, mv, norm, quatMul, quatToMat, rad, startAir,
+  Aerodynamics, add, advanceWeather, airDensity, clamp, col, cross, dot, FLYING, mtv, mul, mv, norm, quatMul, quatToMat, rad, startAir,
   startMicroburst, StandardRandom, sub, windAt,
   type CoreFrame, type Mat3, type Quat, type Random, type Simulator, type Vec2, type Vec3, type WeatherState,
 } from "@hoverslam/sim";
@@ -15,10 +15,6 @@ export const LEG_SPAN = 9.0;
 export const FOOT_DROP = 1.2;
 export const DECK_HEIGHT = 3.0;
 export const SHIP_LENGTH_FACTOR = 1.75;
-const FIN_AREA = 6.0;
-const AXIAL_AREA = 12.0;
-const LATERAL_AREA = LENGTH * 2 * RADIUS;
-const CP_FRACTION = 0.62;
 const G0 = 9.80665;
 const PROPELLANT_HEIGHT = 13.8;
 const SLOSH_PIVOT = 18.0;
@@ -28,6 +24,8 @@ const SUBSTEPS = 5;
 export const MAX_TIME = 60.0;
 const LATENCY_SLOTS = 5;
 export const CONTROL_DT = PHYSICS_DT * SUBSTEPS;
+/** The booster as the air sees it. */
+export const BODY = new Aerodynamics({ length: LENGTH, axialArea: 12.0, lateralArea: LENGTH * 2 * RADIUS, cpFraction: 0.62, finArea: 6.0, finDrop: 1 });
 const FEET: readonly Vec2[] = [[LEG_SPAN, 0], [-LEG_SPAN, 0], [0, LEG_SPAN], [0, -LEG_SPAN]];
 
 export const Outcome = { FLYING, LANDED: 1, CRASHED: 2, TIPPED: 3, SPLASHED: 4, LOST: 5, TIMEOUT: 6 } as const;
@@ -106,6 +104,21 @@ export interface Deck {
   halfWidth: number;
 }
 
+/** Where and how an attempt starts; see DroneshipSimulator.place. */
+export interface Placement extends Partial<WeatherState> {
+  pos: Vec3;
+  vel: Vec3;
+  /** Attitude, upright when (1, 0, 0, 0). */
+  quat: Quat;
+  omega?: Vec3;
+  /** Propellant at the start, kg; a full load when left out. */
+  fuel?: number;
+  phases?: Six;
+  driftDir?: number;
+  misalign?: Vec2;
+  comXY?: Vec2;
+}
+
 interface Command {
   throttle: number;
   gimbal: Vec2;
@@ -113,7 +126,8 @@ interface Command {
   rcs: Vec3;
 }
 
-export const comHeightOf = (s: DroneshipState, P: DroneshipParams): number =>
+/** Height of the centre of mass above the base, which falls as the propellant burns. */
+export const comHeightOf = (s: Pick<DroneshipState, "fuel">, P: DroneshipParams): number =>
   (P.dry_mass * P.com_height + s.fuel * PROPELLANT_HEIGHT) / (P.dry_mass + s.fuel);
 
 // ------------------------------------------------------------------ the sea
@@ -239,13 +253,33 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     const air = startAir(P, rng);
     const phases: Six = [rng.uniform() * 6.283, rng.uniform() * 6.283, rng.uniform() * 6.283, rng.uniform() * 6.283, rng.uniform() * 6.283, rng.uniform() * 6.283];
     const driftDir = rng.uniform() * 6.283;
-    const s: DroneshipState = {
-      t: 0,
+    return this.place(P, {
       pos,
       vel,
       quat,
       omega: mul(spinDir, rad(P.start_spin) / sn),
-      fuel: P.fuel_mass,
+      ...air,
+      phases,
+      driftDir,
+      misalign: [rad(P.thrust_misalignment) * Math.cos(misAngle), rad(P.thrust_misalignment) * Math.sin(misAngle)],
+      comXY: [P.com_offset * Math.cos(comAngle), P.com_offset * Math.sin(comAngle)],
+      micro: startMicroburst(P, rng),
+    });
+  }
+
+  /**
+   * An attempt from an exact state: what `reset` draws at random is given here, and anything left out is
+   * calm (no gusts, no microburst, no misalignment, the ship's phases at zero). With the noise
+   * parameters at zero the attempt is fully determined, which is what the tests use.
+   */
+  place(P: DroneshipParams, at: Placement): DroneshipState {
+    const s: DroneshipState = {
+      t: 0,
+      pos: [...at.pos],
+      vel: [...at.vel],
+      quat: [...at.quat],
+      omega: [...(at.omega ?? [0, 0, 0])],
+      fuel: at.fuel ?? P.fuel_mass,
       rcsGas: P.rcs_gas,
       throttle: 0,
       engineOn: 0,
@@ -253,12 +287,14 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       ignitionsLeft: Math.round(P.max_ignitions),
       gimbal: [0, 0],
       fins: [0, 0],
-      ...air,
-      phases,
-      driftDir,
-      misalign: [rad(P.thrust_misalignment) * Math.cos(misAngle), rad(P.thrust_misalignment) * Math.sin(misAngle)],
-      comXY: [P.com_offset * Math.cos(comAngle), P.com_offset * Math.sin(comAngle)],
-      micro: startMicroburst(P, rng),
+      gust: at.gust ?? [0, 0],
+      turb: at.turb ?? [0, 0, 0],
+      updraft: at.updraft ?? 0,
+      phases: at.phases ?? [0, 0, 0, 0, 0, 0],
+      driftDir: at.driftDir ?? 0,
+      misalign: at.misalign ?? [0, 0],
+      comXY: at.comXY ?? [0, 0],
+      micro: at.micro ?? [0, 0, 0],
       gpsOut: 0,
       gpsHold: [0, 0, 0],
       specificForce: [0, 0, 0],
@@ -347,7 +383,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     let timer = canStart ? P.ignition_delay : s.igniteTimer;
     if (canStart) s.ignitionsLeft -= 1;
     const lit = timer > 0 && timer - dt <= 1e-4;
-    timer = Math.max(timer - dt, 0);
+    timer = lit ? 0 : Math.max(timer - dt, 0); // no rounding crumbs: it lights once
     if (lit) {
       s.engineOn = 1;
       s.throttle = P.min_throttle;
@@ -383,20 +419,12 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     torque = add(torque, cross([-cx, -cy, -h], thrustB));
     const burnt = Math.min((thrust / (P.isp * G0)) * dt, s.fuel);
 
-    const air = airDensity(s.pos[2], P);
     const vAirB = mtv(rot, sub(s.vel, windAt(s.pos[2], s.t, s, P)));
-    const speed = norm(vAirB) + 1e-6;
-    const cd = P.drag_coefficient;
-    const axial = -0.5 * air * cd * AXIAL_AREA * speed * vAirB[2];
-    const lat: Vec2 = [-0.5 * air * cd * LATERAL_AREA * speed * vAirB[0], -0.5 * air * cd * LATERAL_AREA * speed * vAirB[1]];
-    force = add(force, mv(rot, [lat[0], lat[1], axial]));
-    torque = add(torque, cross([-cx, -cy, CP_FRACTION * LENGTH - h], [lat[0], lat[1], 0]));
-
-    const flow = clamp(-vAirB[2] / speed, 0, 1);
-    const finForce = P.grid_fin_authority * 0.5 * air * speed * speed * FIN_AREA * flow;
-    const finsB: Vec3 = [s.fins[0] * finForce, s.fins[1] * finForce, 0];
-    force = add(force, mv(rot, finsB));
-    torque = add(torque, cross([-cx, -cy, LENGTH - h - 1], finsB));
+    const aero = BODY.loads(vAirB, airDensity(s.pos[2], P), s.fins, h, s.comXY, P);
+    force = add(force, mv(rot, aero.drag));
+    torque = add(torque, aero.dragTorque);
+    force = add(force, mv(rot, aero.fins));
+    torque = add(torque, aero.finsTorque);
 
     const rcsForce = P.rcs_thrust * (s.rcsGas > 0 ? 1 : 0);
     const arm = LENGTH - h - 2;
@@ -463,7 +491,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     const q: Quat = [s.quat[0] + 0.5 * dq[0] * dt, s.quat[1] + 0.5 * dq[1] * dt, s.quat[2] + 0.5 * dq[2] * dt, s.quat[3] + 0.5 * dq[3] * dt];
     const qn = Math.hypot(q[0], q[1], q[2], q[3]);
     s.quat = [q[0] / qn, q[1] / qn, q[2] / qn, q[3] / qn];
-    s.t += dt;
+    s.t = Math.round((s.t + dt) / dt) * dt; // on the 10 ms grid, as physics.py keeps it
     s.fuel -= burnt;
     s.specificForce = mtv(rot, add(acc, [0, 0, g]));
     s.contacts = contacts;

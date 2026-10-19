@@ -15,7 +15,12 @@ project = "labqoat-rl-rocket"
 [dependency-groups]
 dev = [
     "labqoat==0.2.96",
+    "pytest==8.4.2",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.uv]
 package = false

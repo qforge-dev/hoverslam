@@ -1,8 +1,10 @@
-// The TypeScript droneship simulator must fly exactly like the original JavaScript port it replaced
-// (recorded into fixtures/ with a seeded random source), down to the last bit of every frame.
+// Regression snapshots: seeded attempts must fly exactly as recorded in fixtures/, down to the last bit of
+// every frame. After a deliberate change to the physics, re-record them with
+//
+//     HOVERSLAM_RECORD=1 bun test tests/droneship.test.ts
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mulberry32, ParamTable, Policy, StandardRandom, type ParamSpec, type TensorLayout } from "@hoverslam/sim";
 import { DroneshipSimulator } from "../src/sim/droneship";
@@ -10,6 +12,8 @@ import { DRONESHIP_PARAMS } from "../src/sim/params";
 
 const here = import.meta.dir;
 const read = <T>(path: string): T => JSON.parse(readFileSync(join(here, path), "utf8")) as T;
+const recording = Boolean(process.env.HOVERSLAM_RECORD);
+const write = (path: string, data: unknown): void => writeFileSync(join(here, path), `${JSON.stringify(data)}\n`);
 const table = new ParamTable(read<ParamSpec[]>("../public/params.json"), DRONESHIP_PARAMS);
 
 interface FlightCase {
@@ -33,7 +37,7 @@ const scriptedAction = (k: number): number[] => {
 };
 
 describe("droneship simulator", () => {
-  test("flies scripted attempts exactly like the original port", () => {
+  test("flies scripted attempts exactly as recorded", () => {
     // One random source across the cases, reseeded per case, as the recording did with Math.random.
     const rng = new StandardRandom();
     const sim = new DroneshipSimulator(rng);
@@ -51,19 +55,24 @@ describe("droneship simulator", () => {
         }
       }
       frames.push(sim.frameOf(s, P, null, 0, 0));
+      if (recording) {
+        Object.assign(c, asSaved({ outcome: s.outcome, t: s.t, observations, frames }));
+        continue;
+      }
       expect({ name, outcome: s.outcome, t: s.t }).toEqual({ name, outcome: c.outcome, t: c.t });
       expect(asSaved(observations)).toEqual(c.observations ?? []);
       expect(asSaved(frames)).toEqual(c.frames);
     }
+    if (recording) write("fixtures/scripted-flights.json", scripted);
   });
 
-  test("runs the policy network exactly like the original", () => {
+  test("runs the policy network exactly as recorded", () => {
     const { layout, blob, obs, out } = scripted.policy;
     expect(asSaved(new Policy(new Float32Array(blob), layout).act(obs))).toEqual(out);
   });
 
   const run = join(here, "../public/runs/first-flight");
-  test.skipIf(!existsSync(join(run, "exam_0052.policy.bin")))("lands, tips and splashes like the original when the best model flies", () => {
+  test.skipIf(!existsSync(join(run, "exam_0052.policy.bin")))("lands, tips and splashes as recorded when the best model flies", () => {
     const recorded = read<{ exam: string; cases: Record<string, FlightCase> }>("fixtures/model-flights.json");
     const index = JSON.parse(readFileSync(join(run, "index.json"), "utf8")) as { policy_layout: TensorLayout[] };
     const policy = Policy.fromBuffer(readFileSync(join(run, `${recorded.exam}.policy.bin`)).buffer as ArrayBuffer, index.policy_layout);
@@ -80,8 +89,13 @@ describe("droneship simulator", () => {
         obs = sim.step(s, o.action, P);
         if (k % 20 === 0 || s.outcome !== 0) frames.push(sim.frameOf(s, P, o.action, o.value, o.confidence));
       }
+      if (recording) {
+        Object.assign(c, asSaved({ outcome: s.outcome, t: s.t, frames }));
+        continue;
+      }
       expect({ name, outcome: s.outcome, t: s.t }).toEqual({ name, outcome: c.outcome, t: c.t });
       expect(asSaved(frames)).toEqual(c.frames);
     }
+    if (recording) write("fixtures/model-flights.json", recorded);
   });
 });
