@@ -108,7 +108,8 @@ export class WorldControls {
   render() {
     const groups = {};
     for (const p of this.table) (groups[p.group] ??= []).push(p);
-    const order = ["wind", "weather", "sea", "planet", "booster", "engine", "controls", "sensors", "start"];
+    // The planet choice (planetRow) is hidden for now; presets such as Mars still set gravity and air.
+    const order = ["wind", "weather", "sea", "booster", "engine", "controls", "sensors", "start"];
     // Keep the sections someone opened when the panel is drawn again (a new planet, a new preset).
     const shown = this.root.querySelector("details")
       ? new Set([...this.root.querySelectorAll("details[open]")].map((d) => d.dataset.group))
