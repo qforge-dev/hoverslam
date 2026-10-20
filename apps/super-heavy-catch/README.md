@@ -26,7 +26,7 @@ training code in [packages/rl](../../packages/rl).
 
 ```bash
 cd training
-PYTHONPATH=.:../../../packages/rl uv run python -m catch.train --minutes 5      # a local run, CPU
+PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python -m catch.train --minutes 5      # a local run, CPU
 lab run --detach app.py::scratch --prefix catch6 --minutes 480                  # two pilots, one L40S each
 lab run --detach app.py::benchmark_runs --runs '["catch6-base", "catch6-wide"]' # the final check
 ```
@@ -60,7 +60,7 @@ and 3 s before it, each as late as the sensors deliver it: a memory from which t
 ```bash
 bun test apps/super-heavy-catch                                    # physics, and parity with the Python twin
 cd training && uv run pytest                                       # the task, rewards, exam, benchmark, shared code
-PYTHONPATH=.:../../../packages/rl uv run python tests/record_parity.py   # re-record parity after physics changes
+PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python tests/record_parity.py   # re-record parity after physics changes
 ```
 
 Among the tests, a plain autopilot catches a booster dropped above the arms: the task can be flown.

@@ -37,7 +37,7 @@ it, every number goes to the run's test metrics (`test/score`, `test/ladder_0.5/
 run's best model and the full results stay in its `benchmark.json`. Locally:
 
 ```bash
-PYTHONPATH=. uv run python scripts/benchmark.py --run ../public/runs/NAME --mark
+PYTHONPATH=.:../../../packages/world uv run python scripts/benchmark.py --run ../public/runs/NAME --mark
 ```
 
 ## Tests
@@ -55,7 +55,7 @@ cd training && uv run pytest              # Python: training/tests/
 (they agree to about 1e-13). After changing the physics on both sides, re-record:
 
 ```bash
-cd training && PYTHONPATH=. uv run python tests/record_parity.py
+cd training && PYTHONPATH=.:../../../packages/world uv run python tests/record_parity.py
 HOVERSLAM_RECORD=1 bun test tests/droneship.test.ts   # the seeded regression snapshots
 ```
 

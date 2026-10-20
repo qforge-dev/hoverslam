@@ -19,8 +19,9 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]
+testpaths = ["tests", "../../../packages/world/tests"]
+# The shared world physics (packages/world) travels beside this project: in the Labqoat image (app.py) and here.
+pythonpath = [".", "../../../packages/world"]
 
 [tool.uv]
 package = false

@@ -14,7 +14,7 @@ The score is the mean of the realistic landing rate and the ladder's, with its 9
 A score only compares with scores of the same suite and physics: each result carries their fingerprints,
 and `comparable` checks them.
 
-    PYTHONPATH=. uv run python scripts/benchmark.py --run ../public/runs/RUN [--mark]
+    PYTHONPATH=.:../../../packages/world uv run python scripts/benchmark.py --run ../public/runs/RUN [--mark]
     lab run --detach app.py::benchmark --run RUN            # on Labqoat, as a run of its own
 """
 

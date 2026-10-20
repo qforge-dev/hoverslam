@@ -11,7 +11,7 @@ About 41,000 attempts per pilot, always the same ones (fixed worlds, fixed seeds
 The score is the mean of the realistic and the ladder success rates (a catch, or a soft splashdown when the catch is
 called off), with its 95% confidence interval.
 
-    PYTHONPATH=.:../../../packages/rl uv run python scripts/benchmark.py --run ../public/runs/RUN [--mark]
+    PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python scripts/benchmark.py --run ../public/runs/RUN [--mark]
     lab run --detach app.py::benchmark --run RUN            # on Labqoat, as a run of its own
 """
 

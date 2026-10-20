@@ -19,8 +19,9 @@ from typing import Any
 
 from labqoat import Artifact, Checkpoint, Resources, RunContext, compute
 
-# Where the shared training code is: in the image, and in this checkout.
-_SHARED = ("/opt/hoverslam", str(Path(__file__).resolve().parents[3] / "packages" / "rl"))
+# Where the shared code is (packages/rl: training; packages/world: world physics): in the image, and in this checkout.
+_PACKAGES = Path(__file__).resolve().parents[3] / "packages"
+_SHARED = ("/opt/hoverslam", str(_PACKAGES / "rl"), str(_PACKAGES / "world"))
 for _path in _SHARED:
     if Path(_path).is_dir() and _path not in sys.path:
         sys.path.insert(0, _path)
@@ -29,6 +30,7 @@ image = (
     compute.Image.debian_slim(python_version="3.13")
     .uv_sync(".")
     .add_local_dir("../../../packages/rl/hoverslam_rl", "/opt/hoverslam/hoverslam_rl", ignore=("__pycache__",))
+    .add_local_dir("../../../packages/world/hoverslam_world", "/opt/hoverslam/hoverslam_world", ignore=("__pycache__",))
 )
 app = compute.App("super-heavy-catch", image=image)
 flights = compute.Volume("catch-flights")

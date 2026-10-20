@@ -1,6 +1,6 @@
 """Train catch pilots locally, through the shared training loop (hoverslam_rl.loop).
 
-    PYTHONPATH=.:../../../packages/rl uv run python -m catch.train --minutes 2 --num-envs 256 --out ../public/runs/local
+    PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python -m catch.train --minutes 2 --num-envs 256 --out ../public/runs/local
 """
 
 import argparse

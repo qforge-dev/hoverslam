@@ -1,7 +1,7 @@
 """Record deterministic flights of the Python physics in float64 for the viewer's parity test
 (tests/parity.test.ts), which flies them again in the TypeScript port and compares every frame.
 
-    PYTHONPATH=. uv run python tests/record_parity.py
+    PYTHONPATH=.:../../../packages/world uv run python tests/record_parity.py
 
 Every random process is off (tests/world.py's QUIET), so what is left is the physics itself: thrust,
 drag and fins in sheared, veering wind, the ship riding waves and drifting, slosh, an offset centre

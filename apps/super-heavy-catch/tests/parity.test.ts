@@ -3,7 +3,7 @@
 // placements and commands are flown again and every state value and both computers' observations compared.
 // Re-record after changing the physics on both sides:
 //
-//     cd training && PYTHONPATH=.:../../../packages/rl uv run python tests/record_parity.py
+//     cd training && PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python tests/record_parity.py
 
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

@@ -5,7 +5,7 @@ Training logs, every few iterations, how many flights the last iteration finishe
 before it, so the flights in between are steps / (envs x rollout) x episodes, split by the rates: an estimate,
 sampled every log_every iterations, but over tens of thousands of reports.
 
-    PYTHONPATH=. uv run python scripts/outcome_totals.py ../public/runs/RUN LABQOAT_RUN_ID [LABQOAT_RUN_ID@FROM_STEPS ...]
+    PYTHONPATH=.:../../../packages/world uv run python scripts/outcome_totals.py ../public/runs/RUN LABQOAT_RUN_ID [LABQOAT_RUN_ID@FROM_STEPS ...]
 
 A run joined from several (scripts/join-runs.ts) names each of them: a continuation takes over at FROM_STEPS, the
 environment steps of the checkpoint it continued from. --metrics FILE.json reads already fetched metrics instead

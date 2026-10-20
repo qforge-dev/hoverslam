@@ -3,7 +3,7 @@
 A run trains a population: every agent has its own seed and PPO settings, and all of them
 step together inside one compiled program, so one GPU trains many agents at once.
 
-    PYTHONPATH=. uv run python -m rocket.train --minutes 2 --num-envs 256 --agents 2 --out ../public/runs/local
+    PYTHONPATH=.:../../../packages/world uv run python -m rocket.train --minutes 2 --num-envs 256 --agents 2 --out ../public/runs/local
 """
 
 import argparse

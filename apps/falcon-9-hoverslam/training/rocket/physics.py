@@ -10,6 +10,9 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+from hoverslam_world import aerodynamics as world_aero
+from hoverslam_world import atmosphere
+from hoverslam_world.rotation import axis_angle, quat_mul, quat_to_mat, tilt_of  # noqa: F401 (re-exported as ph.*)
 
 from rocket.params import INDEX
 
@@ -25,7 +28,6 @@ CROSSFLOW_DRAG = 1.2  # drag coefficient of a cylinder in crossflow, subsonic
 # 1977): potential-flow lift at the leading end plus viscous crossflow drag along the length, summed over slices.
 CROSSFLOW_FACTOR = 0.68  # Jorgensen's crossflow drag factor eta at length/diameter about 13
 BASE_AREA = math.pi * RADIUS**2  # cross-section met by the potential-flow lift at the leading end, m²
-SLICES = 8
 FIN_MAX_DEFLECTION = math.radians(20)  # grid fin deflection at a command of 1
 FIN_STALL_FALLOFF = math.radians(4)  # how quickly lift drops past the stall
 FIN_DRAG_AREA = 3.0  # drag area (Cd × A) of the four grid fins in line with the flow, m²
@@ -110,38 +112,7 @@ class State(NamedTuple):
 # ---------------------------------------------------------------- rotations
 
 
-def quat_to_mat(q: jax.Array) -> jax.Array:
-    w, x, y, z = q
-    return jnp.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-            [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-            [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
-        ]
-    )
-
-
-def quat_mul(a: jax.Array, b: jax.Array) -> jax.Array:
-    aw, ax, ay, az = a
-    bw, bx, by, bz = b
-    return jnp.array(
-        [
-            aw * bw - ax * bx - ay * by - az * bz,
-            aw * bx + ax * bw + ay * bz - az * by,
-            aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw,
-        ]
-    )
-
-
-def axis_angle(axis: jax.Array, angle: jax.Array) -> jax.Array:
-    axis = axis / (jnp.linalg.norm(axis) + 1e-9)
-    return jnp.concatenate([jnp.cos(angle / 2)[None], jnp.sin(angle / 2) * axis])
-
-
-def tilt_of(quat: jax.Array) -> jax.Array:
-    """Angle between the booster axis and world up."""
-    return jnp.arccos(jnp.clip(quat_to_mat(quat)[2, 2], -1.0, 1.0))
+# quat_to_mat, quat_mul, axis_angle and tilt_of: hoverslam_world.rotation (packages/sim's math.ts).
 
 
 # ---------------------------------------------------------------- the sea
@@ -263,59 +234,31 @@ def deck_at(t: jax.Array, s: State) -> Deck:
 # ---------------------------------------------------------------- the air
 
 
+def _param(prm: jax.Array):
+    """This mission's parameter lookup, as the shared world physics takes it."""
+    return lambda name: p_(prm, name)
+
+
 def air_density(z: jax.Array, prm: jax.Array) -> jax.Array:
-    return p_(prm, "air_density") * jnp.exp(-jnp.maximum(z, 0.0) / p_(prm, "scale_height"))
+    return atmosphere.air_density(z, _param(prm))
 
 
 def ambient_pressure(z: jax.Array, prm: jax.Array) -> jax.Array:
     """Pressure falls with the density (an isothermal atmosphere)."""
-    return SEA_LEVEL_PRESSURE * air_density(z, prm) / 1.225
+    return atmosphere.ambient_pressure(z, _param(prm))
 
 
-def speed_of_sound(z: jax.Array) -> jax.Array:
-    """In the standard atmosphere: 340 m/s at sea level, falling as the air cools 6.5 K per km up to 11 km."""
-    temperature = 288.15 - 0.0065 * jnp.clip(z, 0.0, 11000.0)
-    return jnp.sqrt(1.4 * 287.05 * temperature)
+speed_of_sound = atmosphere.speed_of_sound
 
 
 def wind_at(z: jax.Array, t: jax.Array, s: State) -> jax.Array:
     """Wind velocity at altitude z: sheared, veering mean wind plus gusts, turbulence, updrafts, microburst."""
-    prm = s.params
-    storm = p_(prm, "storm")
-    speed = (p_(prm, "wind_speed") + 8.0 * storm) * jnp.minimum(
-        (jnp.maximum(z, 1.0) / 10.0) ** p_(prm, "wind_shear"), 3.0
-    )
-    heading = jnp.deg2rad(p_(prm, "wind_direction") + p_(prm, "wind_veer") * z / 1000.0)
-    mean = jnp.array([speed * jnp.cos(heading), speed * jnp.sin(heading), 0.0])
-
-    active, start, direction = s.micro
-    phase = jnp.clip((t - start) / 8.0, 0.0, 1.0)
-    envelope = active * jnp.sin(jnp.pi * phase) ** 2
-    burst = p_(prm, "microburst_strength") * envelope
-    micro = jnp.array([0.4 * burst * jnp.cos(direction), 0.4 * burst * jnp.sin(direction), -burst])
-
-    gust = jnp.array([s.gust[0], s.gust[1], s.updraft])
-    return mean + gust + s.turb + micro
+    return atmosphere.wind_at(z, t, s, _param(s.params))
 
 
 def advance_weather(s: State, key: jax.Array, dt: float) -> State:
     """Exact Ornstein-Uhlenbeck updates for gusts, turbulence and updrafts."""
-    prm = s.params
-    storm = p_(prm, "storm")
-    k1, k2, k3 = jax.random.split(key, 3)
-
-    def ou(x, tau, sigma, k):
-        a = jnp.exp(-dt / tau)
-        return x * a + sigma * jnp.sqrt(1 - a * a) * jax.random.normal(k, x.shape)
-
-    gust = ou(
-        s.gust,
-        p_(prm, "gust_timescale"),
-        p_(prm, "gust_strength") * (1 + 2 * storm),
-        k1,
-    )
-    turb = ou(s.turb, 0.4, p_(prm, "turbulence") * (1 + 2 * storm), k2)
-    updraft = ou(s.updraft, 6.0, p_(prm, "updraft") * (1 + storm), k3)
+    gust, turb, updraft = atmosphere.advance_weather(s, _param(s.params), key, dt)
     return s._replace(gust=gust, turb=turb, updraft=updraft)
 
 
@@ -331,35 +274,13 @@ class AeroLoads(NamedTuple):
     fins_torque: jax.Array  # (3,)
 
 
-def smoothstep(x: jax.Array) -> jax.Array:
-    """0 below 0, 1 above 1, an S-curve between."""
-    x = jnp.clip(x, 0.0, 1.0)
-    return x * x * (3 - 2 * x)
-
-
-def drag_rise(mach: jax.Array) -> jax.Array:
-    """Body drag relative to subsonic: it climbs 60% through the transonic range, M 0.75 to 1.1."""
-    return 1 + 0.6 * smoothstep((mach - 0.75) / 0.35)
-
-
-def fin_choke(mach: jax.Array) -> jax.Array:
-    """Grid fin effectiveness relative to subsonic: the cells choke near Mach 1 and lose half their bite."""
-    return 1 - 0.5 * smoothstep((mach - 0.75) / 0.15) * (1 - smoothstep((mach - 1.1) / 0.2))
-
-
-def crossflow_rise(mach_cross: jax.Array) -> jax.Array:
-    """A cylinder's crossflow drag relative to subsonic, by crossflow Mach number: it climbs half again from
-    Mc 0.4 to 1 (Jorgensen, NASA TR R-474, fig. 3)."""
-    return 1 + 0.5 * smoothstep((mach_cross - 0.4) / 0.6)
+smoothstep, drag_rise, fin_choke = world_aero.smoothstep, world_aero.drag_rise, world_aero.fin_choke
+crossflow_rise = world_aero.crossflow_rise
 
 
 def fin_lift(alpha: jax.Array, stall: jax.Array) -> jax.Array:
-    """Lift of a grid fin at angle of attack `alpha` (rad), 1 at full deflection: linear up to `stall`,
-    then it drops to 60% within a few degrees and fades towards broadside."""
-    slope = 1 / FIN_MAX_DEFLECTION
-    beyond = jnp.abs(alpha) - stall
-    post = slope * stall * (0.6 + 0.4 * jnp.exp(-beyond / FIN_STALL_FALLOFF)) * jnp.maximum(jnp.cos(beyond), 0.0)
-    return jnp.where(beyond <= 0, slope * alpha, jnp.sign(alpha) * post)
+    """Lift of a grid fin at angle of attack `alpha` (rad), 1 at full deflection (packages/sim gridFinLift)."""
+    return world_aero.grid_fin_lift(alpha, stall, FIN_MAX_DEFLECTION, FIN_STALL_FALLOFF)
 
 
 def aerodynamics(
@@ -391,27 +312,10 @@ def aerodynamics(
     shield = PLUME_SHIELD * (1 - jnp.exp(-thrust_coefficient / PLUME_THRUST_SCALE)) * from_base
     axial_area = cd * AXIAL_AREA * (1 - shield) + LEG_DRAG_AREA * legs * drag_rise(mach)
     axial = -0.5 * air * axial_area * speed * v_air_b[2]
-    # Side load, the slender-body model. Potential-flow lift at the leading end (the engine end falling engine
-    # first, the top climbing): -rho * A_base * |axial airspeed| * (its sideways airspeed) * cos(alpha / 2), which is
-    # Jorgensen's q * A_base * sin(2 alpha) * cos(alpha / 2). Crossflow drag on each slice:
-    # -1/2 rho * eta * Cdc * diameter * length * |u| u for its own sideways airspeed u, the stage's turning included,
-    # so turning through the air is damped by the same physics.
-    lead = jnp.array([-cx, -cy, jnp.where(v_air_b[2] < 0, 0.0, LENGTH) - h])
-    v_lead = v_air_b + jnp.cross(omega_b, lead)
-    cos_alpha = jnp.abs(v_air_b[2]) / speed
-    potential = -air * BASE_AREA * jnp.abs(v_air_b[2]) * jnp.sqrt((1 + cos_alpha) / 2)
-    f_lead = jnp.array([potential * v_lead[0], potential * v_lead[1], 0.0])
-    dz = LENGTH / SLICES
-    r = jnp.stack([jnp.full(SLICES, -cx), jnp.full(SLICES, -cy), (jnp.arange(SLICES) + 0.5) * dz - h], axis=1)
-    v = v_air_b + jnp.cross(omega_b, r)
-    u = jnp.sqrt(v[:, 0] ** 2 + v[:, 1] ** 2)
-    c = -0.5 * air * CROSSFLOW_FACTOR * CROSSFLOW_DRAG * crossflow_rise(u / sound) * (2 * RADIUS) * dz * u
-    f_slices = jnp.stack([c * v[:, 0], c * v[:, 1], jnp.zeros(SLICES)], axis=1)
-    drag_b = jnp.array([0.0, 0.0, axial]) + f_lead + f_slices.sum(axis=0)
-    drag_torque = (
-        jnp.cross(jnp.array([-cx, -cy, 0.0]), jnp.array([0.0, 0.0, axial]))
-        + jnp.cross(lead, f_lead)
-        + jnp.cross(r, f_slices).sum(axis=0)
+    # Side load: the slender-body model, potential-flow lift at the leading end plus crossflow drag slice by slice
+    # (hoverslam_world.aerodynamics.slender_body).
+    drag_b, drag_torque = world_aero.slender_body(
+        v_air_b, omega_b, air, sound, axial, h, com_xy, LENGTH, 2 * RADIUS, BASE_AREA, CROSSFLOW_FACTOR, CROSSFLOW_DRAG
     )
 
     # Grid fins meet the air as it passes them, the stage's turning included. Each pair meets it at its

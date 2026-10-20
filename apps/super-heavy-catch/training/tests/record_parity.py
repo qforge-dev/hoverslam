@@ -1,7 +1,7 @@
 """Record deterministic flights of the Python physics in float64 for the simulator's parity test
 (tests/parity.test.ts), which flies them again in the TypeScript simulator and compares every step.
 
-    PYTHONPATH=.:../../../packages/rl uv run python tests/record_parity.py
+    PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python tests/record_parity.py
 
 Every random process is off (tests/world.py's QUIET), so what is left is the physics: 13 engines lighting and
 throttling, gimbal and roll gimbal, four grid fins through the transonic range, two sloshing tanks, sheared and

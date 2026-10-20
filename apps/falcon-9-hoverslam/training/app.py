@@ -12,13 +12,23 @@ viewer with `bun run fetch NAME-AGENT` (in apps/falcon-9-hoverslam).
 """
 
 import asyncio
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from labqoat import Artifact, Checkpoint, Resources, RunContext, compute
 
-image = compute.Image.debian_slim(python_version="3.13").uv_sync(".")
+# Where the shared world physics (packages/world) is: in the image, and in this checkout.
+for _path in ("/opt/hoverslam", str(Path(__file__).resolve().parents[3] / "packages" / "world")):
+    if Path(_path).is_dir() and _path not in sys.path:
+        sys.path.insert(0, _path)
+
+image = (
+    compute.Image.debian_slim(python_version="3.13")
+    .uv_sync(".")
+    .add_local_dir("../../../packages/world/hoverslam_world", "/opt/hoverslam/hoverslam_world", ignore=("__pycache__",))
+)
 app = compute.App("labqoat-rl-rocket", image=image)
 flights = compute.Volume("rocket-flights")
 
