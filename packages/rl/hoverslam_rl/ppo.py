@@ -4,7 +4,7 @@ The critic has two heads: the usual value, and the model's own estimate of the c
 ("confidence"), which the viewer shows live.
 """
 
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import jax
 import jax.numpy as jnp
@@ -308,10 +308,10 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
                 # which knocks a trained network (a continued model) off its peak.
                 warmup = jnp.minimum(optax.tree_utils.tree_get(opt_state, "count") / WARMUP_UPDATES, 1.0)
                 updates = jax.tree.map(lambda u: -hyper.learning_rate * schedule * warmup * u, updates)
-                params = optax.apply_updates(params, updates)
+                updated = cast(Params, optax.apply_updates(params, updates))
                 # Keep the noise parameter itself in range, so it can always be pulled back from its bound.
-                params = {**params, "log_std": jnp.clip(params["log_std"], *LOG_STD_RANGE)}
-                return (params, opt_state), aux
+                updated = {**updated, "log_std": jnp.clip(updated["log_std"], *LOG_STD_RANGE)}
+                return (updated, opt_state), aux
 
             return jax.lax.scan(minibatch, (params, opt_state), perm)
 
