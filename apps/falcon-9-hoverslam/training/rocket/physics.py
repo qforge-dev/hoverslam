@@ -617,7 +617,9 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
 
     f_feet, t_feet, touching, impacts = jax.vmap(foot)(FEET)
     force = force + f_feet.sum(0)
-    torque_b = torque_b + t_feet.sum(0)
+    # Foot friction does not twist the stage about its own axis: that spin is left out of the feet's sliding speed
+    # (above) and damped implicitly below, so a twisting torque here could only pump it up, never resist it.
+    torque_b = torque_b + t_feet.sum(0).at[2].set(0.0)
 
     # Integrate (semi-implicit Euler). Sideways, the sloshing liquid is carried by its spring and damper, not
     # rigidly, so the stage's own sideways inertia leaves it out; along the axis everything moves together.
@@ -627,8 +629,13 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
     acc = gravity_w + rot @ specific
     vel = s.vel + acc * dt
     pos = s.pos + vel * dt
-    omega_dot = (torque_b - jnp.cross(s.omega, inertia * s.omega)) / inertia
-    omega = s.omega + omega_dot * dt
+    # The torques, then the gyroscopic coupling exactly: for a stage symmetric about its axis, the pitch and yaw
+    # rates turn about that axis at (I_axial - I_lateral) / I_lateral times the roll rate. A plain explicit step
+    # overshoots that turn and grows the wobble at high roll rates, until the numbers overflow.
+    omega = s.omega + torque_b / inertia * dt
+    turn = (inertia[2] - inertia[0]) / inertia[0] * s.omega[2] * dt
+    c, sn = jnp.cos(turn), jnp.sin(turn)
+    omega = jnp.array([c * omega[0] - sn * omega[1], sn * omega[0] + c * omega[1], omega[2]])
     contacts = touching.sum().astype(prm.dtype)
     omega = omega.at[2].multiply(jnp.exp(-dt * 8.0 * friction * contacts / 4))
     quat = s.quat + 0.5 * quat_mul(s.quat, jnp.concatenate([jnp.zeros(1), omega])) * dt

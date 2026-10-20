@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { col, quatToMat } from "@hoverslam/sim";
 import {
-  ambientPressure, BODY, CONTROL_DT, DECK_HEIGHT, deckAt, engineThrust, inertiaOf, MAX_TIME, massFlow, Outcome,
+  ambientPressure, BODY, CONTROL_DT, DECK_HEIGHT, deckAt, engineThrust, inertiaOf, MAX_SPIN, MAX_TIME, massFlow, Outcome,
 } from "../src/sim/droneship";
 import { action, FLAT_AIR, Flight, heightAboveDeck, quiet, tiltedX, UPRIGHT, VACUUM } from "./world";
 
@@ -222,6 +222,37 @@ describe("steering", () => {
     const spin = [...f.s.omega];
     f.fly(1, { rcs: [1, 1, 1] });
     for (let i = 0; i < 3; i++) expect(Math.abs(f.s.omega[i]!)).toBeCloseTo(Math.abs(spin[i]!), 2);
+  });
+});
+
+describe("numerical safety", () => {
+  test("a fast roll does not grow the wobble", () => {
+    // Torque-free, the pitch/yaw rates only turn about the axis: their size stays put, even at a fast roll.
+    const f = new Flight(quiet(VACUUM), { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT, omega: [0.05, 0, 9] }).fly(2);
+    expect(Math.hypot(f.s.omega[0], f.s.omega[1]) / 0.05).toBeCloseTo(1, 3);
+    expect(f.s.omega[2] / 9).toBeCloseTo(1, 4);
+  });
+
+  test("spinning faster than a stage survives is lost", () => {
+    const f = new Flight(quiet(VACUUM), { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT, omega: [0, 0, MAX_SPIN + 1] }).fly(CONTROL_DT);
+    expect(f.s.outcome).toBe(Outcome.LOST);
+  });
+
+  test("foot friction does not spin the stage up", () => {
+    const P = quiet();
+    const quat = tiltedX((8 * Math.PI) / 180);
+    const f = new Flight(P, { pos: [0, 0, heightAboveDeck(P, quat, 0.05, 500)], vel: [3, -2, -1], quat, fuel: 500, legs: 1, omega: [0, 0, 2] });
+    let peak = 0;
+    f.fly(2, {}, (g) => (peak = Math.max(peak, Math.abs(g.s.omega[2]))));
+    expect(peak).toBeLessThanOrEqual(2 + 1e-3);
+  });
+
+  test("a state gone non-finite ends the attempt, and nothing non-finite reaches the flight computer", () => {
+    const f = new Flight(quiet(), { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT });
+    f.s.omega = [Number.NaN, 0, 0];
+    const obs = f.sim.step(f.s, action(), f.P);
+    expect(f.s.outcome).toBe(Outcome.LOST);
+    expect(obs.every(Number.isFinite)).toBe(true);
   });
 });
 

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from rocket import env, physics
-from rocket.params import INDEX
+from rocket.params import INDEX, columns
 from tests.world import FLAT_AIR, HIGH, UPRIGHT, VACUUM, Flight, height_above_deck, quiet, tilted_x
 
 G0 = 9.80665
@@ -262,6 +262,68 @@ def test_cold_gas_thrusters_turn_it_until_the_gas_runs_out():
     assert (spin > 0).all()
     f.fly(1, rcs=(1, 1, 1))
     assert np.abs(vec(f.s.omega)) == pytest.approx(np.abs(spin), abs=0.01)
+
+
+# ---------------------------------------------------------------- numerical safety
+
+
+def test_a_fast_roll_does_not_grow_the_wobble():
+    """Torque-free, the pitch/yaw rates only turn about the axis: their size stays put, even at a fast roll."""
+    f = Flight(quiet(**VACUUM), pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT, omega=(0.05, 0.0, 9.0)).fly(2)
+    assert float(np.hypot(*vec(f.s.omega[:2]))) == pytest.approx(0.05, rel=1e-3)
+    assert float(f.s.omega[2]) == pytest.approx(9.0, rel=1e-4)
+
+
+def test_spinning_faster_than_a_stage_survives_is_lost():
+    f = Flight(quiet(**VACUUM), pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT, omega=(0.0, 0.0, env.MAX_SPIN + 1)).fly(DT)
+    assert f.outcome == env.LOST
+
+
+def test_foot_friction_does_not_spin_the_stage_up():
+    P = quiet()
+    quat = tilted_x(math.radians(8))
+    f = Flight(P, pos=on_deck(P, quat), vel=(3, -2, -1), quat=quat, fuel=500, legs=1.0, omega=(0, 0, 2.0))
+    peak = 0.0
+    for _ in range(40):
+        peak = max(peak, abs(float(f.fly(DT).s.omega[2])))
+    assert peak <= 2.0 + 1e-3
+
+
+def test_nothing_non_finite_leaves_an_environment():
+    P = quiet()
+    e, _ = env.place(P, pos=jnp.array(HIGH), vel=jnp.zeros(3), quat=jnp.array(UPRIGHT))
+    broken = e._replace(world=e.world._replace(omega=jnp.array([jnp.nan, 0.0, 0.0])))
+    e2, obs, reward, info = env.step(broken, jnp.zeros(env.ACTION_SIZE), jax.random.PRNGKey(0))
+    assert int(e2.outcome) == env.LOST
+    assert bool(jnp.all(jnp.isfinite(obs))) and bool(jnp.isfinite(reward)) and bool(jnp.all(jnp.isfinite(info)))
+
+
+def test_extreme_states_and_controls_stay_finite():
+    """Any attitude, fast tumbling, 120 m/s in any direction, touching down at odd angles, bang-bang controls."""
+    n, steps = 256, 300
+    ks = jax.random.split(jax.random.PRNGKey(5), 8)
+    table = jnp.asarray(columns())
+    prm = jax.vmap(lambda k: env.sample_params(k, table, jnp.float32(1.0)))(jax.random.split(ks[0], n))
+    q = jax.random.normal(ks[1], (n, 4))
+    q = q / jnp.linalg.norm(q, axis=1, keepdims=True)
+    omega = jax.random.normal(ks[2], (n, 3)) * jnp.array([1.5, 1.5, 3.0])
+    vel = jax.random.normal(ks[3], (n, 3)) * 12.0
+    pos = jnp.concatenate([jax.random.normal(ks[4], (n, 2)) * 20, 18 + jax.random.uniform(ks[5], (n, 1)) * 10], 1)
+    legs = (jax.random.uniform(ks[6], (n,)) < 0.7).astype(jnp.float32)
+    envs, _ = jax.vmap(lambda p, x, v, qq, w, lg: env.place(p, x, v, qq, w, legs=lg))(prm, pos, vel, q, omega, legs)
+
+    @jax.jit
+    def fly(envs):
+        def body(envs, i):
+            u = jax.random.uniform(jax.random.fold_in(ks[7], i), (n, env.ACTION_SIZE), minval=-1.0, maxval=1.0)
+            new, *_ = jax.vmap(env.step)(envs, jnp.sign(u), jax.random.split(jax.random.fold_in(ks[7], i), n))
+            return new, None
+
+        return jax.lax.scan(body, envs, jnp.arange(steps))[0]
+
+    world = fly(envs).world
+    for name in ("pos", "vel", "quat", "omega"):
+        assert bool(jnp.all(jnp.isfinite(getattr(world, name)))), name
 
 
 # ---------------------------------------------------------------- legs, thrusters and sensors
