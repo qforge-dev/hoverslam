@@ -42,6 +42,10 @@ class Hyper(NamedTuple):
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
 PROBE_ATTEMPTS = 500  # probe attempts that end before a curriculum dial is judged
+# The start dial leads: no other dial may be more than this above it. The start decides how much everything else
+# matters (from a short, slow drop, wind, waves and faults barely have time to act), so other dials raced to the top
+# while starts were easy, and a start probe then had to cope with everything at full strength at once.
+DIAL_LEAD = 0.25
 
 HYPER_DEFAULTS = {
     "learning_rate": 3e-4,
@@ -196,7 +200,8 @@ def update_dials(
     """The curriculum dials after a rollout: (levels, probe counts). Each dial is judged on its own probes alone,
     attempts with its group a notch above its level and every other group at or below theirs, once PROBE_ATTEMPTS
     of them have ended: up a step when more than `threshold` of them land, down half a step when landings fall
-    well short (below threshold - 0.15), so a pilot the conditions outran can recover instead of collapsing."""
+    well short (below threshold - 0.15), so a pilot the conditions outran can recover instead of collapsing. The
+    start dial leads: the others stay within DIAL_LEAD above it."""
     groups = jnp.arange(levels.shape[0])
     mine = done[..., None] & (probe[..., None] == groups)
     ended = mine.reshape(-1, levels.shape[0]).sum(0)
@@ -208,6 +213,8 @@ def update_dials(
     down = judged & (rate < threshold - 0.15)
     levels = jnp.where(up, jnp.minimum(levels + step, 1.0), levels)
     levels = jnp.where(down, jnp.maximum(levels - 0.5 * step, 0.0), levels)
+    start = E.CURRICULUM.index("start")
+    levels = jnp.where(groups == start, levels, jnp.minimum(levels, levels[start] + DIAL_LEAD))
     return levels, jnp.where(judged[:, None], 0.0, probes)
 
 
