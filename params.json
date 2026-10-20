@@ -1,0 +1,682 @@
+[
+ {
+  "name": "gravity",
+  "group": "planet",
+  "unit": "m/s\u00b2",
+  "nominal": 9.81,
+  "easy": 9.81,
+  "lo": 9.81,
+  "hi": 9.81,
+  "help": "Surface gravity (Earth 9.81, Mars 3.71, Moon 1.62)"
+ },
+ {
+  "name": "air_density",
+  "group": "planet",
+  "unit": "kg/m\u00b3",
+  "nominal": 1.225,
+  "easy": 1.225,
+  "lo": 1.05,
+  "hi": 1.35,
+  "help": "Air density at sea level"
+ },
+ {
+  "name": "scale_height",
+  "group": "planet",
+  "unit": "m",
+  "nominal": 8500,
+  "easy": 8500,
+  "lo": 7000,
+  "hi": 9500,
+  "help": "How fast the air thins with altitude"
+ },
+ {
+  "name": "wind_speed",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 20,
+  "help": "Mean wind 10 m above the sea"
+ },
+ {
+  "name": "wind_direction",
+  "group": "wind",
+  "unit": "deg",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 360,
+  "help": "Where the wind blows towards"
+ },
+ {
+  "name": "wind_shear",
+  "group": "wind",
+  "unit": "-",
+  "nominal": 0.14,
+  "easy": 0.14,
+  "lo": 0.08,
+  "hi": 0.3,
+  "help": "Power-law exponent: how much stronger wind gets aloft"
+ },
+ {
+  "name": "wind_veer",
+  "group": "wind",
+  "unit": "deg/km",
+  "nominal": 0,
+  "easy": 0,
+  "lo": -40,
+  "hi": 40,
+  "help": "How much the wind direction turns per km of altitude"
+ },
+ {
+  "name": "gust_strength",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 9,
+  "help": "Spread of slow horizontal gusts"
+ },
+ {
+  "name": "gust_timescale",
+  "group": "wind",
+  "unit": "s",
+  "nominal": 3,
+  "easy": 3,
+  "lo": 1,
+  "hi": 8,
+  "help": "How long a gust lasts"
+ },
+ {
+  "name": "turbulence",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 3,
+  "help": "Fast, small 3D buffeting"
+ },
+ {
+  "name": "updraft",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 4,
+  "help": "Spread of slow vertical air currents"
+ },
+ {
+  "name": "microburst_chance",
+  "group": "wind",
+  "unit": "-",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.3,
+  "help": "Chance of a violent downdraft during the descent"
+ },
+ {
+  "name": "microburst_strength",
+  "group": "wind",
+  "unit": "m/s",
+  "nominal": 12,
+  "easy": 12,
+  "lo": 6,
+  "hi": 25,
+  "help": "Downdraft speed at the core of a microburst"
+ },
+ {
+  "name": "storm",
+  "group": "weather",
+  "unit": "0-1",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 1,
+  "help": "Master knob: scales gusts, turbulence, waves and rain"
+ },
+ {
+  "name": "rain",
+  "group": "weather",
+  "unit": "0-1",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 1,
+  "help": "Wet deck (less friction) and noisier sensors"
+ },
+ {
+  "name": "wave_height",
+  "group": "sea",
+  "unit": "m",
+  "nominal": 0.5,
+  "easy": 0,
+  "lo": 0,
+  "hi": 5,
+  "help": "Significant height of wind waves"
+ },
+ {
+  "name": "wave_period",
+  "group": "sea",
+  "unit": "s",
+  "nominal": 8,
+  "easy": 8,
+  "lo": 5,
+  "hi": 12,
+  "help": "Period of wind waves"
+ },
+ {
+  "name": "wave_direction",
+  "group": "sea",
+  "unit": "deg",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 360,
+  "help": "Direction waves travel, relative to the ship's bow"
+ },
+ {
+  "name": "swell_height",
+  "group": "sea",
+  "unit": "m",
+  "nominal": 0.3,
+  "easy": 0,
+  "lo": 0,
+  "hi": 3,
+  "help": "Height of long ocean swell"
+ },
+ {
+  "name": "swell_period",
+  "group": "sea",
+  "unit": "s",
+  "nominal": 14,
+  "easy": 14,
+  "lo": 10,
+  "hi": 20,
+  "help": "Period of the swell"
+ },
+ {
+  "name": "ship_roll_period",
+  "group": "sea",
+  "unit": "s",
+  "nominal": 5.5,
+  "easy": 5.5,
+  "lo": 4,
+  "hi": 9,
+  "help": "Natural roll period: a wide, flat barge is stiff and follows the wave slope"
+ },
+ {
+  "name": "ship_heave_period",
+  "group": "sea",
+  "unit": "s",
+  "nominal": 5,
+  "easy": 5,
+  "lo": 4,
+  "hi": 8,
+  "help": "Natural heave and pitch period of the barge"
+ },
+ {
+  "name": "ship_damping",
+  "group": "sea",
+  "unit": "-",
+  "nominal": 0.35,
+  "easy": 0.45,
+  "lo": 0.2,
+  "hi": 0.5,
+  "help": "How quickly the barge stops rocking (radiation and viscous damping)"
+ },
+ {
+  "name": "ship_drift",
+  "group": "sea",
+  "unit": "m/s",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 1.5,
+  "help": "Steady drift of the droneship"
+ },
+ {
+  "name": "ship_station_error",
+  "group": "sea",
+  "unit": "m",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 5,
+  "help": "How far the ship wanders while holding position"
+ },
+ {
+  "name": "deck_half_width",
+  "group": "sea",
+  "unit": "m",
+  "nominal": 26,
+  "easy": 30,
+  "lo": 20,
+  "hi": 30,
+  "help": "Half the deck's width (its length is 1.75x)"
+ },
+ {
+  "name": "deck_friction",
+  "group": "sea",
+  "unit": "-",
+  "nominal": 0.8,
+  "easy": 0.8,
+  "lo": 0.4,
+  "hi": 1,
+  "help": "Friction between landing feet and the dry deck"
+ },
+ {
+  "name": "dry_mass",
+  "group": "booster",
+  "unit": "kg",
+  "nominal": 25600,
+  "easy": 25600,
+  "lo": 23500,
+  "hi": 27500,
+  "help": "Empty booster mass"
+ },
+ {
+  "name": "fuel_mass",
+  "group": "booster",
+  "unit": "kg",
+  "nominal": 5000,
+  "easy": 7000,
+  "lo": 3200,
+  "hi": 7000,
+  "help": "Propellant left at the start"
+ },
+ {
+  "name": "com_height",
+  "group": "booster",
+  "unit": "m",
+  "nominal": 15,
+  "easy": 15,
+  "lo": 13,
+  "hi": 18,
+  "help": "Centre of mass above the engine"
+ },
+ {
+  "name": "com_offset",
+  "group": "booster",
+  "unit": "m",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.25,
+  "help": "Sideways offset of the centre of mass"
+ },
+ {
+  "name": "slosh_fraction",
+  "group": "booster",
+  "unit": "-",
+  "nominal": 0.25,
+  "easy": 0.1,
+  "lo": 0.1,
+  "hi": 0.4,
+  "help": "Share of the propellant that sloshes"
+ },
+ {
+  "name": "slosh_damping",
+  "group": "booster",
+  "unit": "-",
+  "nominal": 0.03,
+  "easy": 0.08,
+  "lo": 0.01,
+  "hi": 0.08,
+  "help": "Damping of slosh (tank baffles)"
+ },
+ {
+  "name": "drag_coefficient",
+  "group": "booster",
+  "unit": "-",
+  "nominal": 0.8,
+  "easy": 0.8,
+  "lo": 0.6,
+  "hi": 1.1,
+  "help": "Body drag coefficient"
+ },
+ {
+  "name": "leg_stiffness",
+  "group": "booster",
+  "unit": "N/m",
+  "nominal": 1500000,
+  "easy": 1500000,
+  "lo": 1000000,
+  "hi": 2200000,
+  "help": "Spring stiffness of each landing leg"
+ },
+ {
+  "name": "leg_damping",
+  "group": "booster",
+  "unit": "N\u00b7s/m",
+  "nominal": 200000,
+  "easy": 200000,
+  "lo": 130000,
+  "hi": 280000,
+  "help": "Shock absorber damping of each leg"
+ },
+ {
+  "name": "leg_deploy_time",
+  "group": "booster",
+  "unit": "s",
+  "nominal": 2.5,
+  "easy": 1.5,
+  "lo": 1.5,
+  "hi": 4,
+  "help": "Time for the landing legs to swing down and lock"
+ },
+ {
+  "name": "leg_max_q",
+  "group": "booster",
+  "unit": "kPa",
+  "nominal": 10,
+  "easy": 40,
+  "lo": 7,
+  "hi": 14,
+  "help": "Dynamic pressure the deployed legs survive"
+ },
+ {
+  "name": "leg_crush_speed",
+  "group": "booster",
+  "unit": "m/s",
+  "nominal": 6,
+  "easy": 8,
+  "lo": 4.5,
+  "hi": 7,
+  "help": "Touchdown speed that crushes the legs"
+ },
+ {
+  "name": "max_thrust",
+  "group": "engine",
+  "unit": "N",
+  "nominal": 854000,
+  "easy": 854000,
+  "lo": 800000,
+  "hi": 935000,
+  "help": "Full thrust of the centre engine"
+ },
+ {
+  "name": "min_throttle",
+  "group": "engine",
+  "unit": "-",
+  "nominal": 0.4,
+  "easy": 0.4,
+  "lo": 0.35,
+  "hi": 0.57,
+  "help": "Lowest throttle: the booster cannot hover"
+ },
+ {
+  "name": "throttle_lag",
+  "group": "engine",
+  "unit": "s",
+  "nominal": 0.25,
+  "easy": 0.15,
+  "lo": 0.1,
+  "hi": 0.6,
+  "help": "Time constant of throttle response"
+ },
+ {
+  "name": "gimbal_range",
+  "group": "engine",
+  "unit": "deg",
+  "nominal": 5,
+  "easy": 6,
+  "lo": 3.5,
+  "hi": 6,
+  "help": "Largest engine deflection"
+ },
+ {
+  "name": "gimbal_rate",
+  "group": "engine",
+  "unit": "deg/s",
+  "nominal": 20,
+  "easy": 30,
+  "lo": 10,
+  "hi": 30,
+  "help": "How fast the engine can swivel"
+ },
+ {
+  "name": "thrust_misalignment",
+  "group": "engine",
+  "unit": "deg",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.5,
+  "help": "Fixed error in where the engine points"
+ },
+ {
+  "name": "isp",
+  "group": "engine",
+  "unit": "s",
+  "nominal": 283,
+  "easy": 283,
+  "lo": 272,
+  "hi": 290,
+  "help": "Specific impulse: thrust per fuel burnt"
+ },
+ {
+  "name": "ignition_delay",
+  "group": "engine",
+  "unit": "s",
+  "nominal": 0.5,
+  "easy": 0.2,
+  "lo": 0.2,
+  "hi": 1.2,
+  "help": "Time from ignition command to thrust"
+ },
+ {
+  "name": "max_ignitions",
+  "group": "engine",
+  "unit": "count",
+  "nominal": 2,
+  "easy": 4,
+  "lo": 1,
+  "hi": 3,
+  "help": "Engine ignitions available: TEA-TEB igniter fluid is limited"
+ },
+ {
+  "name": "thrust_noise",
+  "group": "engine",
+  "unit": "-",
+  "nominal": 0.01,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.04,
+  "help": "Random thrust fluctuation"
+ },
+ {
+  "name": "grid_fin_authority",
+  "group": "controls",
+  "unit": "x",
+  "nominal": 1,
+  "easy": 1.2,
+  "lo": 0.6,
+  "hi": 1.4,
+  "help": "Grid fin effectiveness"
+ },
+ {
+  "name": "fin_rate",
+  "group": "controls",
+  "unit": "1/s",
+  "nominal": 3,
+  "easy": 4,
+  "lo": 1.5,
+  "hi": 4,
+  "help": "How fast the fins reach their commanded angle"
+ },
+ {
+  "name": "fin_stall_angle",
+  "group": "controls",
+  "unit": "deg",
+  "nominal": 22,
+  "easy": 26,
+  "lo": 16,
+  "hi": 28,
+  "help": "Grid fin angle to the airflow where lift breaks down"
+ },
+ {
+  "name": "rcs_thrust",
+  "group": "controls",
+  "unit": "N",
+  "nominal": 4000,
+  "easy": 5000,
+  "lo": 2000,
+  "hi": 6000,
+  "help": "Cold gas thruster force"
+ },
+ {
+  "name": "rcs_gas",
+  "group": "controls",
+  "unit": "s",
+  "nominal": 30,
+  "easy": 60,
+  "lo": 10,
+  "hi": 60,
+  "help": "Cold gas budget, in seconds of full firing"
+ },
+ {
+  "name": "start_altitude",
+  "group": "start",
+  "unit": "m",
+  "nominal": 2000,
+  "easy": 250,
+  "lo": 500,
+  "hi": 3500,
+  "help": "Height where the landing attempt begins"
+ },
+ {
+  "name": "start_speed",
+  "group": "start",
+  "unit": "m/s",
+  "nominal": 180,
+  "easy": 25,
+  "lo": 60,
+  "hi": 260,
+  "help": "Descent speed at the start"
+ },
+ {
+  "name": "start_offset",
+  "group": "start",
+  "unit": "m",
+  "nominal": 200,
+  "easy": 0,
+  "lo": 0,
+  "hi": 700,
+  "help": "Horizontal distance from the droneship"
+ },
+ {
+  "name": "start_lateral_speed",
+  "group": "start",
+  "unit": "m/s",
+  "nominal": 15,
+  "easy": 0,
+  "lo": 0,
+  "hi": 50,
+  "help": "Horizontal speed at the start"
+ },
+ {
+  "name": "start_tilt",
+  "group": "start",
+  "unit": "deg",
+  "nominal": 3,
+  "easy": 0,
+  "lo": 0,
+  "hi": 12,
+  "help": "Tilt from vertical at the start"
+ },
+ {
+  "name": "start_spin",
+  "group": "start",
+  "unit": "deg/s",
+  "nominal": 1,
+  "easy": 0,
+  "lo": 0,
+  "hi": 5,
+  "help": "Tumble rate at the start"
+ },
+ {
+  "name": "gps_noise",
+  "group": "sensors",
+  "unit": "m",
+  "nominal": 0.5,
+  "easy": 0,
+  "lo": 0,
+  "hi": 4,
+  "help": "Position measurement noise"
+ },
+ {
+  "name": "velocity_noise",
+  "group": "sensors",
+  "unit": "m/s",
+  "nominal": 0.1,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.8,
+  "help": "Velocity measurement noise"
+ },
+ {
+  "name": "attitude_noise",
+  "group": "sensors",
+  "unit": "deg",
+  "nominal": 0.1,
+  "easy": 0,
+  "lo": 0,
+  "hi": 1.2,
+  "help": "Attitude measurement noise"
+ },
+ {
+  "name": "sensor_latency",
+  "group": "sensors",
+  "unit": "s",
+  "nominal": 0.05,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.2,
+  "help": "Delay before measurements reach the computer"
+ },
+ {
+  "name": "gps_dropout",
+  "group": "sensors",
+  "unit": "1/s",
+  "nominal": 0,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.08,
+  "help": "Rate of losing position fixes for a few seconds"
+ },
+ {
+  "name": "gyro_bias",
+  "group": "sensors",
+  "unit": "deg/s",
+  "nominal": 0.05,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.3,
+  "help": "Constant error of the rate gyros, different every flight"
+ },
+ {
+  "name": "accel_bias",
+  "group": "sensors",
+  "unit": "m/s\u00b2",
+  "nominal": 0.02,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.2,
+  "help": "Constant error of the accelerometers, different every flight"
+ },
+ {
+  "name": "actuator_noise",
+  "group": "sensors",
+  "unit": "-",
+  "nominal": 0.01,
+  "easy": 0,
+  "lo": 0,
+  "hi": 0.08,
+  "help": "Noise added to every actuator command"
+ }
+]
