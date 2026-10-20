@@ -27,6 +27,7 @@ class Config(NamedTuple):
     reward_scale: float = 0.1
     max_grad_norm: float = 0.5
     hidden: int = 256
+    curriculum_evidence: int = 0  # probe attempts a slider pools before it is judged (0: CURRICULUM_EVIDENCE)
 
 
 class Hyper(NamedTuple):
@@ -49,8 +50,11 @@ LOG_STD_RANGE = (-3.0, 0.5)
 # of sending the pilot back to the start, where it would unlearn what it had mastered.
 CURRICULUM_FLOOR = 0.8
 DEFAULT_MIX = Mix()
-# Probe attempts a slider needs in an iteration before its level may move.
-CURRICULUM_EVIDENCE = 16
+# Probe attempts a slider pools, over as many iterations as it takes, before its level may move. With the few dozen
+# an iteration brings, chance alone cleared the bar many times a minute (a few iterations run every second): sliders
+# ratcheted up past what the pilot could fly, up to 1 within minutes, and the pilot unlearnt what it had mastered. A
+# thousand attempts measure a success rate to about ±1.5%.
+CURRICULUM_EVIDENCE = 1000
 
 HYPER_DEFAULTS = {
     "learning_rate": 3e-4,
@@ -159,6 +163,8 @@ class TrainState(NamedTuple):
     peak: jax.Array  # (sliders,) the highest level each slider reached
     tags: jax.Array  # (num_envs,) what each environment's attempt is: a probed slider, -1 review, sliders full mission
     ep_return: jax.Array  # running return of each environment's current episode
+    probe_won: jax.Array  # (sliders,) probe attempts that succeeded since each slider was last judged
+    probe_flown: jax.Array  # (sliders,) probe attempts flown since each slider was last judged
 
 
 def make_optimizer(cfg: Config) -> optax.GradientTransformation:
@@ -189,6 +195,8 @@ def init_state(key: jax.Array, cfg: Config, table: jax.Array, task: Task) -> Tra
         peak=jnp.zeros(sliders),
         tags=jnp.full(cfg.num_envs, -1, jnp.int32),
         ep_return=jnp.zeros(cfg.num_envs),
+        probe_won=jnp.zeros(sliders),
+        probe_flown=jnp.zeros(sliders),
     )
 
 
@@ -299,20 +307,28 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         succeeded = success.sum()
         success_rate = succeeded / jnp.maximum(finished, 1)
         # Each slider moves on its own, by how its probe attempts (its level a notch above, the others at theirs)
-        # fare: up once enough succeed, a little down when they fall well short, but never below CURRICULUM_FLOOR of
-        # its peak. The full-mission attempts show how the pilot does on the real thing.
+        # fare, pooled until CURRICULUM_EVIDENCE of them have flown: up when enough succeed, a little down when they
+        # fall well short, but never below CURRICULUM_FLOOR of its peak. Then its count starts again. The
+        # full-mission attempts show how the pilot does on the real thing.
         def rate_of(t):
             mine = done & (tag == t)
             return (mine & (success > 0)).sum() / jnp.maximum(mine.sum(), 1), mine.sum()
 
+        def won_of(t):
+            return (done & (tag == t) & (success > 0)).sum()
+
         probe_rates, probe_counts = jax.vmap(rate_of)(jnp.arange(sliders))
-        enough = probe_counts >= CURRICULUM_EVIDENCE
-        up = enough & (probe_rates > hyper.curriculum_threshold)
-        down = enough & (probe_rates < hyper.curriculum_threshold - 0.15)
+        pooled_won = ts.probe_won + jax.vmap(won_of)(jnp.arange(sliders))
+        pooled_flown = ts.probe_flown + probe_counts
+        judged = pooled_flown >= (cfg.curriculum_evidence or CURRICULUM_EVIDENCE)
+        pooled = pooled_won / jnp.maximum(pooled_flown, 1)
+        up = judged & (pooled > hyper.curriculum_threshold)
+        down = judged & (pooled < hyper.curriculum_threshold - 0.1)
         step = hyper.curriculum_step * slider_paces(task)
         difficulty = jnp.where(up, jnp.minimum(ts.difficulty + step, 1.0), ts.difficulty)
         difficulty = jnp.where(down, jnp.maximum(ts.difficulty - 0.5 * step, CURRICULUM_FLOOR * ts.peak), difficulty)
         peak = jnp.maximum(ts.peak, difficulty)
+        pooled_won, pooled_flown = jnp.where(judged, 0.0, pooled_won), jnp.where(judged, 0.0, pooled_flown)
         full_rate, full_count = rate_of(sliders)
         outcomes = jnp.stack([(outcome == code).sum() for code in range(1, len(task.outcomes))]) / jnp.maximum(finished, 1)
         won = (done & (success > 0))[..., None]
@@ -344,6 +360,8 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
             key=key,
             difficulty=difficulty,
             peak=peak,
+            probe_won=pooled_won,
+            probe_flown=pooled_flown,
         )
         return ts, metrics
 

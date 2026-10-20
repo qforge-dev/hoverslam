@@ -64,8 +64,8 @@ def test_an_ended_episode_restarts_and_reports_its_ending():
     assert int(out.env.outcome) == 0  # a fresh one
 
 
-def train_toy(curriculum_step: float, iterations: int = 60, table=TABLE):
-    cfg = ppo.Config(num_envs=64, rollout=32, hidden=32)
+def train_toy(curriculum_step: float, iterations: int = 60, table=TABLE, evidence: int = 16):
+    cfg = ppo.Config(num_envs=64, rollout=32, hidden=32, curriculum_evidence=evidence)
     iteration = ppo.make_iteration(cfg, table, TOY)
     ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table, TOY))(jax.random.split(jax.random.PRNGKey(0), 1))
     hyper = ppo.hyper_stack([{"learning_rate": 1e-3, "curriculum_threshold": 0.3, "curriculum_step": curriculum_step}])
@@ -84,6 +84,16 @@ def test_ppo_learns_the_toy():
 def test_the_curriculum_rises_once_enough_attempts_succeed():
     ts, _ = train_toy(0.05, 20)
     assert float(ts.difficulty[0, 0]) > 0
+
+
+def test_a_slider_pools_its_probes_over_iterations_before_it_moves():
+    # Far more evidence than a few iterations bring: no move on chance, however lucky the first probes were.
+    ts, _ = train_toy(0.05, 5, evidence=100_000)
+    assert float(ts.difficulty[0, 0]) == 0
+    assert float(ts.probe_flown[0, 0]) > 0 and float(ts.probe_won[0, 0]) <= float(ts.probe_flown[0, 0])
+    # Once enough have flown, it is judged and its count starts again.
+    ts, _ = train_toy(0.05, 20, evidence=50)
+    assert float(ts.difficulty[0, 0]) > 0 and float(ts.probe_flown[0, 0]) < 50 + 64
 
 
 def test_the_normaliser_tracks_mean_and_variance():
@@ -155,7 +165,7 @@ def test_sliders_move_their_own_parameters():
 def test_a_slider_never_falls_below_most_of_its_peak():
     from hoverslam_rl.ppo import CURRICULUM_FLOOR
 
-    cfg = ppo.Config(num_envs=64, rollout=32, hidden=32)
+    cfg = ppo.Config(num_envs=64, rollout=32, hidden=32, curriculum_evidence=16)
     iteration = ppo.make_iteration(cfg, jnp.array([[2.0, 2.0, 2.0]]), TOY)  # always far off: probes mostly fail
     ts = jax.vmap(lambda k: ppo.init_state(k, cfg, TABLE, TOY))(jax.random.split(jax.random.PRNGKey(0), 1))
     ts = ts._replace(difficulty=jnp.full((1, 1), 0.5), peak=jnp.full((1, 1), 0.5))
