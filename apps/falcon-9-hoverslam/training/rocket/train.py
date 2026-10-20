@@ -45,6 +45,9 @@ class Settings:
     log_every: int = 5
     ranges: dict[str, list[float]] = field(default_factory=dict)
     fixed: dict[str, float] = field(default_factory=dict)
+    # Practice on weak spots: FOCUS_SHARE of new attempts draw one of FOCUS's parameters from its given hard range.
+    focus: dict[str, list[float]] = field(default_factory=dict)
+    focus_share: float = 0.0
 
 
 @dataclass
@@ -126,8 +129,10 @@ def load_warm_start(run_dir: Path, exam_name: str, log_std: np.ndarray | None) -
         net: [{"w": jnp.asarray(parts[f"{net}.{i}.w"]), "b": jnp.asarray(parts[f"{net}.{i}.b"])} for i in range(3)]
         for net in ("actor", "critic")
     }
-    # Without the trained noise, -2.2 holds a trained model's level; the -1.0 a fresh network starts from adds
-    # so much noise that continued training first unlearns its landings.
+    # The noise the exam file saved; otherwise -2.2, which holds a trained model's level (the -1.0 a fresh network
+    # starts from adds so much noise that continued training first unlearns its landings).
+    if log_std is None and "log_std" in parts:
+        log_std = np.asarray(parts["log_std"])
     params["log_std"] = jnp.asarray(log_std if log_std is not None else np.full(E.ACTION_SIZE, -2.2), jnp.float32)
     return WarmStart(
         params,
@@ -170,7 +175,8 @@ def run(
         )
         for d, label, v in zip(agent_dirs(out, labels), labels, variants)
     ]
-    iteration_fn = ppo.make_iteration(cfg, table)
+    focus = E.make_focus(settings.focus, settings.focus_share) if settings.focus and settings.focus_share > 0 else None
+    iteration_fn = ppo.make_iteration(cfg, table, focus)
     exam_fn = exam.make_exam(population=True)
     exam_table = exam.scenario_params()
     batch = cfg.num_envs * cfg.rollout

@@ -88,6 +88,12 @@ export const droneshipMission: Mission<DroneshipFrame, DroneshipState, Droneship
   // The planet choice is hidden for now, and with it the Mars exam.
   hiddenScenarios: new Set(["mars"]),
   supercutScenario: "calm",
+  // From the deck centre (three's frame, y up): on the bow corner 6 m above the deck, and on a support boat
+  // about 400 m off, 4 m above the water.
+  siteCameras: {
+    site: { label: "Deck", offset: [40, 6, -22], frame: 150 },
+    far: { label: "Boat", offset: [-320, 1, 260], frame: 120 },
+  },
 
   createVehicle: (parent, options) => new Falcon9Model(parent, options),
   createSite: (environment) => new DroneshipSite(environment),

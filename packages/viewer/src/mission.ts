@@ -6,6 +6,7 @@ import type * as THREE from "three";
 import type { MilestoneBook, MilestoneKind, SuccessWords } from "@hoverslam/data";
 import type { CoreFrame, Simulator } from "@hoverslam/sim";
 import type { Sound } from "./audio";
+import type { SiteCameras } from "./cameras";
 import type { Surface } from "./effects";
 import type { Environment, WorldLook } from "./environment";
 import type { Particles } from "./particles";
@@ -125,6 +126,8 @@ export interface Mission<F extends CoreFrame, S, P extends ParamValues> {
   readonly hiddenScenarios: ReadonlySet<string>;
   /** The scenario the supercut prefers. */
   readonly supercutScenario: string;
+  /** The landing site's two cameras (keys 3 and 4); standard ones when left out. */
+  readonly siteCameras?: SiteCameras;
   createVehicle(parent: THREE.Object3D, options?: VehicleOptions): VehicleModel<F>;
   createSite(environment: Environment): LandingSite<F>;
   /** How a scenario looks. */

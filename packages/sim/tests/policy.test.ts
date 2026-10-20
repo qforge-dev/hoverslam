@@ -37,6 +37,12 @@ describe("policy", () => {
     expect(Policy.pilotParameters(layout)).toBe(3 * (4 + 2));
   });
 
+  test("ignores tensors it does not use, such as the saved exploration noise", () => {
+    const extended = [...layout, { name: "log_std", shape: [2], offset: values.length }];
+    const withNoise = new Policy(new Float32Array([...values, -2, -2]), extended);
+    expect(withNoise.act([5, -1])).toEqual(policy.act([5, -1]));
+  });
+
   test("names a missing tensor", () => {
     expect(() => new Policy(new Float32Array(2), layout.slice(0, 2)).act([0, 0])).toThrow("Policy file lacks actor.0.w");
   });

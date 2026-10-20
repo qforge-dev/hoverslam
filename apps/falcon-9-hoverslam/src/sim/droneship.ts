@@ -27,6 +27,8 @@ const SLOSH_LENGTH = 1.0;
 const PHYSICS_DT = 0.01;
 const SUBSTEPS = 5;
 export const MAX_TIME = 60.0;
+/** Spinning faster than this (rad/s, about 570 deg/s) a real stage breaks up: the attempt is lost. */
+export const MAX_SPIN = 10.0;
 const LATENCY_SLOTS = 5;
 export const CONTROL_DT = PHYSICS_DT * SUBSTEPS;
 /** The booster as the air sees it. */
@@ -403,7 +405,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     } else if (this.rng.uniform() < P.gps_dropout * CONTROL_DT) s.gpsOut = 1;
     if (!s.gpsOut) s.gpsHold = sub(s.pos, deckAt(s.t, s, P).centre);
     s.outcome = this.judge(s, P);
-    s.buffer.unshift(this.sense(s, P));
+    s.buffer.unshift(this.sense(s, P).map((x) => (Number.isFinite(x) ? x : 0)));
     s.buffer.length = LATENCY_SLOTS;
     const delay = clamp(Math.round(P.sensor_latency / CONTROL_DT), 0, LATENCY_SLOTS - 1);
     return s.buffer[delay] ?? [];
@@ -569,7 +571,10 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       const ft = mul(vt, (-friction * fn) / (norm(vt) + 0.3));
       const f = add(mul(normal, fn), ft);
       force = add(force, f);
-      torque = add(torque, cross(rB, mtv(rot, f)));
+      // Foot friction does not twist the stage about its own axis: that spin is left out of the feet's sliding
+      // speed (above) and damped implicitly below, so a twisting torque here could only pump it up.
+      const footTorque = cross(rB, mtv(rot, f));
+      torque = add(torque, [footTorque[0], footTorque[1], 0]);
       contacts += 1;
       impact = Math.max(impact, Math.max(-vn, 0));
     }
@@ -581,13 +586,12 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     const acc = add([0, 0, -g], mv(rot, specific));
     s.vel = add(s.vel, mul(acc, dt));
     s.pos = add(s.pos, mul(s.vel, dt));
-    const Iw: Vec3 = [inertia[0] * s.omega[0], inertia[1] * s.omega[1], inertia[2] * s.omega[2]];
-    const gyro = cross(s.omega, Iw);
-    s.omega = [
-      s.omega[0] + ((torque[0] - gyro[0]) / inertia[0]) * dt,
-      s.omega[1] + ((torque[1] - gyro[1]) / inertia[1]) * dt,
-      s.omega[2] + ((torque[2] - gyro[2]) / inertia[2]) * dt,
-    ];
+    // The torques, then the gyroscopic coupling exactly: for a stage symmetric about its axis, the pitch and yaw
+    // rates turn about that axis at (I_axial - I_lateral) / I_lateral times the roll rate. A plain explicit step
+    // overshoots that turn and grows the wobble at high roll rates, until the numbers overflow.
+    const w: Vec3 = [s.omega[0] + (torque[0] / inertia[0]) * dt, s.omega[1] + (torque[1] / inertia[1]) * dt, s.omega[2] + (torque[2] / inertia[2]) * dt];
+    const turn = ((inertia[2] - inertia[0]) / inertia[0]) * s.omega[2] * dt;
+    s.omega = [Math.cos(turn) * w[0] - Math.sin(turn) * w[1], Math.sin(turn) * w[0] + Math.cos(turn) * w[1], w[2]];
     s.omega[2] *= Math.exp(-dt * 8 * friction * (contacts / 4));
     const dq = quatMul(s.quat, [0, s.omega[0], s.omega[1], s.omega[2]]);
     const q: Quat = [s.quat[0] + 0.5 * dq[0] * dt, s.quat[1] + 0.5 * dq[1] * dt, s.quat[2] + 0.5 * dq[2] * dt, s.quat[3] + 0.5 * dq[3] * dt];
@@ -654,12 +658,14 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     const overDeck = Math.abs(local[0]) < deck.halfLength + 5 && Math.abs(local[1]) < deck.halfWidth + 5;
     let o: number = Outcome.FLYING;
     if (s.t >= MAX_TIME - 1e-3) o = Outcome.TIMEOUT;
-    if (Math.hypot(rel[0], rel[1]) > 2500 || rel[2] > 6000 || tilt > 1.2) o = Outcome.LOST;
+    if (Math.hypot(rel[0], rel[1]) > 2500 || rel[2] > 6000 || tilt > 1.2 || norm(s.omega) > MAX_SPIN) o = Outcome.LOST;
     if (bottom[2] < seaLevel(bottom[0], bottom[1], s.t, s, P) + 0.3 && !overDeck) o = Outcome.SPLASHED;
     if (s.touched > 0 && tiltToDeck > rad(14)) o = Outcome.TIPPED;
     if (s.impact > P.leg_crush_speed) o = Outcome.CRASHED;
     if (local[2] < 0.5 && overDeck && s.contacts === 0) o = Outcome.CRASHED;
     if (s.settle >= 1.5) o = Outcome.LANDED;
+    // A state the numbers can no longer describe ends the attempt as lost, whatever else it looked like.
+    if (![...s.pos, ...s.vel, ...s.quat, ...s.omega].every(Number.isFinite)) o = Outcome.LOST;
     return o;
   }
 }

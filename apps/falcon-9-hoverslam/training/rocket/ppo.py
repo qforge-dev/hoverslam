@@ -181,13 +181,16 @@ class Transition(NamedTuple):
     landed: jax.Array
 
 
-def make_iteration(cfg: Config, table: jax.Array):
+def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
     """One PPO iteration for a whole population: each agent collects a rollout, then updates.
 
     The returned function takes (TrainState, Hyper) with a leading population axis on both.
     """
     optimizer = make_optimizer(cfg)
-    step_all = jax.vmap(E.step_autoreset, in_axes=(0, 0, 0, None, None))
+    step_all = jax.vmap(
+        lambda env, action, key, table, difficulty: E.step_autoreset(env, action, key, table, difficulty, focus),
+        in_axes=(0, 0, 0, None, None),
+    )
 
     def rollout_step(carry, _):
         ts: TrainState = carry
@@ -286,6 +289,9 @@ def make_iteration(cfg: Config, table: jax.Array):
                 # once, which knocks a trained network (a continued model) off its peak.
                 warmup = jnp.minimum(optax.tree_utils.tree_get(opt_state, "count") / WARMUP_UPDATES, 1.0)
                 updates = jax.tree.map(lambda u: -hyper.learning_rate * schedule * warmup * u, updates)
+                # Never apply a non-finite step: skip it, keeping the network as it was.
+                finite = jnp.all(jnp.array([jnp.all(jnp.isfinite(u)) for u in jax.tree.leaves(updates)]))
+                updates = jax.tree.map(lambda u: jnp.where(finite, u, 0.0), updates)
                 return (optax.apply_updates(params, updates), opt_state), aux
 
             return jax.lax.scan(minibatch, (params, opt_state), perm)

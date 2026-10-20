@@ -203,7 +203,8 @@ class Runner:
             stop = start + self.chunk
             parts.append(self._fly(params, norm, jnp.asarray(self._table[start:stop]), self._keys[start:stop]))
         n = self.suite.attempts
-        return tuple(np.concatenate([np.asarray(p[i]) for p in parts])[:n] for i in range(3))  # type: ignore[return-value]
+        outcome, success, info = (np.concatenate([np.asarray(p[i]) for p in parts])[:n] for i in range(3))
+        return outcome, success, info
 
 
 def exam_score(e: dict[str, Any], inside: list[str], key: str) -> float:

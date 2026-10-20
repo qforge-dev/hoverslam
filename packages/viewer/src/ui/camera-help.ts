@@ -3,12 +3,15 @@
 
 import { byId, isTyping, store } from "../dom";
 
-export type CameraHelpKind = "drone" | "swarm" | "free";
+export type CameraHelpKind = "drone" | "swarm" | "free" | "site" | "far" | "bird";
 
 const CONTROLS: Record<CameraHelpKind, [title: string, rows: [keys: string, what: string][], note: string]> = {
   drone: ["Drone camera", [["Drag", "orbit the booster"], ["Scroll", "zoom"], ["A D", "circle around"], ["W S", "closer / farther"], ["Q E", "lower / higher"]], "Left alone, it slowly circles."],
   swarm: ["Supercut camera", [["Drag", "move around the ship"], ["Scroll", "zoom in / out"], ["A D", "circle the ship"], ["W S", "closer / farther"], ["Q E", "lower / higher"], ["Double-click", "default shot"]], "Your shot is what gets recorded."],
   free: ["Free camera", [["W A S D", "fly"], ["Q E", "down / up"], ["Shift", "fly faster"], ["Drag", "look around"], ["Scroll", "flying speed"], ["F", "face the booster"]], ""],
+  site: ["Site camera", [["Scroll", "zoom in / out"]], "Stands at the landing site and turns to follow the booster."],
+  far: ["Far camera", [["Scroll", "zoom in / out"]], "A long lens far off, following the booster."],
+  bird: ["Bird's-eye view", [["Scroll", "higher / lower"]], "From above, coming down with the booster."],
 };
 
 const keyChips = (keys: string) => (keys.includes(" ") && keys.length < 9 ? keys.split(" ") : [keys]).map((k) => `<kbd>${k}</kbd>`).join("");
@@ -33,12 +36,14 @@ export class CameraHelp {
     });
   }
 
-  show(kind: CameraHelpKind): void {
+  /** The controls of a camera; `views` are the labels of the views on the number keys, in order. */
+  show(kind: CameraHelpKind, label?: string, views: readonly string[] = ["Drone", "Free"]): void {
     const [title, rows, note] = CONTROLS[kind];
-    this.title.textContent = title;
+    this.title.textContent = label && kind !== "swarm" && kind !== "drone" && kind !== "free" ? `${label} camera` : title;
+    const keys = views.map((_, i) => `<kbd>${i + 1}</kbd>`).join("");
     this.list.innerHTML =
       rows.map(([k, what]) => `<dt>${keyChips(k)}</dt><dd>${what}</dd>`).join("") +
-      `<dt>${keyChips("1 2")}</dt><dd>Drone / Free</dd>` +
+      `<dt>${keys}</dt><dd>${views.join(" / ")}</dd>` +
       (note ? `<div class="note">${note}</div>` : "");
   }
 
