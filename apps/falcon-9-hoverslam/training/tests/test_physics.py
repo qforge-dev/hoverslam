@@ -573,11 +573,12 @@ def test_after_an_attempt_ends_the_next_one_sees_only_its_own_history():
     what a freshly reset attempt sees, nothing of the attempt before."""
     table = jnp.asarray(columns())
     difficulty = jnp.float32(0.5)
+    levels_all = jnp.full(len(env.CURRICULUM), difficulty)
     # A drop straight into the sea beside the ship ends within a few steps.
     P = quiet()
     e, _ = env.place(P, pos=jnp.array([400.0, 0.0, 30.0]), vel=jnp.array([0.0, 0.0, -50.0]), quat=jnp.array(UPRIGHT))
     act = jnp.zeros(env.ACTION_SIZE)
-    step = jax.jit(lambda e, k: env.step_autoreset(e, act, k, table, difficulty))
+    step = jax.jit(lambda e, k: env.step_autoreset(e, act, k, table, levels_all))
     key = jax.random.PRNGKey(5)
     for _ in range(200):
         key, k = jax.random.split(key)
@@ -587,15 +588,12 @@ def test_after_an_attempt_ends_the_next_one_sees_only_its_own_history():
             break
     assert bool(out.done)
     # What reset gives for that key, then stepped by hand alongside.
-    _, k_params, k_reset, k_mix, k_level = jax.random.split(k, 5)
-    mix = jax.random.uniform(k_mix)
-    spread = difficulty * jnp.sqrt(jax.random.uniform(k_level))
-    level = jnp.where(
-        mix < env.FULL_RANGE_SHARE,
-        1.0,
-        jnp.where(mix < env.FULL_RANGE_SHARE + 0.15, jnp.minimum(difficulty + 0.25, 1.0), spread),
-    )
-    fresh, fresh_obs = env.reset(k_reset, env.sample_params(k_params, table, level))
+    _, k_params, k_reset, k_level, k_mission = jax.random.split(k, 5)
+    levels = jnp.full(len(env.CURRICULUM), difficulty)
+    level, _, mission = env.curriculum_levels(k_level, levels)
+    params = env.sample_params(k_params, table, level)
+    params = jnp.where(mission, env.mission_start(k_mission, params), params)
+    fresh, fresh_obs = env.reset(k_reset, params)
     assert np.asarray(out.obs) == pytest.approx(np.asarray(fresh_obs))
     reference = fresh
     for _ in range(30):

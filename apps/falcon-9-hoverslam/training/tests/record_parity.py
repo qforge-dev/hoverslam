@@ -28,7 +28,20 @@ from tests.world import QUIET
 OUT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "python-parity.json"
 STATE_FIELDS = (
     *("t", "pos", "vel", "quat", "omega", "fuel", "rcs_gas", "throttle", "engine_on", "ignite_timer"),
-    *("ignitions_left", "gimbal", "fins", "slosh", "ship", "specific_force", "contacts", "touched", "impact", "side_impact", "touch_tilt", "settle"),
+    *(
+        "ignitions_left",
+        "gimbal",
+        "fins",
+        "slosh",
+        "ship",
+        "specific_force",
+        "contacts",
+        "touched",
+        "impact",
+        "side_impact",
+        "touch_tilt",
+        "settle",
+    ),
     *("legs", "legs_cmd", "legs_broken"),
 )
 WEATHER = {

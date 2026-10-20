@@ -373,6 +373,7 @@ class Recorder:
         params,
         norm,
         worlds=None,
+        levels: dict[str, float] | None = None,
     ):
         name = f"exam_{len(self.index['exams']):04d}"
         flights = np.asarray(frames, dtype=np.float32)
@@ -387,6 +388,7 @@ class Recorder:
                 "steps": steps,
                 "seconds": seconds,
                 "difficulty": difficulty,
+                **({"levels": levels} if levels else {}),
                 "shape": list(flights.shape),
                 "stats": clean(stats),
                 **({"range": clean(worlds)} if worlds else {}),

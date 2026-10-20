@@ -201,7 +201,7 @@ def run(
                 params=params,
                 opt_state=jax.vmap(ppo.make_optimizer(cfg).init)(params),
                 norm=norm,
-                difficulty=jnp.full(count, warm.difficulty, jnp.float32),
+                difficulty=jnp.full((count, len(E.CURRICULUM)), warm.difficulty, jnp.float32),
             )
             progress = Progress(steps=warm.steps, seconds=warm.seconds, next_exam=warm.steps)
             log.info("Continuing from a trained model at %d steps, curriculum %.2f", warm.steps, warm.difficulty)
@@ -238,7 +238,8 @@ def run(
                     iteration=iteration,
                     steps=steps,
                     seconds=seconds,
-                    difficulty=float(difficulty[a]),
+                    difficulty=float(difficulty[a].mean()),
+                    levels={name: float(difficulty[a][g]) for g, name in enumerate(E.CURRICULUM)},
                     frames=frames[a],
                     stats=stats,
                     params=jax.tree.map(lambda x, a=a: x[a], params),
@@ -273,6 +274,12 @@ def run(
             " ".join(f"{x:.2f}" for x in metrics["landing_rate"]),
             " ".join(f"{x:.2f}" for x in metrics["difficulty"]),
         )
+        for a, label in enumerate(labels):
+            log.info(
+                "  %s dials: %s",
+                label,
+                " ".join(f"{name} {float(metrics[f'level_{name}'][a]):.2f}" for name in E.CURRICULUM),
+            )
 
     heads: dict[str, dict[str, float]] = {}
     start = time.time() - progress.seconds
@@ -352,7 +359,9 @@ def main() -> None:
     parser.add_argument(
         "--warm-log-std", type=float, default=None, help="its exploration noise, when no checkpoint holds it"
     )
-    parser.add_argument("--critic-warmup", type=int, default=0, help="a continued model: iterations of critic-only learning")
+    parser.add_argument(
+        "--critic-warmup", type=int, default=0, help="a continued model: iterations of critic-only learning"
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     settings = Settings(

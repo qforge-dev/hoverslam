@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 
 from rocket import physics
-from rocket.params import COUNT, INDEX, INTEGERS
+from rocket.params import COUNT, INDEX, INTEGERS, PARAMS
 from rocket.physics import (
     CONTROL_DT,
     FOOT_DROP,
@@ -52,6 +52,7 @@ class Env(NamedTuple):
     potential: jax.Array
     outcome: jax.Array  # one of the outcome codes
     steps: jax.Array
+    probe: jax.Array  # the curriculum group this attempt probes a notch above its level, -1 for practice
 
 
 class Step(NamedTuple):
@@ -62,16 +63,55 @@ class Step(NamedTuple):
     outcome: jax.Array  # outcome of the episode that just ended (0 if none ended)
     landed_ok: jax.Array  # 1 on a successful landing
     info: jax.Array  # (4,) miss distance, impact speed, fuel left fraction, episode seconds
+    probe: jax.Array  # the curriculum group the attempt that just ended probed, -1 for practice
 
 
-# ---------------------------------------------------------------- sampling
+# ---------------------------------------------------------------- curriculum
+#
+# The world's parameters fall into six groups, each with its own difficulty dial: how the attempt starts (height,
+# speed, offset, tilt, spin), the weather (air, wind, gusts, microbursts, rain), the sea (waves, swell, the ship's
+# motion, the deck), the booster (masses, centre of mass, slosh, drag, legs), the engine and controls (thrust,
+# throttle, gimbal, ignition, grid fins, cold gas) and the sensors (noise, latency, dropouts, bias).
+# Most attempts practise: every group drawn at or below the level the pilot has mastered. A probe raises exactly one
+# group a notch above its level and keeps the others where they are, so what it learns about that group is not
+# lost among others changing too; each dial moves only on its own probes' results (ppo.py).
+
+CURRICULUM = ("start", "weather", "sea", "booster", "engine", "sensors")
+_CURRICULUM_OF = {
+    "start": "start",
+    "planet": "weather",
+    "wind": "weather",
+    "weather": "weather",
+    "sea": "sea",
+    "booster": "booster",
+    "engine": "engine",
+    "controls": "engine",
+    "sensors": "sensors",
+}
+GROUP = jnp.array([CURRICULUM.index(_CURRICULUM_OF[p.group]) for p in PARAMS], jnp.int32)  # each parameter's group
+PROBE_SHARE = 0.5  # of new attempts
+PROBE_AHEAD = 0.25  # how far above its level a probed group is drawn
+# Real missions: once the start dial is up, a share of attempts start as the real thing does (about 2 km up,
+# falling at about 180 m/s, a couple of hundred metres off), in whatever weather and sea the pilot practises.
+MISSION_AFTER = 0.6
+MISSION_SHARE = 0.10
+MISSION_START = {
+    "start_altitude": (1700.0, 2400.0),
+    "start_speed": (160.0, 200.0),
+    "start_offset": (100.0, 300.0),
+    "start_lateral_speed": (5.0, 25.0),
+    "start_tilt": (1.0, 5.0),
+    "start_spin": (0.0, 2.0),
+}
 
 
 def sample_params(key: jax.Array, table: jax.Array, difficulty: jax.Array) -> jax.Array:
-    """Draw one parameter vector: easy + difficulty * (U(lo, hi) - easy)."""
+    """Draw one parameter vector: easy + difficulty * (U(lo, hi) - easy), with one difficulty for every parameter
+    or one per curriculum group (CURRICULUM)."""
     easy, lo, hi = table[:, 0], table[:, 1], table[:, 2]
     u = lo + (hi - lo) * jax.random.uniform(key, (COUNT,))
-    value = easy + difficulty * (u - easy)
+    level = difficulty[GROUP] if jnp.ndim(difficulty) == 1 else difficulty
+    value = easy + level * (u - easy)
     for name in INTEGERS:
         value = value.at[INDEX[name]].set(jnp.round(value[INDEX[name]]))
     return value
@@ -222,6 +262,7 @@ def place(
         potential=potential(world),
         outcome=jnp.zeros((), jnp.int32),
         steps=jnp.zeros((), jnp.int32),
+        probe=jnp.full((), -1, jnp.int32),
     )
     return env, obs
 
@@ -484,12 +525,30 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
         potential=new_potential,
         outcome=outcome,
         steps=steps,
+        probe=env.probe,
     )
     return new_env, obs, reward, info
 
 
-# The share of new attempts drawn from the whole training range, whatever the curriculum's level.
-FULL_RANGE_SHARE = 0.10
+def curriculum_levels(key: jax.Array, levels: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """A new attempt's difficulty per group from the dials' levels: (difficulties, probed group or -1, mission?).
+    Practice draws each group anywhere up to its level, more often near it; a probe raises one group, picked at
+    random, PROBE_AHEAD above its level."""
+    k_probe, k_which, k_spread, k_mission = jax.random.split(key, 4)
+    spread = levels * jnp.sqrt(jax.random.uniform(k_spread, levels.shape))
+    mission = (levels[CURRICULUM.index("start")] >= MISSION_AFTER) & (jax.random.uniform(k_mission) < MISSION_SHARE)
+    probing = (jax.random.uniform(k_probe) < PROBE_SHARE) & ~mission
+    probed = jnp.where(probing, jax.random.randint(k_which, (), 0, levels.shape[0]), -1)
+    ahead = jnp.minimum(levels + PROBE_AHEAD, 1.0)
+    return jnp.where(jnp.arange(levels.shape[0]) == probed, ahead, spread), probed, mission
+
+
+def mission_start(key: jax.Array, params: jax.Array) -> jax.Array:
+    """The start of a real mission, the rest of the world as given."""
+    u = jax.random.uniform(key, (len(MISSION_START),))
+    for (name, (lo, hi)), x in zip(MISSION_START.items(), u):
+        params = params.at[INDEX[name]].set((lo + (hi - lo) * x).astype(params.dtype))
+    return params
 
 
 class Focus(NamedTuple):
@@ -525,25 +584,17 @@ def focus_params(key: jax.Array, params: jax.Array, focus: Focus) -> jax.Array:
 
 
 def step_autoreset(
-    env: Env, action: jax.Array, key: jax.Array, table: jax.Array, difficulty: jax.Array, focus: Focus | None = None
+    env: Env, action: jax.Array, key: jax.Array, table: jax.Array, levels: jax.Array, focus: Focus | None = None
 ) -> Step:
-    """Step, and start a fresh episode with newly drawn parameters when this one ended.
-
-    Each new episode draws its own difficulty: mostly spread from easy up to the curriculum level, so
-    earlier skills keep being practised; sometimes a notch above it, as a preview of what comes next; and
-    sometimes the full range, so the hardest worlds are never out of sight however slowly the curriculum moves.
-    """
-    k_step, k_params, k_reset, k_mix, k_level = jax.random.split(key, 5)
+    """Step, and start a fresh episode with newly drawn parameters when this one ended, its difficulty per
+    curriculum group drawn from the dials' `levels` (curriculum_levels): practice, a probe of one group, or a
+    real mission's start."""
+    k_step, k_params, k_reset, k_level, k_mission = jax.random.split(key, 5)
     env, obs, reward, info = step(env, action, k_step)
     done = env.outcome != FLYING
-    mix = jax.random.uniform(k_mix)
-    spread = difficulty * jnp.sqrt(jax.random.uniform(k_level))
-    episode_difficulty = jnp.where(
-        mix < FULL_RANGE_SHARE,
-        1.0,
-        jnp.where(mix < FULL_RANGE_SHARE + 0.15, jnp.minimum(difficulty + 0.25, 1.0), spread),
-    )
-    params = sample_params(k_params, table, episode_difficulty)
+    difficulty, probed, mission = curriculum_levels(k_level, levels)
+    params = sample_params(k_params, table, difficulty)
+    params = jnp.where(mission, mission_start(k_mission, params), params)
     if focus is not None:
         params = focus_params(jax.random.fold_in(k_params, 1), params, focus)
     fresh, fresh_obs = reset(k_reset, params)
@@ -557,6 +608,7 @@ def step_autoreset(
         potential=pick(fresh.potential, env.potential),
         outcome=pick(fresh.outcome, env.outcome),
         steps=pick(fresh.steps, env.steps),
+        probe=pick(probed, env.probe),
     )
     out_obs = pick(fresh_obs, obs)
     return Step(
@@ -567,4 +619,5 @@ def step_autoreset(
         outcome=env.outcome,
         landed_ok=(env.outcome == LANDED).astype(jnp.float32),
         info=info,
+        probe=env.probe,
     )

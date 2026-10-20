@@ -35,12 +35,13 @@ class Hyper(NamedTuple):
     learning_rate: jax.Array
     entropy: jax.Array
     gamma: jax.Array
-    curriculum_threshold: jax.Array  # raise difficulty when this share of training attempts lands
+    curriculum_threshold: jax.Array  # raise a curriculum dial when this share of its probe attempts lands
     curriculum_step: jax.Array
     lr_decay: jax.Array  # the learning rate eases down to this share of itself by the end of the run (1: constant)
 
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
+PROBE_ATTEMPTS = 500  # probe attempts that end before a curriculum dial is judged
 
 HYPER_DEFAULTS = {
     "learning_rate": 3e-4,
@@ -141,7 +142,8 @@ class TrainState(NamedTuple):
     envs: E.Env
     obs: jax.Array
     key: jax.Array
-    difficulty: jax.Array
+    difficulty: jax.Array  # (len(E.CURRICULUM),) the level of each curriculum dial
+    probes: jax.Array  # (len(E.CURRICULUM), 2) probe attempts finished and landed since each dial was last judged
     ep_return: jax.Array  # running return of each environment's current episode
 
 
@@ -153,7 +155,7 @@ def make_optimizer(cfg: Config) -> optax.GradientTransformation:
 def init_state(key: jax.Array, cfg: Config, table: jax.Array) -> TrainState:
     k_params, k_envs, k_sample, k_next = jax.random.split(key, 4)
     params = init_params(k_params, cfg.hidden)
-    difficulty = jnp.zeros(())
+    difficulty = jnp.zeros(len(E.CURRICULUM))
     prms = jax.vmap(E.sample_params, in_axes=(0, None, None))(
         jax.random.split(k_sample, cfg.num_envs), table, difficulty
     )
@@ -166,6 +168,7 @@ def init_state(key: jax.Array, cfg: Config, table: jax.Array) -> TrainState:
         obs=obs,
         key=k_next,
         difficulty=difficulty,
+        probes=jnp.zeros((len(E.CURRICULUM), 2)),
         ep_return=jnp.zeros(cfg.num_envs),
     )
 
@@ -179,6 +182,33 @@ class Transition(NamedTuple):
     reward: jax.Array
     done: jax.Array
     landed: jax.Array
+
+
+def update_dials(
+    levels: jax.Array,
+    probes: jax.Array,
+    done: jax.Array,
+    outcome: jax.Array,
+    probe: jax.Array,
+    threshold: jax.Array,
+    step: jax.Array,
+) -> tuple[jax.Array, jax.Array]:
+    """The curriculum dials after a rollout: (levels, probe counts). Each dial is judged on its own probes alone,
+    attempts with its group a notch above its level and every other group at or below theirs, once PROBE_ATTEMPTS
+    of them have ended: up a step when more than `threshold` of them land, down half a step when landings fall
+    well short (below threshold - 0.15), so a pilot the conditions outran can recover instead of collapsing."""
+    groups = jnp.arange(levels.shape[0])
+    mine = done[..., None] & (probe[..., None] == groups)
+    ended = mine.reshape(-1, levels.shape[0]).sum(0)
+    landed = (mine & (outcome == E.LANDED)[..., None]).reshape(-1, levels.shape[0]).sum(0)
+    probes = probes + jnp.stack([ended, landed], axis=-1)
+    judged = probes[:, 0] >= PROBE_ATTEMPTS
+    rate = probes[:, 1] / jnp.maximum(probes[:, 0], 1)
+    up = judged & (rate > threshold)
+    down = judged & (rate < threshold - 0.15)
+    levels = jnp.where(up, jnp.minimum(levels + step, 1.0), levels)
+    levels = jnp.where(down, jnp.maximum(levels - 0.5 * step, 0.0), levels)
+    return levels, jnp.where(judged[:, None], 0.0, probes)
 
 
 def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
@@ -214,7 +244,7 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
                 out.done,
                 out.landed_ok,
             ),
-            (out.done, out.outcome, ep_return, out.info, ts.obs),
+            (out.done, out.outcome, ep_return, out.info, ts.obs, out.probe),
         )
         ts = ts._replace(
             envs=out.env,
@@ -271,7 +301,7 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
         or discount, so its misjudgements don't knock the pilot off what it can already do."""
         # A cosine from the full learning rate down to lr_decay of it at the end of the run.
         schedule = hyper.lr_decay + (1 - hyper.lr_decay) * 0.5 * (1 + jnp.cos(jnp.pi * jnp.clip(progress, 0.0, 1.0)))
-        ts, (tr, (done, outcome, ep_return, info, raw_obs)) = jax.lax.scan(rollout_step, ts, None, cfg.rollout)
+        ts, (tr, (done, outcome, ep_return, info, raw_obs, probe)) = jax.lax.scan(rollout_step, ts, None, cfg.rollout)
         last_value, last_logit = critic(ts.params, normalize(ts.norm, ts.obs))
         adv, ret, s_target = advantages(tr, last_value, jax.nn.sigmoid(last_logit), hyper.gamma)
 
@@ -287,7 +317,11 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
                 mb = jax.tree.map(lambda x: x[idx], flat)
                 grads, aux = jax.grad(loss_fn, has_aux=True)(params, mb, hyper.entropy)
                 on = train_actor.astype(jnp.float32)
-                grads = {**grads, "actor": jax.tree.map(lambda g: g * on, grads["actor"]), "log_std": grads["log_std"] * on}
+                grads = {
+                    **grads,
+                    "actor": jax.tree.map(lambda g: g * on, grads["actor"]),
+                    "log_std": grads["log_std"] * on,
+                }
                 updates, opt_state = optimizer.update(grads, opt_state, params)
                 # Ramp the step size up over the first updates: a fresh Adam state takes full-size steps at
                 # once, which knocks a trained network (a continued model) off its peak.
@@ -309,12 +343,10 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
         finished = done.sum()
         landed = (outcome == E.LANDED).sum()
         landing_rate = landed / jnp.maximum(finished, 1)
-        # Self-paced curriculum: harder once enough attempts land, easier again when landings fall well
-        # short, so an agent the conditions outran can recover instead of collapsing.
-        up = (finished > 0) & (landing_rate > hyper.curriculum_threshold)
-        down = (finished > 0) & (landing_rate < hyper.curriculum_threshold - 0.15)
-        difficulty = jnp.where(up, jnp.minimum(ts.difficulty + hyper.curriculum_step, 1.0), ts.difficulty)
-        difficulty = jnp.where(down, jnp.maximum(ts.difficulty - 0.5 * hyper.curriculum_step, 0.0), difficulty)
+        # Self-paced curriculum: a dial per group of the world's parameters, each judged on its own probes.
+        difficulty, probes = update_dials(
+            ts.difficulty, ts.probes, done, outcome, probe, hyper.curriculum_threshold, hyper.curriculum_step
+        )
         outcomes = jnp.stack([(outcome == code).sum() for code in range(1, len(E.OUTCOMES))]) / jnp.maximum(finished, 1)
         metrics = {
             "episodes": finished,
@@ -323,7 +355,8 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
             "miss_distance": jnp.where(done & (outcome == E.LANDED), info[..., 0], 0.0).sum() / jnp.maximum(landed, 1),
             "touchdown_speed": jnp.where(done & (outcome == E.LANDED), info[..., 1], 0.0).sum()
             / jnp.maximum(landed, 1),
-            "difficulty": ts.difficulty,
+            "difficulty": ts.difficulty.mean(),
+            **{f"level_{name}": ts.difficulty[g] for g, name in enumerate(E.CURRICULUM)},
             "policy_loss": policy_loss,
             "value_loss": value_loss,
             "success_loss": success_loss,
@@ -339,6 +372,7 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
             norm=normalizer_update(ts.norm, raw_obs),
             key=key,
             difficulty=difficulty,
+            probes=probes,
         )
         return ts, metrics
 

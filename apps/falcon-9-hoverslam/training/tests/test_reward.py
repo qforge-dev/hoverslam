@@ -17,7 +17,9 @@ GRID_SPEED = np.array([0.0, 0.5, 2.0, 6.0, 15.0, 40.0, 150.0])
 
 
 def worth(outcome: int, miss: float = 0.0, speed: float = 0.0, impact: float = 0.0, fuel: float = 0.0) -> float:
-    return float(env.ending(jnp.int32(outcome), jnp.float32(miss), jnp.float32(speed), jnp.float32(impact), jnp.float32(fuel)))
+    return float(
+        env.ending(jnp.int32(outcome), jnp.float32(miss), jnp.float32(speed), jnp.float32(impact), jnp.float32(fuel))
+    )
 
 
 def failures() -> list[float]:
@@ -71,10 +73,16 @@ def test_ppo_discounts_with_the_gamma_the_shaping_is_built_for():
 
 def test_the_potential_is_bounded():
     """Bounded potential keeps the shaping's last-step refund (minus the potential) no larger than the endings."""
-    for pos, vel, tilt in [((0, 0, 3000), (0, 0, -260), 0.0), ((2400, 0, 5900), (300, 0, 300), 1.5), ((0, 0, 30), (0, 0, 0), 0.0)]:
+    for pos, vel, tilt in [
+        ((0, 0, 3000), (0, 0, -260), 0.0),
+        ((2400, 0, 5900), (300, 0, 300), 1.5),
+        ((0, 0, 30), (0, 0, 0), 0.0),
+    ]:
         prm = quiet()
         q = (float(np.cos(tilt / 2)), float(np.sin(tilt / 2)), 0.0, 0.0)
-        e, _ = env.place(prm, pos=jnp.array(pos, jnp.float32), vel=jnp.array(vel, jnp.float32), quat=jnp.array(q, jnp.float32))
+        e, _ = env.place(
+            prm, pos=jnp.array(pos, jnp.float32), vel=jnp.array(vel, jnp.float32), quat=jnp.array(q, jnp.float32)
+        )
         assert -20.0 < float(e.potential) <= 2.0
 
 
@@ -83,7 +91,9 @@ def test_the_shaping_adds_up_to_minus_the_starting_potential_whatever_happens():
     the last. The shaping is gamma * potential(next) - potential(now), 0 for a finished attempt's potential, so its
     discounted sum over the attempt is exactly -potential(start)."""
     prm = quiet()
-    e, _ = env.place(prm, pos=jnp.array([120.0, 0.0, 1500.0]), vel=jnp.array([0.0, 0.0, -150.0]), quat=jnp.array(UPRIGHT))
+    e, _ = env.place(
+        prm, pos=jnp.array([120.0, 0.0, 1500.0]), vel=jnp.array([0.0, 0.0, -150.0]), quat=jnp.array(UPRIGHT)
+    )
     start = float(e.potential)
     act = action(engine=-1, legs=-1)
     total, t = 0.0, 0
