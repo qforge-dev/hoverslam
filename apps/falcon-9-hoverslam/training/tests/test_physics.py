@@ -402,7 +402,9 @@ def test_the_pilot_sees_how_the_deck_is_turning():
     P = quiet(wave_height=3.0)
     f = Flight(P, pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT).fly(6)
     deck = physics.deck_at(f.s.t, f.s)
-    assert np.asarray(f.obs[env.FRAME_SIZE - 2 : env.FRAME_SIZE]) == pytest.approx(np.asarray(deck.angular[:2]) * 10, abs=1e-5)
+    assert np.asarray(f.obs[env.FRAME_SIZE - 2 : env.FRAME_SIZE]) == pytest.approx(
+        np.asarray(deck.angular[:2]) * 10, abs=1e-5
+    )
 
 
 def test_the_flight_computer_reads_its_gyros_and_accelerometers_with_their_bias():
@@ -457,7 +459,11 @@ def test_touching_down_too_fast_is_a_crash():
 def tilt_limits(P) -> tuple[float, float]:
     """The lean (rad) at which the centre of mass passes beyond the feet: leaning towards one leg, and towards the gap
     between two (the line between neighbouring feet is LEG_SPAN / sqrt 2 from the axis)."""
-    height = float(physics.com_height_of(env.place(P, pos=jnp.zeros(3), vel=jnp.zeros(3), quat=jnp.array(UPRIGHT), fuel=500)[0].world))
+    height = float(
+        physics.com_height_of(
+            env.place(P, pos=jnp.zeros(3), vel=jnp.zeros(3), quat=jnp.array(UPRIGHT), fuel=500)[0].world
+        )
+    )
     height += physics.FOOT_DROP
     return math.atan(physics.LEG_SPAN / height), math.atan(physics.LEG_SPAN / math.sqrt(2) / height)
 
@@ -560,3 +566,44 @@ def test_the_same_key_flies_the_same_attempt():
 
 def test_with_every_noise_off_the_key_has_no_say():
     assert (trace(quiet(), 7) == trace(quiet(), 8)).all()
+
+
+def test_after_an_attempt_ends_the_next_one_sees_only_its_own_history():
+    """Training starts a new attempt in place when one ends (step_autoreset): from then on the pilot must see exactly
+    what a freshly reset attempt sees, nothing of the attempt before."""
+    table = jnp.asarray(columns())
+    difficulty = jnp.float32(0.5)
+    # A drop straight into the sea beside the ship ends within a few steps.
+    P = quiet()
+    e, _ = env.place(P, pos=jnp.array([400.0, 0.0, 30.0]), vel=jnp.array([0.0, 0.0, -50.0]), quat=jnp.array(UPRIGHT))
+    act = jnp.zeros(env.ACTION_SIZE)
+    step = jax.jit(lambda e, k: env.step_autoreset(e, act, k, table, difficulty))
+    key = jax.random.PRNGKey(5)
+    for _ in range(200):
+        key, k = jax.random.split(key)
+        out = step(e, k)
+        e = out.env
+        if bool(out.done):
+            break
+    assert bool(out.done)
+    # What reset gives for that key, then stepped by hand alongside.
+    _, k_params, k_reset, k_mix, k_level = jax.random.split(k, 5)
+    mix = jax.random.uniform(k_mix)
+    spread = difficulty * jnp.sqrt(jax.random.uniform(k_level))
+    level = jnp.where(
+        mix < env.FULL_RANGE_SHARE,
+        1.0,
+        jnp.where(mix < env.FULL_RANGE_SHARE + 0.15, jnp.minimum(difficulty + 0.25, 1.0), spread),
+    )
+    fresh, fresh_obs = env.reset(k_reset, env.sample_params(k_params, table, level))
+    assert np.asarray(out.obs) == pytest.approx(np.asarray(fresh_obs))
+    reference = fresh
+    for _ in range(30):
+        key, k = jax.random.split(key)
+        out = step(e, k)
+        e = out.env
+        k_step = jax.random.split(k, 5)[0]
+        reference, ref_obs, _, _ = env.step(reference, act, k_step)
+        if bool(out.done):
+            break
+        assert np.asarray(out.obs) == pytest.approx(np.asarray(ref_obs), abs=1e-6)
