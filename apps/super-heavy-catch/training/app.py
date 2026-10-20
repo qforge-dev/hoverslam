@@ -1,7 +1,7 @@
 """Train Super Heavy catch pilots on Labqoat.
 
     lab run --detach app.py::train --name smoke --minutes 15                 # one pilot on one GPU
-    lab run --detach app.py::scratch --prefix catch1 --minutes 480           # SCRATCH pilots, one GPU each, side by side
+    lab run --detach app.py::scratch --prefix catch1 --minutes 480           # SCRATCH pilots, one L40S each, side by side
     lab run --detach app.py::benchmark --run NAME                            # the final check, as a run of its own
     lab run --detach app.py::benchmark_runs --runs '["A", "B"]'              # one benchmark run per training run
 
@@ -184,7 +184,7 @@ def train(
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
 async def scratch(
-    context: RunContext, prefix: str = "catch1", gpu_model: str = "a10g", minutes: float = 480.0, only: list[str] | None = None
+    context: RunContext, prefix: str = "catch1", gpu_model: str = "l40s", minutes: float = 480.0, only: list[str] | None = None
 ) -> dict[str, float]:
     """Train SCRATCH pilots from scratch (or ONLY some of them), each on its own GPU for MINUTES, side by side. Their
     flight logs land in the volume as PREFIX-LABEL; benchmark them afterwards with benchmark_runs."""

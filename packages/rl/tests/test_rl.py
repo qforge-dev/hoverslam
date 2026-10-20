@@ -10,6 +10,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 from hoverslam_rl import bench, ppo
 from hoverslam_rl.recorder import Recorder, policy_blob
 from hoverslam_rl.task import Mix, Task, draw_levels, sample_params, step_autoreset
@@ -58,7 +59,7 @@ def test_parameters_are_drawn_between_easy_and_the_range_with_whole_numbers_wher
 
 def test_an_ended_episode_restarts_and_reports_its_ending():
     env, _ = reset(jax.random.PRNGKey(0), jnp.array([0.0]))
-    out = step_autoreset(TOY, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), Mix())
+    out = step_autoreset(TOY, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), Mix(), jnp.float32(0))
     assert int(out.outcome) == 1 and bool(out.done) and float(out.success) == 1 and int(out.tag) == 0
     assert int(out.env.outcome) == 0  # a fresh one
 
@@ -124,7 +125,7 @@ def test_candidates_are_the_best_checkpoints_by_their_exams_plus_the_last():
 def test_each_attempt_is_drawn_full_mission_review_or_frontier_with_one_probed_slider():
     levels = jnp.array([0.2, 0.6, 0.0])
     keys = jax.random.split(jax.random.PRNGKey(0), 4000)
-    chosen, tags = jax.vmap(lambda k: draw_levels(k, levels, Mix(full=0.2, review=0.3, probe=0.05)))(keys)
+    chosen, tags = jax.vmap(lambda k: draw_levels(k, levels, Mix(full=0.2, review=0.3, probe=0.05), jnp.float32(0.2)))(keys)
     chosen, tags = np.asarray(chosen), np.asarray(tags)
     full, review = tags == 3, tags == -1
     assert abs(full.mean() - 0.2) < 0.03 and abs(review.mean() - 0.3) < 0.03
@@ -170,3 +171,11 @@ def test_a_poisoned_environment_cannot_put_nan_into_the_network():
         ts, _ = iteration(ts, ppo.hyper_stack([{}]), jnp.float32(0))
     leaves = jax.tree.leaves(ts.params)
     assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)
+
+
+
+def test_full_missions_come_in_as_the_pilot_learns():
+    mix = Mix(full=0.2, full_from=0.2)
+    assert float(mix.full_share(jnp.zeros(5))) == 0  # nothing learnt yet: no real missions to crash in
+    assert float(mix.full_share(jnp.full(5, 0.1))) == pytest.approx(0.1)
+    assert float(mix.full_share(jnp.full(5, 0.6))) == pytest.approx(0.2)

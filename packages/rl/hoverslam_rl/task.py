@@ -43,16 +43,23 @@ class Task:
 class Mix:
     """How a curriculum draws each new attempt.
 
-    full    this share flies the whole real mission, every slider at 1: the hard cases are there from the start, so
-            the pilot learns what it is working towards and nothing it masters later comes as a surprise;
+    full    up to this share flies the whole real mission, every slider at 1, so the pilot learns what it is working
+            towards and nothing it masters later comes as a surprise. The share grows with what the pilot has learnt:
+            none before any slider has moved, all of it once the sliders' peaks average `full_from`. Thrown in from
+            the first minute, real missions only crash, and their returns drown the easy attempts' lessons;
     review  this share draws each slider anywhere below its level, so earlier skills keep being practised;
     rest    the frontier: every slider at its level, one of them (the probe) a notch above. How often probe attempts
             of a slider succeed decides whether that slider moves on.
     """
 
     full: float = 0.2
+    full_from: float = 0.2
     review: float = 0.3
     probe: float = 0.05
+
+    def full_share(self, peak: jax.Array) -> jax.Array:
+        """The share of full missions for sliders that have reached these peaks."""
+        return self.full * jnp.clip(jnp.mean(peak) / self.full_from, 0.0, 1.0)
 
 
 class Step(NamedTuple):
@@ -72,29 +79,31 @@ def group_index(task: Task, count: int) -> jax.Array:
     return jnp.asarray(task.groups if task.groups else (0,) * count, jnp.int32)
 
 
-def draw_levels(key: jax.Array, levels: jax.Array, mix: Mix) -> tuple[jax.Array, jax.Array]:
-    """(difficulty per slider, tag) for a new attempt, drawn as Mix describes."""
+def draw_levels(key: jax.Array, levels: jax.Array, mix: Mix, full: jax.Array) -> tuple[jax.Array, jax.Array]:
+    """(difficulty per slider, tag) for a new attempt, drawn as Mix describes, with this share of full missions."""
     k_mode, k_spread, k_probe = jax.random.split(key, 3)
     sliders = levels.shape[0]
     u = jax.random.uniform(k_mode)
     probe = jax.random.randint(k_probe, (), 0, sliders)
     frontier = levels.at[probe].set(jnp.minimum(levels[probe] + mix.probe, 1.0))
     review = levels * jnp.sqrt(jax.random.uniform(k_spread, (sliders,)))
-    full = jnp.ones_like(levels)
-    is_full = u < mix.full
-    is_review = (u >= mix.full) & (u < mix.full + mix.review)
-    chosen = jnp.where(is_full, full, jnp.where(is_review, review, frontier))
+    whole = jnp.ones_like(levels)
+    is_full = u < full
+    is_review = (u >= full) & (u < full + mix.review)
+    chosen = jnp.where(is_full, whole, jnp.where(is_review, review, frontier))
     tag = jnp.where(is_full, sliders, jnp.where(is_review, -1, probe))
     return chosen, tag.astype(jnp.int32)
 
 
-def step_autoreset(task: Task, env, tag: jax.Array, action: jax.Array, key: jax.Array, table: jax.Array, levels: jax.Array, mix: Mix) -> Step:
+def step_autoreset(
+    task: Task, env, tag: jax.Array, action: jax.Array, key: jax.Array, table: jax.Array, levels: jax.Array, mix: Mix, full: jax.Array
+) -> Step:
     """Step, and start a fresh attempt, drawn by the curriculum (draw_levels), when this one ended."""
     k_step, k_params, k_reset, k_levels = jax.random.split(key, 4)
     env, obs, reward, info = task.step(env, action, k_step)
     outcome = task.outcome(env)
     done = outcome != 0
-    chosen, fresh_tag = draw_levels(k_levels, levels, mix)
+    chosen, fresh_tag = draw_levels(k_levels, levels, mix, full)
     per_param = chosen[group_index(task, table.shape[0])]
     fresh, fresh_obs = task.reset(k_reset, task.sample_params(k_params, table, per_param))
     out_env = jax.tree.map(lambda a, b: jnp.where(done, a, b), fresh, env)

@@ -210,7 +210,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
     """
     optimizer = make_optimizer(cfg)
     sliders = len(task.group_names)
-    step_all = jax.vmap(lambda e, g, a, k, t, d: step_autoreset(task, e, g, a, k, t, d, mix), in_axes=(0, 0, 0, 0, None, None))
+    step_all = jax.vmap(lambda e, g, a, k, t, d, f: step_autoreset(task, e, g, a, k, t, d, mix, f), in_axes=(0, 0, 0, 0, None, None, None))
 
     def rollout_step(carry, _):
         ts: TrainState = carry
@@ -222,7 +222,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         action = mean + jnp.exp(log_std) * jax.random.normal(k_act, mean.shape)
         logp = log_prob(mean, log_std, action)
         value, s_logit = critic(ts.params, obs_n)
-        out = step_all(ts.envs, ts.tags, action, jax.random.split(k_env, cfg.num_envs), table, ts.difficulty)
+        out = step_all(ts.envs, ts.tags, action, jax.random.split(k_env, cfg.num_envs), table, ts.difficulty, mix.full_share(ts.peak))
         reward = clean(out.reward, 1e3)
         ep_return = ts.ep_return + reward
         record = (
@@ -321,6 +321,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
             f"{task.success}_rate": success_rate,
             f"{task.success}_rate_full_mission": full_rate,
             "full_mission_attempts": full_count,
+            "full_mission_share": mix.full_share(ts.peak),
             "return": jnp.where(done, ep_return, 0.0).sum() / jnp.maximum(finished, 1),
             "difficulty": ts.difficulty.mean(),
             "difficulties": ts.difficulty,

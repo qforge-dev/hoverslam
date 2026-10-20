@@ -27,7 +27,7 @@ training code in [packages/rl](../../packages/rl).
 ```bash
 cd training
 PYTHONPATH=.:../../../packages/rl uv run python -m catch.train --minutes 5      # a local run, CPU
-lab run --detach app.py::scratch --prefix catch1 --minutes 480                  # two pilots, one A10G each
+lab run --detach app.py::scratch --prefix catch1 --minutes 480                  # two pilots, one L40S each
 lab run --detach app.py::benchmark_runs --runs '["catch1-base", "catch1-wide"]' # the final check
 ```
 
