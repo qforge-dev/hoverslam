@@ -185,6 +185,22 @@ def test_losing_control_and_hovering_out_the_clock_are_never_a_cheap_way_out():
     assert lost.outcome == env.LOST and lost.rewards[-1] < ground.rewards[-1] - 8
 
 
+def test_skidding_onto_the_rails_sideways_and_turning_earns_little_back():
+    def slid(vel=(0, 0, -2.0), omega=(0, 0, 0)):
+        f = Flight(quiet(), pos=over_catch(0.05), vel=vel, quat=aligned(), omega=omega, arm_open=(0.0, 0.0)).fly(1)
+        assert f.outcome == env.SLID
+        return f.rewards[-1]
+
+    # Sinking a little fast but otherwise steady, against skidding in at 3 m/s sideways and turning 11°/s with a
+    # gentler sink: by sink alone (the old credit) the skid earned more.
+    gentle = slid()
+    skid = slid(vel=(3.0, 0.0, -1.0), omega=(0.0, 0.0, 0.2))
+    assert skid < gentle - 1
+    # And no slide off is worth nearly as much as a catch.
+    caught = Flight(quiet(), pos=over_catch(0.05), vel=(0, 0, -0.5), quat=aligned(), arm_open=(0.0, 0.0)).fly(1).rewards[-1]
+    assert gentle < caught - 15
+
+
 def test_sliding_off_gently_costs_less_than_crushing_a_pin():
     slid = Flight(quiet(), pos=over_catch(0.05), vel=(0, 0, -2.0), quat=aligned(), arm_open=(0.0, 0.0)).fly(1)
     crushed = Flight(quiet(), pos=over_catch(0.05), vel=(0, 0, -5.0), quat=aligned(), arm_open=(0.0, 0.0)).fly(1)
