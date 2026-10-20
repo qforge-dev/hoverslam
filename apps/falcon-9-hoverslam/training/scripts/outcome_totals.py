@@ -43,6 +43,14 @@ def fetch(run: str) -> list[dict]:
     return rows
 
 
+def agent_of(rows: list[dict]) -> str:
+    """The pilot a training run logged under (train/<agent>/...): each source run has its own, e.g. base or plain."""
+    agents = {r["name"].split("/")[1] for r in rows if r["name"].startswith("train/") and r["name"].endswith("/episodes")}
+    if len(agents) != 1:
+        raise SystemExit(f"expected one pilot in the metrics, found {sorted(agents) or 'none'}")
+    return agents.pop()
+
+
 def reports(rows: list[dict], agent: str) -> list[dict[str, float]]:
     """One record per report: env_steps_millions, episodes and the rates, sorted by steps."""
     by_step: dict[int, dict[str, float]] = defaultdict(dict)
@@ -74,7 +82,6 @@ def main() -> None:
     args = parser.parse_args()
     index_path = args.run_dir / "index.json"
     index = json.loads(index_path.read_text())
-    agent = index["config"].get("agent", "base")
     per_iteration = index["config"]["ppo"]["num_envs"] * index["config"]["ppo"]["rollout"]
 
     starts = [float(s.split("@")[1]) if "@" in s else 0.0 for s in args.sources]
@@ -83,7 +90,10 @@ def main() -> None:
         rows = json.loads(args.metrics[i].read_text()) if args.metrics else fetch(source.split("@")[0])
         start, stop = starts[i], starts[i + 1] if i + 1 < len(starts) else float("inf")
         previous = start
-        for rep in reports(rows, agent):
+        logged = reports(rows, agent_of(rows))
+        if not logged:
+            raise SystemExit(f"{source}: no complete training reports in its metrics")
+        for rep in logged:
             steps = rep["env_steps_millions"] * 1e6
             if steps <= previous:
                 continue
