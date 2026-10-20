@@ -454,7 +454,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       effects.splash(new THREE.Vector3(position.x, 0.5, position.z), 0.35);
       if (now - this.lastBoom > 220) sound.splash(distance * 1.5, GHOST_LOUDNESS);
     } else if (spec.effect !== "none") {
-      effects.explode(position, new THREE.Vector3(f.vx, f.vz, -f.vy), 0.3);
+      effects.explode(position, new THREE.Vector3(f.vx, f.vz, -f.vy), 0.3, 0.03);
       if (now - this.lastBoom > 220) sound.explosion(distance * 1.5, GHOST_LOUDNESS);
     }
     this.lastBoom = now;

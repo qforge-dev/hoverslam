@@ -43,8 +43,11 @@ export class Effects {
     this.surface = probe;
   }
 
-  /** scale < 1 makes a smaller blast, for the many boosters of a supercut. */
-  explode(p: THREE.Vector3, v: THREE.Vector3, scale = 1): void {
+  /**
+   * scale < 1 makes a smaller blast, for the many boosters of a supercut; glow is how brightly it lights up its
+   * surroundings (the sea, the deck), dimmer for those so they stay in the background.
+   */
+  explode(p: THREE.Vector3, v: THREE.Vector3, scale = 1, glow = scale): void {
     const rnd = () => new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize();
     for (let i = 0; i < 700 * scale; i++) {
       const d = rnd().multiplyScalar((10 + Math.random() * 45) * Math.sqrt(scale));
@@ -68,7 +71,7 @@ export class Effects {
       this.debris.push({ mesh, v: rnd().multiplyScalar(15 + Math.random() * 40).add(new THREE.Vector3(0, 10, 0)), w: rnd().multiplyScalar(6), state: "flying", age: 0 });
     }
     this.light.position.copy(p);
-    this.light.intensity = Math.max(this.light.intensity, 3e6 * scale);
+    this.light.intensity = Math.max(this.light.intensity, 3e6 * glow);
     this.shake = Math.max(this.shake, 1.6 * scale);
   }
 
