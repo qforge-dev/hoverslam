@@ -432,3 +432,65 @@ async def scratch(
     if errors and not results:
         raise errors[0]
     return results
+
+
+# scratch1's pilots continued from their last clean exam snapshot after the NaN fix (3abc1f7): label ->
+# (snapshot, minutes into the 8 hours at that snapshot, Labqoat checkpoint of the same run for the noise level).
+RESUME_SCRATCH1: dict[str, tuple[str, float, str]] = {
+    "base": ("exam_0072", 175.0, "10bf668b-cad4-4f0a-8561-ae7e212acda3"),
+    "decay": ("exam_0072", 175.0, "bc1c8508-f0d4-4891-88f8-d3c6717c767e"),
+    "decay-seed2": ("exam_0073", 197.0, "afb23065-df53-40a6-84a9-5cd8516d0e76"),
+    "big": ("exam_0067", 212.0, "d9173633-17e2-4b8d-b28f-d24b1a18aeeb"),
+}
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def resume_scratch(
+    context: RunContext,
+    source: str = "scratch1",
+    prefix: str = "scratch1r",
+    gpu_model: str = "a10g",
+    total_minutes: float = 480.0,
+    only: list[str] | None = None,
+) -> dict[str, float]:
+    """Continue SCRATCH pilots from their snapshots in RESUME_SCRATCH1 for the rest of TOTAL_MINUTES, each on its own
+    GPU. A pilot with a decaying learning rate resumes at the rate its schedule had reached and still eases down
+    to the same end rate."""
+    import math
+
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
+    labels = only or list(RESUME_SCRATCH1)
+
+    async def one(i: int, label: str) -> Trained:
+        agent, hidden = SCRATCH[label]
+        exam_name, done, checkpoint = RESUME_SCRATCH1[label]
+        agent = dict(agent)
+        if "lr_decay" in agent:
+            through = done / total_minutes
+            reached = agent["lr_decay"] + (1 - agent["lr_decay"]) * 0.5 * (1 + math.cos(math.pi * through))
+            agent["lr_decay"] = agent["lr_decay"] / reached  # the same end rate, from where the schedule was
+            agent["learning_rate"] = agent.get("learning_rate", 3e-4) * reached
+        handle = await context.runs.with_options(
+            key=f"{prefix}/{label}", seed=int(context.seed) + 2000 + 1000 * i, resources=gpu
+        ).submit_async(
+            train,
+            name=f"{prefix}-{label}",
+            minutes=total_minutes - done,
+            hidden=hidden,
+            agents={label: agent},
+            warm_run=f"{source}-{label}",
+            warm_exam=exam_name,
+            warm_checkpoint=checkpoint,
+        )
+        return await handle.result_async()
+
+    done = await asyncio.gather(*(one(i, label) for i, label in enumerate(labels)), return_exceptions=True)
+    results = {
+        f"{prefix}-{label}": r.landing_rates[label]
+        for label, r in zip(labels, done)
+        if not isinstance(r, BaseException)
+    }
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results
