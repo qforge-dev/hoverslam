@@ -523,17 +523,39 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     return new_env, obs, reward, info
 
 
-def curriculum_levels(key: jax.Array, levels: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
+def curriculum_levels(
+    key: jax.Array, levels: jax.Array, dials: jax.Array | float = 1.0
+) -> tuple[jax.Array, jax.Array, jax.Array]:
     """A new attempt's difficulty per group from the dials' levels: (difficulties, probed group or -1, mission?).
-    Practice draws each group anywhere up to its level, more often near it; a probe raises one group, picked at
-    random, PROBE_AHEAD above its level."""
-    k_probe, k_which, k_spread, k_mission = jax.random.split(key, 4)
-    spread = levels * jnp.sqrt(jax.random.uniform(k_spread, levels.shape))
+
+    With `dials` (a dial per group): practice draws each group anywhere up to its level, more often near it; a probe
+    raises one group, picked at random, PROBE_AHEAD above its level. Without (one dial for the whole world, all
+    levels equal): every group at one difficulty, spread up to the level, 15% of attempts a notch (0.25) ahead and
+    10% from the whole training range, so the hardest worlds are never out of sight. Either way, once the start is
+    up, a share of attempts start as a real mission does."""
+    k_probe, k_which, k_spread, k_mission, k_mix, k_one = jax.random.split(key, 6)
+    groups = levels.shape[0]
     mission = (levels[CURRICULUM.index("start")] >= MISSION_AFTER) & (jax.random.uniform(k_mission) < MISSION_SHARE)
+    # A dial per group.
+    spread = levels * jnp.sqrt(jax.random.uniform(k_spread, levels.shape))
     probing = (jax.random.uniform(k_probe) < PROBE_SHARE) & ~mission
-    probed = jnp.where(probing, jax.random.randint(k_which, (), 0, levels.shape[0]), -1)
+    probed = jnp.where(probing, jax.random.randint(k_which, (), 0, groups), -1)
     ahead = jnp.minimum(levels + PROBE_AHEAD, 1.0)
-    return jnp.where(jnp.arange(levels.shape[0]) == probed, ahead, spread), probed, mission
+    per_group = jnp.where(jnp.arange(groups) == probed, ahead, spread)
+    # One dial for the whole world.
+    level = levels.mean()
+    mix = jax.random.uniform(k_mix)
+    one = jnp.where(
+        mix < 0.10,
+        1.0,
+        jnp.where(mix < 0.25, jnp.minimum(level + 0.25, 1.0), level * jnp.sqrt(jax.random.uniform(k_one))),
+    )
+    use_dials = jnp.asarray(dials) > 0.5
+    return (
+        jnp.where(use_dials, per_group, jnp.full(groups, one)),
+        jnp.where(use_dials, probed, -1),
+        mission,
+    )
 
 
 def mission_start(key: jax.Array, params: jax.Array) -> jax.Array:
@@ -577,7 +599,13 @@ def focus_params(key: jax.Array, params: jax.Array, focus: Focus) -> jax.Array:
 
 
 def step_autoreset(
-    env: Env, action: jax.Array, key: jax.Array, table: jax.Array, levels: jax.Array, focus: Focus | None = None
+    env: Env,
+    action: jax.Array,
+    key: jax.Array,
+    table: jax.Array,
+    levels: jax.Array,
+    focus: Focus | None = None,
+    dials: jax.Array | float = 1.0,
 ) -> Step:
     """Step, and start a fresh episode with newly drawn parameters when this one ended, its difficulty per
     curriculum group drawn from the dials' `levels` (curriculum_levels): practice, a probe of one group, or a
@@ -585,7 +613,7 @@ def step_autoreset(
     k_step, k_params, k_reset, k_level, k_mission = jax.random.split(key, 5)
     env, obs, reward, info = step(env, action, k_step)
     done = env.outcome != FLYING
-    difficulty, probed, mission = curriculum_levels(k_level, levels)
+    difficulty, probed, mission = curriculum_levels(k_level, levels, dials)
     params = sample_params(k_params, table, difficulty)
     params = jnp.where(mission, mission_start(k_mission, params), params)
     if focus is not None:
