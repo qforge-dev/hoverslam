@@ -1,6 +1,7 @@
 """The shared training code on a toy mission: a cart that must stop on a mark. Any mission's PPO, curriculum,
 recorder and benchmark scoring rest on these."""
 
+import dataclasses
 import json
 import math
 from pathlib import Path
@@ -11,7 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 from hoverslam_rl import bench, ppo
 from hoverslam_rl.recorder import Recorder, policy_blob
-from hoverslam_rl.task import Task, sample_params, step_autoreset
+from hoverslam_rl.task import Mix, Task, draw_levels, sample_params, step_autoreset
 
 
 class Cart(NamedTuple):
@@ -57,8 +58,8 @@ def test_parameters_are_drawn_between_easy_and_the_range_with_whole_numbers_wher
 
 def test_an_ended_episode_restarts_and_reports_its_ending():
     env, _ = reset(jax.random.PRNGKey(0), jnp.array([0.0]))
-    out = step_autoreset(TOY, env, jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.float32(0))
-    assert int(out.outcome) == 1 and bool(out.done) and float(out.success) == 1
+    out = step_autoreset(TOY, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), Mix())
+    assert int(out.outcome) == 1 and bool(out.done) and float(out.success) == 1 and int(out.tag) == 0
     assert int(out.env.outcome) == 0  # a fresh one
 
 
@@ -81,7 +82,7 @@ def test_ppo_learns_the_toy():
 
 def test_the_curriculum_rises_once_enough_attempts_succeed():
     ts, _ = train_toy(0.05, 20)
-    assert float(ts.difficulty[0]) > 0
+    assert float(ts.difficulty[0, 0]) > 0
 
 
 def test_the_normaliser_tracks_mean_and_variance():
@@ -117,3 +118,55 @@ def test_candidates_are_the_best_checkpoints_by_their_exams_plus_the_last():
     exams = [{"name": f"exam_{i:04d}", "stats": {"a": {"rate": r}}} for i, r in enumerate([0.1, 0.9, 0.95, 0.2, 0.3])]
     index = {"exams": exams, "scenarios": [{"key": "a"}]}
     assert bench.candidates(index, 1, "rate") == ["exam_0002", "exam_0004"]
+
+
+
+def test_each_attempt_is_drawn_full_mission_review_or_frontier_with_one_probed_slider():
+    levels = jnp.array([0.2, 0.6, 0.0])
+    keys = jax.random.split(jax.random.PRNGKey(0), 4000)
+    chosen, tags = jax.vmap(lambda k: draw_levels(k, levels, Mix(full=0.2, review=0.3, probe=0.05)))(keys)
+    chosen, tags = np.asarray(chosen), np.asarray(tags)
+    full, review = tags == 3, tags == -1
+    assert abs(full.mean() - 0.2) < 0.03 and abs(review.mean() - 0.3) < 0.03
+    assert np.all(chosen[full] == 1.0)
+    assert np.all(chosen[review] <= np.asarray(levels) + 1e-6)
+    for g in range(3):  # a probe raises its own slider a notch and leaves the others at their levels
+        mine = chosen[tags == g]
+        assert len(mine) > 300 and np.allclose(mine[:, g], min(float(levels[g]) + 0.05, 1.0))
+        others = [k for k in range(3) if k != g]
+        assert np.allclose(mine[:, others], np.asarray(levels)[others])
+
+
+def test_sliders_move_their_own_parameters():
+    table = jnp.array([[0.0, 1.0, 1.0], [0.0, 1.0, 1.0]])
+    drawn = sample_params(jax.random.PRNGKey(0), table, jnp.array([0.0, 1.0]))
+    assert np.allclose(drawn, [0.0, 1.0])
+
+
+def test_a_slider_never_falls_below_most_of_its_peak():
+    from hoverslam_rl.ppo import CURRICULUM_FLOOR
+
+    cfg = ppo.Config(num_envs=64, rollout=32, hidden=32)
+    iteration = ppo.make_iteration(cfg, jnp.array([[2.0, 2.0, 2.0]]), TOY)  # always far off: probes mostly fail
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, TABLE, TOY))(jax.random.split(jax.random.PRNGKey(0), 1))
+    ts = ts._replace(difficulty=jnp.full((1, 1), 0.5), peak=jnp.full((1, 1), 0.5))
+    hyper = ppo.hyper_stack([{"curriculum_threshold": 0.9, "curriculum_step": 0.2}])
+    for _ in range(10):
+        ts, _ = iteration(ts, hyper, jnp.float32(0))
+    assert float(ts.difficulty[0, 0]) >= CURRICULUM_FLOOR * 0.5 - 1e-6
+
+
+def test_a_poisoned_environment_cannot_put_nan_into_the_network():
+    def bad_step(env, action, key):
+        env, obs, reward, info = step(env, action, key)
+        return env, obs * jnp.nan, reward * jnp.nan, info
+
+    bad = dataclasses.replace(TOY, step=bad_step)
+    cfg = ppo.Config(num_envs=16, rollout=8, hidden=8)
+    iteration = ppo.make_iteration(cfg, TABLE, bad)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, TABLE, bad))(jax.random.split(jax.random.PRNGKey(0), 1))
+    ts = ts._replace(params={**ts.params, "log_std": jnp.full_like(ts.params["log_std"], -30.0)})  # far below the clamp
+    for _ in range(3):
+        ts, _ = iteration(ts, ppo.hyper_stack([{}]), jnp.float32(0))
+    leaves = jax.tree.leaves(ts.params)
+    assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)

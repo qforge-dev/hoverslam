@@ -47,7 +47,7 @@ class Recorder:
         else:
             self.index = {"run": run, "config": config, **meta, "exams": []}
 
-    def write(self, *, iteration: int, steps: int, seconds: float, difficulty: float, frames, stats, params, norm, worlds=None):
+    def write(self, *, iteration: int, steps: int, seconds: float, difficulty: float, frames, stats, params, norm, worlds=None, difficulties=None):
         name = f"exam_{len(self.index['exams']):04d}"
         flights = np.asarray(frames, dtype=np.float32)
         (self.root / f"{name}.flights.bin").write_bytes(flights.tobytes())
@@ -61,6 +61,7 @@ class Recorder:
                 "steps": steps,
                 "seconds": seconds,
                 "difficulty": difficulty,
+                **({"difficulties": difficulties} if difficulties else {}),
                 "shape": list(flights.shape),
                 "stats": clean(stats),
                 **({"range": clean(worlds)} if worlds else {}),

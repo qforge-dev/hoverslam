@@ -196,6 +196,23 @@ export class ScriptedTower implements TowerPilot {
   }
 }
 
+/**
+ * A start on the real return, as training draws it (training/catch/env.py along_the_return): above the landing burn
+ * (1.1 km) the booster falls at start_speed; inside it, it has already slowed, down to 20 m/s at 200 m; and the lower
+ * it starts, the more of the divert from offshore is behind it, down to the easiest starts' 10 m and 1 m/s.
+ */
+export function alongTheReturn(P: CatchParams): { altitude: number; speed: number; offset: number; lateral: number } {
+  const altitude = P.start_altitude;
+  const inBurn = clamp((altitude - 200) / (1100 - 200), 0, 1);
+  const toGo = clamp((altitude - 200) / (5000 - 200), 0, 1);
+  return {
+    altitude,
+    speed: Math.max(20 + (P.start_speed - 20) * inBurn, 0),
+    offset: Math.max(toGo * P.start_offset, Math.min(P.start_offset, 10)),
+    lateral: Math.max(toGo * P.start_lateral_speed, Math.min(P.start_lateral_speed, 1)),
+  };
+}
+
 /** Height of the centre of mass above the base. */
 export const comHeightOf = (s: Pick<CatchState, "propellant">, P: CatchParams): number => comHeight(P.dry_mass, s.propellant);
 
@@ -238,8 +255,9 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
 
   reset(P: CatchParams): CatchState {
     const rng = this.rng;
+    const start = alongTheReturn(P);
     const bearing = rad(P.start_bearing) + rng.gaussian() * 0.15;
-    const offset = P.start_offset * (0.6 + 0.8 * rng.uniform());
+    const offset = start.offset * (0.6 + 0.8 * rng.uniform());
     const heading = bearing + Math.PI + rng.gaussian() * 0.8; // coming back roughly towards the coast
     const tiltAxis: Vec3 = [rng.gaussian(), rng.gaussian(), 0];
     const ta = norm(tiltAxis) + 1e-9;
@@ -258,8 +276,8 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     const air = startAir(P, rng);
     const target = this.tower.catchPoint();
     return this.place(P, {
-      pos: [target[0] + offset * Math.cos(bearing), target[1] + offset * Math.sin(bearing), P.start_altitude],
-      vel: [P.start_lateral_speed * Math.cos(heading), P.start_lateral_speed * Math.sin(heading), -P.start_speed],
+      pos: [target[0] + offset * Math.cos(bearing), target[1] + offset * Math.sin(bearing), start.altitude],
+      vel: [start.lateral * Math.cos(heading), start.lateral * Math.sin(heading), -start.speed],
       quat: quatMul(lean, yaw),
       omega: mul(spinDir, rad(P.start_spin) / sn),
       ...air,

@@ -45,7 +45,8 @@ def main() -> None:
         """What the training attempts end in, so a local run shows its progress."""
         if step % 20 == 0:
             rates = "  ".join(f"{k[5:]} {v:.2f}" for k, v in m.items() if k.startswith("rate_") and v > 0.005)
-            log.info("%s it %d  return %.1f  catch %.3f  difficulty %.2f  | %s", agent, step, m["return"], m["catch_rate"], m["difficulty"], rates)
+            sliders = " ".join(f"{k[11:15]}={v:.2f}" for k, v in m.items() if k.startswith("difficulty_"))
+            log.info("%s it %d  return %.1f  catch %.3f  full %.3f  [%s] | %s", agent, step, m["return"], m["catch_rate"], m["catch_rate_full_mission"], sliders, rates)
 
     _, progress, heads = loop.run(E.TASK, CatchExam(), columns(settings.ranges, settings.fixed), settings, args.out, log_metrics=show, warm=warm)
     rates = {k: round(h["catch_rate"], 2) for k, h in heads.items()}

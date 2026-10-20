@@ -198,11 +198,13 @@ def run(
             stack = lambda x: jnp.broadcast_to(jnp.asarray(x, jnp.float32), (count,) + jnp.shape(x))
             params = jax.tree.map(stack, warm.params)
             norm = ppo.Normalizer(jnp.full(count, float(warm.steps)), stack(warm.norm_mean), stack(warm.norm_var))
+            sliders = len(task.group_names)
             ts = ts._replace(
                 params=params,
                 opt_state=jax.vmap(ppo.make_optimizer(cfg).init)(params),
                 norm=norm,
-                difficulty=jnp.full(count, warm.difficulty, jnp.float32),
+                difficulty=jnp.full((count, sliders), warm.difficulty, jnp.float32),
+                peak=jnp.full((count, sliders), warm.difficulty, jnp.float32),
             )
             progress = Progress(steps=warm.steps, seconds=warm.seconds, next_exam=warm.steps)
             log.info("Continuing from a trained model at %d steps, curriculum %.2f", warm.steps, warm.difficulty)
@@ -228,7 +230,8 @@ def run(
                     iteration=iteration,
                     steps=steps,
                     seconds=seconds,
-                    difficulty=float(difficulty[a]),
+                    difficulty=float(np.mean(difficulty[a])),
+                    difficulties=dict(zip(task.group_names, map(float, np.atleast_1d(difficulty[a])))),
                     frames=frames,
                     stats=stats,
                     params=jax.tree.map(lambda x, a=a: x[a], params),
@@ -250,7 +253,10 @@ def run(
     def report(metrics, steps: int, iteration: int, steps_per_second: float) -> None:
         metrics = jax.device_get(metrics)
         for a, label in enumerate(labels):
-            flat = {k: float(v[a]) for k, v in metrics.items() if k not in ("outcomes", "info")}
+            flat = {k: float(v[a]) for k, v in metrics.items() if k not in ("outcomes", "info", "difficulties", "probe_rates")}
+            for i, name in enumerate(task.group_names):
+                flat[f"difficulty_{name}"] = float(metrics["difficulties"][a][i])
+                flat[f"probe_rate_{name}"] = float(metrics["probe_rates"][a][i])
             flat["fps"] = steps_per_second / count
             flat["env_steps_millions"] = steps / 1e6
             for code, name in enumerate(task.outcomes[1:]):
@@ -259,12 +265,13 @@ def run(
                 flat[name] = float(metrics["info"][a][i])
             log_metrics(label, flat, iteration)
         log.info(
-            "%.1fM steps/agent  %.0f steps/s total  %s %s  difficulty %s",
+            "%.1fM steps/agent  %.0f steps/s total  %s %s  full mission %s  sliders %s",
             steps / 1e6,
             steps_per_second,
             task.success,
             " ".join(f"{x:.2f}" for x in metrics[success]),
-            " ".join(f"{x:.2f}" for x in metrics["difficulty"]),
+            " ".join(f"{x:.2f}" for x in metrics[f"{success}_full_mission"]),
+            " | ".join(" ".join(f"{n[:4]}={x:.2f}" for n, x in zip(task.group_names, d)) for d in metrics["difficulties"]),
         )
 
     heads: dict[str, dict[str, float]] = {}

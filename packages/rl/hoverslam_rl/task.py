@@ -1,4 +1,5 @@
-"""A mission as the trainer sees it: the sizes of its observations and actions, and its environment's functions.
+"""A mission as the trainer sees it: the sizes of its observations and actions, its environment's functions, and how
+its parameters group into curriculum sliders.
 
 Every function works on ONE environment and is `vmap`ed by the trainer. An environment is any pytree.
 """
@@ -29,8 +30,29 @@ class Task:
     outcome: Callable[[Any], jax.Array]
     # env -> 1 when the attempt that just ended succeeded
     succeeded: Callable[[Any], jax.Array]
-    # (key, table [params, 3], difficulty) -> params
+    # (key, table [params, 3], difficulty: scalar or one per parameter) -> params
     sample_params: Callable[[jax.Array, jax.Array, jax.Array], jax.Array]
+    # The curriculum's sliders: each parameter's slider index, and the sliders' names. One slider moves every
+    # parameter together; several let each part of the world (where attempts start, the weather, faults...) grow
+    # harder on its own, as the pilot masters it.
+    groups: tuple[int, ...] = ()
+    group_names: tuple[str, ...] = ("all",)
+
+
+@dataclass(frozen=True)
+class Mix:
+    """How a curriculum draws each new attempt.
+
+    full    this share flies the whole real mission, every slider at 1: the hard cases are there from the start, so
+            the pilot learns what it is working towards and nothing it masters later comes as a surprise;
+    review  this share draws each slider anywhere below its level, so earlier skills keep being practised;
+    rest    the frontier: every slider at its level, one of them (the probe) a notch above. How often probe attempts
+            of a slider succeed decides whether that slider moves on.
+    """
+
+    full: float = 0.2
+    review: float = 0.3
+    probe: float = 0.05
 
 
 class Step(NamedTuple):
@@ -41,22 +63,40 @@ class Step(NamedTuple):
     outcome: jax.Array  # outcome of the episode that just ended (0 if none ended)
     success: jax.Array  # 1 on a successful ending
     info: jax.Array
+    tag: jax.Array  # what the episode that just ended was: a probed slider, -1 review, len(sliders) full mission
+    next_tag: jax.Array  # the same for the episode now flying
 
 
-def step_autoreset(task: Task, env, action: jax.Array, key: jax.Array, table: jax.Array, difficulty: jax.Array) -> Step:
-    """Step, and start a fresh episode with newly drawn parameters when this one ended.
+def group_index(task: Task, count: int) -> jax.Array:
+    """Each parameter's slider (all on slider 0 when the task names none)."""
+    return jnp.asarray(task.groups if task.groups else (0,) * count, jnp.int32)
 
-    Each new episode draws its own difficulty: mostly spread from easy up to the curriculum level, so earlier
-    skills keep being practised, and sometimes a notch above it, as a preview of what comes next.
-    """
-    k_step, k_params, k_reset, k_mix, k_level = jax.random.split(key, 5)
+
+def draw_levels(key: jax.Array, levels: jax.Array, mix: Mix) -> tuple[jax.Array, jax.Array]:
+    """(difficulty per slider, tag) for a new attempt, drawn as Mix describes."""
+    k_mode, k_spread, k_probe = jax.random.split(key, 3)
+    sliders = levels.shape[0]
+    u = jax.random.uniform(k_mode)
+    probe = jax.random.randint(k_probe, (), 0, sliders)
+    frontier = levels.at[probe].set(jnp.minimum(levels[probe] + mix.probe, 1.0))
+    review = levels * jnp.sqrt(jax.random.uniform(k_spread, (sliders,)))
+    full = jnp.ones_like(levels)
+    is_full = u < mix.full
+    is_review = (u >= mix.full) & (u < mix.full + mix.review)
+    chosen = jnp.where(is_full, full, jnp.where(is_review, review, frontier))
+    tag = jnp.where(is_full, sliders, jnp.where(is_review, -1, probe))
+    return chosen, tag.astype(jnp.int32)
+
+
+def step_autoreset(task: Task, env, tag: jax.Array, action: jax.Array, key: jax.Array, table: jax.Array, levels: jax.Array, mix: Mix) -> Step:
+    """Step, and start a fresh attempt, drawn by the curriculum (draw_levels), when this one ended."""
+    k_step, k_params, k_reset, k_levels = jax.random.split(key, 4)
     env, obs, reward, info = task.step(env, action, k_step)
     outcome = task.outcome(env)
     done = outcome != 0
-    stretch = jax.random.uniform(k_mix) < 0.15
-    spread = difficulty * jnp.sqrt(jax.random.uniform(k_level))
-    episode_difficulty = jnp.where(stretch, jnp.minimum(difficulty + 0.25, 1.0), spread)
-    fresh, fresh_obs = task.reset(k_reset, task.sample_params(k_params, table, episode_difficulty))
+    chosen, fresh_tag = draw_levels(k_levels, levels, mix)
+    per_param = chosen[group_index(task, table.shape[0])]
+    fresh, fresh_obs = task.reset(k_reset, task.sample_params(k_params, table, per_param))
     out_env = jax.tree.map(lambda a, b: jnp.where(done, a, b), fresh, env)
     out_obs = jnp.where(done, fresh_obs, obs)
     return Step(
@@ -67,11 +107,14 @@ def step_autoreset(task: Task, env, action: jax.Array, key: jax.Array, table: ja
         outcome=outcome,
         success=(done & task.succeeded(env)).astype(jnp.float32),
         info=info,
+        tag=tag,
+        next_tag=jnp.where(done, fresh_tag, tag),
     )
 
 
 def sample_params(key: jax.Array, table: jax.Array, difficulty: jax.Array, integers: tuple[int, ...] = ()) -> jax.Array:
-    """Draw one parameter vector: easy + difficulty * (U(lo, hi) - easy); INTEGERS (indices) are rounded."""
+    """Draw one parameter vector: easy + difficulty * (U(lo, hi) - easy), the difficulty one for all parameters or one
+    per parameter; INTEGERS (indices) are rounded."""
     easy, lo, hi = table[:, 0], table[:, 1], table[:, 2]
     u = lo + (hi - lo) * jax.random.uniform(key, (table.shape[0],))
     value = easy + difficulty * (u - easy)

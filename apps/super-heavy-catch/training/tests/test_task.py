@@ -9,6 +9,7 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 from hoverslam_rl import ppo
 
 from app import SCRATCH
@@ -249,3 +250,35 @@ def test_closing_on_the_tower_is_discouraged():
     at = lambda along: float(env.place(P, pos=over_catch(40, 0.0, along), vel=(0, 0, -3), quat=aligned())[0].potential)
     assert at(0.0) > at(-8.0) > at(-14.0)
     assert float(env.tower_clearance(env.place(P, pos=over_catch(0), vel=(0, 0, 0), quat=aligned())[0].world)) > 15
+
+
+def test_starts_lie_along_the_real_return():
+    """Above the landing burn the booster falls at the start speed; inside it, it has already slowed; and the lower it
+    starts, the less of the divert from offshore is left."""
+
+    def start(altitude: float, speed: float = 340.0, offset: float = 2000.0):
+        prm = jnp.asarray(vector({"start_altitude": altitude, "start_speed": speed, "start_offset": offset, "start_lateral_speed": 30.0}))
+        return [float(x) for x in env.along_the_return(prm)]
+
+    assert start(7000)[1:] == pytest.approx([340.0, 2000.0, 30.0])  # the full return: nothing done yet
+    assert start(2000)[1] == pytest.approx(340.0)  # still falling, above the burn
+    assert start(650)[1] == pytest.approx(20 + 320 * 0.5)  # halfway through the burn
+    assert start(2600)[2] == pytest.approx(1000.0)  # half the divert done
+    assert start(200)[1:] == pytest.approx([20.0, 10.0, 1.0])  # just above the arms: the easy column's variety
+
+
+def test_the_curriculum_has_its_five_sliders():
+    assert env.TASK.group_names == ("start", "weather", "faults", "vehicle", "catch")
+    names = {p.name: env.TASK.group_names[g] for p, g in zip(PARAMS, env.TASK.groups)}
+    assert names["start_altitude"] == names["propellant"] == "start"
+    assert names["wind_speed"] == names["tower_wake"] == "weather"
+    assert names["engine_out_chance"] == names["gps_noise"] == names["catch_abort_chance"] == "faults"
+    assert names["dry_mass"] == names["max_thrust"] == "vehicle"
+    assert names["catch_sink_speed"] == names["arm_close_time"] == "catch"
+
+
+def test_a_state_gone_non_finite_ends_the_attempt_as_lost():
+    e, _ = env.place(quiet(), pos=(3000, 0, 5000), vel=(0, 0, -100), quat=aligned())
+    e = e._replace(world=e.world._replace(vel=e.world.vel.at[0].set(jnp.nan)))
+    outcome, _ = env.judge(e.world)
+    assert int(outcome) == env.LOST

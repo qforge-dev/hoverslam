@@ -17,7 +17,7 @@ from hoverslam_rl.task import Task
 from hoverslam_rl.task import sample_params as _sample
 
 from catch import physics as ph
-from catch.params import INDEX, INTEGERS
+from catch.params import CURRICULUM, INDEX, INTEGERS, SLIDERS
 from catch.physics import CONTROL_DT, LATENCY_SLOTS, MAX_TIME, SUBSTEPS, State, p_
 
 ACTION_SIZE = 10
@@ -52,12 +52,38 @@ def sample_params(key: jax.Array, table: jax.Array, difficulty: jax.Array) -> ja
 # ---------------------------------------------------------------- starting an attempt
 
 
+# Where the real return's landing burn begins (about 1 km up, RESEARCH.md §4) and where the curriculum's easiest
+# attempts begin, just above the arms.
+BURN_TOP = 1100.0
+EASY_ALTITUDE = 200.0
+DIVERT_TOP = 5000.0
+
+
+def along_the_return(prm: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
+    """(altitude, descent speed, offshore distance, sideways speed) of a start on the real return.
+
+    The curriculum's start slider moves start_altitude from just above the arms up to 3-8 km; the rest of the start
+    follows from where on the return that is, as on the real flights. Above the landing burn the booster falls at
+    start_speed; inside it (below 1.1 km) it has already slowed, down to 20 m/s at 200 m. And the lower it starts, the
+    more of the divert to the tower is behind it: the offshore distance and sideways speed still to cover shrink from
+    all of start_offset and start_lateral_speed at 5 km to the easy column's 10 m and 1 m/s just above the arms.
+    """
+    altitude = p_(prm, "start_altitude")
+    in_burn = jnp.clip((altitude - EASY_ALTITUDE) / (BURN_TOP - EASY_ALTITUDE), 0.0, 1.0)
+    speed = 20.0 + (p_(prm, "start_speed") - 20.0) * in_burn
+    to_go = jnp.clip((altitude - EASY_ALTITUDE) / (DIVERT_TOP - EASY_ALTITUDE), 0.0, 1.0)
+    offset = jnp.maximum(to_go * p_(prm, "start_offset"), jnp.minimum(p_(prm, "start_offset"), 10.0))
+    lateral = jnp.maximum(to_go * p_(prm, "start_lateral_speed"), jnp.minimum(p_(prm, "start_lateral_speed"), 1.0))
+    return altitude, jnp.maximum(speed, 0.0), offset, lateral
+
+
 def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
     """A new attempt with the given parameters, drawn as CatchSimulator.reset draws them."""
     ks = jax.random.split(key, 16)
     prm = params
+    altitude, speed, offset, lateral = along_the_return(prm)
     bearing = jnp.deg2rad(p_(prm, "start_bearing")) + jax.random.normal(ks[0]) * 0.15
-    offset = p_(prm, "start_offset") * (0.6 + 0.8 * jax.random.uniform(ks[1]))
+    offset = offset * (0.6 + 0.8 * jax.random.uniform(ks[1]))
     heading = bearing + jnp.pi + jax.random.normal(ks[2]) * 0.8  # coming back roughly towards the coast
     tilt_axis = jnp.concatenate([jax.random.normal(ks[3], (2,)), jnp.zeros(1)])
     tilt_axis = tilt_axis / (jnp.linalg.norm(tilt_axis) + 1e-9)
@@ -79,9 +105,13 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
     engine_out_at = jnp.where(jax.random.uniform(out_k[0]) < p_(prm, "engine_out_chance"), jax.random.uniform(out_k[1]) * 40, -1.0)
     return place(
         prm,
-        pos=jnp.array([target[0] + offset * jnp.cos(bearing), target[1] + offset * jnp.sin(bearing), p_(prm, "start_altitude")]),
+        pos=jnp.array([target[0] + offset * jnp.cos(bearing), target[1] + offset * jnp.sin(bearing), altitude]),
         vel=jnp.array(
-            [p_(prm, "start_lateral_speed") * jnp.cos(heading), p_(prm, "start_lateral_speed") * jnp.sin(heading), -p_(prm, "start_speed")]
+            [
+                lateral * jnp.cos(heading),
+                lateral * jnp.sin(heading),
+                -speed,
+            ]
         ),
         quat=ph.quat_mul(lean, yaw),
         omega=jnp.deg2rad(p_(prm, "start_spin")) * spin_dir / (jnp.linalg.norm(spin_dir) + 1e-9),
@@ -279,6 +309,9 @@ def judge(s: State) -> tuple[jax.Array, State]:
     outcome = jnp.zeros((), jnp.int32)
     outcome = jnp.where(s.t >= MAX_TIME - 1e-3, TIMEOUT, outcome)
     outcome = jnp.where((jnp.hypot(rel[0], rel[1]) > 12000) | (rel[2] > 12000) | (tilt > 1.2), LOST, outcome)
+    # A state that is no longer finite (it never should be) ends the attempt as lost rather than poisoning training.
+    finite = jnp.all(jnp.isfinite(jnp.concatenate([s.pos, s.vel, s.quat, s.omega, s.slosh])))
+    outcome = jnp.where(finite, outcome, LOST)
 
     # Where the booster came down, if it did: the first probe from the base up that is not in the air.
     surface = ph.sea_surface(s.pos[0], s.t, prm)
@@ -500,4 +533,6 @@ TASK = Task(
     outcome=lambda env: env.outcome,
     succeeded=succeeded,
     sample_params=sample_params,
+    groups=SLIDERS,
+    group_names=CURRICULUM,
 )

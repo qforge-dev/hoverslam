@@ -127,6 +127,32 @@ BY_NAME: dict[str, Param] = {p.name: p for p in PARAMS}
 # Parameters that hold whole numbers once sampled.
 INTEGERS = ("max_ignitions",)
 
+# The curriculum's sliders, each growing harder on its own as the pilot masters it (hoverslam_rl.task):
+#   start      where an attempt begins along the real return, from just above the arms to 7 km up and offshore;
+#              propellant belongs here, as a later start has burnt less;
+#   weather    wind, gusts, storms and the tower's wake;
+#   faults     engines failing, the catch called off, sensor noise, delays and biases;
+#   vehicle    how this booster differs from the nominal one: mass, drag, engines, fins, slosh;
+#   catch      how strict the catch is: the sink, drift, lean and turning allowed onto the rails, the arms' speed.
+CURRICULUM: tuple[str, ...] = ("start", "weather", "faults", "vehicle", "catch")
+_SLIDER = {
+    **dict.fromkeys(("start", "booster:propellant"), "start"),
+    **dict.fromkeys(("planet", "wind", "weather", "sea", "tower:tower_wake"), "weather"),
+    **dict.fromkeys(("sensors", "engine:relight_failure", "engine:engine_out_chance", "engine:thrust_noise", "engine:ullage_min",
+                     "engine:thrust_misalignment", "tower:catch_abort_chance", "tower:tower_sensor_noise", "tower:tower_latency",
+                     "tower:tower_actuator_noise"), "faults"),
+    **dict.fromkeys(("booster", "engine", "controls"), "vehicle"),
+    **dict.fromkeys(("tower",), "catch"),
+}  # fmt: skip
+
+
+def slider_of(p: Param) -> str:
+    """A parameter's curriculum slider: by name where listed, else by its group."""
+    return _SLIDER.get(f"{p.group}:{p.name}", _SLIDER[p.group])
+
+
+SLIDERS: tuple[int, ...] = tuple(CURRICULUM.index(slider_of(p)) for p in PARAMS)
+
 
 def vector(values: dict[str, float] | None = None, base: str = "nominal") -> np.ndarray:
     """A parameter vector from the `nominal` (or `easy`) column, with overrides."""

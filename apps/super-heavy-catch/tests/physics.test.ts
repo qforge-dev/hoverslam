@@ -9,7 +9,7 @@ import {
   puddles, RADIUS, RINGS, sloshMode, TANK_RADIUS,
 } from "../src/sim/booster";
 import {
-  ambientPressure, BODY, BOOSTER_ACTIONS, BOOSTER_OBSERVATION, CONTROL_DT, litIn, MAX_TIME, Outcome, pinTips, TOWER_ACTIONS, TOWER_OBSERVATION,
+  alongTheReturn, ambientPressure, BODY, BOOSTER_ACTIONS, BOOSTER_OBSERVATION, CONTROL_DT, litIn, MAX_TIME, Outcome, pinTips, TOWER_ACTIONS, TOWER_OBSERVATION,
 } from "../src/sim/catch";
 import { CATCH_PARAMS, CATCH_SPECS, CATCH_TABLE } from "../src/sim/params";
 import { ALIGNED, FixedTower, FLAT_AIR, Flight, FLOATING, HIGH, overCatch, quiet, TOWER, UPRIGHT, VACUUM, yawed, tiltedX } from "./world";
@@ -470,5 +470,16 @@ describe("determinism", () => {
 
   test("an upright booster starts upright", () => {
     expect(up(new Flight(quiet(), { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT }))[2]).toBe(1);
+  });
+});
+
+describe("starts", () => {
+  test("lie along the real return, as training draws them", () => {
+    const at = (start_altitude: number) => alongTheReturn(quiet({ start_altitude, start_speed: 340, start_offset: 2000, start_lateral_speed: 30 }));
+    expect(at(7000)).toEqual({ altitude: 7000, speed: 340, offset: 2000, lateral: 30 });
+    expect(at(2000).speed).toBe(340);
+    expect(at(650).speed).toBeCloseTo(180, 9);
+    expect(at(2600).offset).toBeCloseTo(1000, 9);
+    expect(at(200)).toEqual({ altitude: 200, speed: 20, offset: 10, lateral: 1 });
   });
 });

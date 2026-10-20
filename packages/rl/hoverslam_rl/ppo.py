@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 import optax
 
-from hoverslam_rl.task import Task, step_autoreset
+from hoverslam_rl.task import Mix, Task, step_autoreset
 
 Params = dict[str, Any]
 
@@ -41,6 +41,16 @@ class Hyper(NamedTuple):
 
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
+# The exploration noise stays within this range (log of the action standard deviation). Unbounded, it can shrink until
+# a policy update's probability ratios overflow, and one such update fills the network with NaN (it happened to a
+# Super Heavy pilot four hours into training).
+LOG_STD_RANGE = (-3.0, 0.5)
+# Sliders never fall below this share of the highest level they reached: a bad stretch slows the curriculum instead
+# of sending the pilot back to the start, where it would unlearn what it had mastered.
+CURRICULUM_FLOOR = 0.8
+DEFAULT_MIX = Mix()
+# Probe attempts a slider needs in an iteration before its level may move.
+CURRICULUM_EVIDENCE = 16
 
 HYPER_DEFAULTS = {
     "learning_rate": 3e-4,
@@ -92,6 +102,10 @@ def policy_mean(params: Params, obs: jax.Array) -> jax.Array:
     return mlp(params["actor"], obs)
 
 
+def log_std_of(params: Params) -> jax.Array:
+    return jnp.clip(params["log_std"], *LOG_STD_RANGE)
+
+
 def critic(params: Params, obs: jax.Array) -> tuple[jax.Array, jax.Array]:
     """(value, success logit)."""
     out = mlp(params["critic"], obs)
@@ -141,29 +155,39 @@ class TrainState(NamedTuple):
     envs: Any
     obs: jax.Array
     key: jax.Array
-    difficulty: jax.Array
+    difficulty: jax.Array  # (sliders,) the curriculum's level on each slider
+    peak: jax.Array  # (sliders,) the highest level each slider reached
+    tags: jax.Array  # (num_envs,) what each environment's attempt is: a probed slider, -1 review, sliders full mission
     ep_return: jax.Array  # running return of each environment's current episode
 
 
 def make_optimizer(cfg: Config) -> optax.GradientTransformation:
-    """Adam without its learning rate, which is applied per agent in the update."""
-    return optax.chain(optax.clip_by_global_norm(cfg.max_grad_norm), optax.scale_by_adam(eps=1e-5))
+    """Adam without its learning rate, which is applied per agent in the update. A NaN gradient (a bad minibatch) is
+    zeroed before it can reach the weights."""
+    return optax.chain(optax.zero_nans(), optax.clip_by_global_norm(cfg.max_grad_norm), optax.scale_by_adam(eps=1e-5))
+
+
+def clean(x: jax.Array, bound: float) -> jax.Array:
+    """Finite values only, whatever an environment produced."""
+    return jnp.clip(jnp.nan_to_num(x, nan=0.0, posinf=bound, neginf=-bound), -bound, bound)
 
 
 def init_state(key: jax.Array, cfg: Config, table: jax.Array, task: Task) -> TrainState:
     k_params, k_envs, k_sample, k_next = jax.random.split(key, 4)
     params = init_params(k_params, cfg.hidden, task.obs_size, task.action_size)
-    difficulty = jnp.zeros(())
-    prms = jax.vmap(task.sample_params, in_axes=(0, None, None))(jax.random.split(k_sample, cfg.num_envs), table, difficulty)
+    sliders = len(task.group_names)
+    prms = jax.vmap(task.sample_params, in_axes=(0, None, None))(jax.random.split(k_sample, cfg.num_envs), table, jnp.zeros(()))
     envs, obs = jax.vmap(task.reset)(jax.random.split(k_envs, cfg.num_envs), prms)
     return TrainState(
         params=params,
         opt_state=make_optimizer(cfg).init(params),
-        norm=normalizer_update(normalizer_init(task.obs_size), obs),
+        norm=normalizer_update(normalizer_init(task.obs_size), clean(obs, 1e3)),
         envs=envs,
         obs=obs,
         key=k_next,
-        difficulty=difficulty,
+        difficulty=jnp.zeros(sliders),
+        peak=jnp.zeros(sliders),
+        tags=jnp.full(cfg.num_envs, -1, jnp.int32),
         ep_return=jnp.zeros(cfg.num_envs),
     )
 
@@ -179,30 +203,33 @@ class Transition(NamedTuple):
     success: jax.Array
 
 
-def make_iteration(cfg: Config, table: jax.Array, task: Task):
+def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT_MIX):
     """One PPO iteration for a whole population: each agent collects a rollout, then updates.
 
     The returned function takes (TrainState, Hyper, progress) with a leading population axis on the first two.
     """
     optimizer = make_optimizer(cfg)
-    step_all = jax.vmap(lambda e, a, k, t, d: step_autoreset(task, e, a, k, t, d), in_axes=(0, 0, 0, None, None))
+    sliders = len(task.group_names)
+    step_all = jax.vmap(lambda e, g, a, k, t, d: step_autoreset(task, e, g, a, k, t, d, mix), in_axes=(0, 0, 0, 0, None, None))
 
     def rollout_step(carry, _):
         ts: TrainState = carry
         key, k_act, k_env = jax.random.split(ts.key, 3)
-        obs_n = normalize(ts.norm, ts.obs)
+        raw = clean(ts.obs, 1e3)
+        obs_n = normalize(ts.norm, raw)
         mean = policy_mean(ts.params, obs_n)
-        std = jnp.exp(ts.params["log_std"])
-        action = mean + std * jax.random.normal(k_act, mean.shape)
-        logp = log_prob(mean, ts.params["log_std"], action)
+        log_std = log_std_of(ts.params)
+        action = mean + jnp.exp(log_std) * jax.random.normal(k_act, mean.shape)
+        logp = log_prob(mean, log_std, action)
         value, s_logit = critic(ts.params, obs_n)
-        out = step_all(ts.envs, action, jax.random.split(k_env, cfg.num_envs), table, ts.difficulty)
-        ep_return = ts.ep_return + out.reward
+        out = step_all(ts.envs, ts.tags, action, jax.random.split(k_env, cfg.num_envs), table, ts.difficulty)
+        reward = clean(out.reward, 1e3)
+        ep_return = ts.ep_return + reward
         record = (
-            Transition(obs_n, action, logp, value, s_logit, out.reward * cfg.reward_scale, out.done, out.success),
-            (out.done, out.outcome, out.success, ep_return, out.info, ts.obs),
+            Transition(obs_n, action, logp, value, s_logit, reward * cfg.reward_scale, out.done, out.success),
+            (out.done, out.outcome, out.success, ep_return, clean(out.info, 1e6), raw, out.tag),
         )
-        ts = ts._replace(envs=out.env, obs=out.obs, key=key, ep_return=jnp.where(out.done, 0.0, ep_return))
+        ts = ts._replace(envs=out.env, obs=out.obs, key=key, tags=out.next_tag, ep_return=jnp.where(out.done, 0.0, ep_return))
         return ts, record
 
     def advantages(tr: Transition, last_value: jax.Array, last_success: jax.Array, gamma: jax.Array):
@@ -224,14 +251,15 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task):
     def loss_fn(params, batch, entropy_coef):
         tr, adv, ret, s_target = batch
         mean = policy_mean(params, tr.obs)
-        logp = log_prob(mean, params["log_std"], tr.action)
-        ratio = jnp.exp(logp - tr.logp)
+        log_std = log_std_of(params)
+        logp = log_prob(mean, log_std, tr.action)
+        ratio = jnp.exp(jnp.clip(logp - tr.logp, -20.0, 20.0))
         adv_n = (adv - adv.mean()) / (adv.std() + 1e-8)
         policy_loss = -jnp.minimum(ratio * adv_n, jnp.clip(ratio, 1 - cfg.clip, 1 + cfg.clip) * adv_n).mean()
         value, s_logit = critic(params, tr.obs)
         value_loss = 0.5 * ((value - ret) ** 2).mean()
         success_loss = optax.sigmoid_binary_cross_entropy(s_logit, s_target).mean()
-        entropy = jnp.sum(params["log_std"] + 0.5 * jnp.log(2 * jnp.pi * jnp.e))
+        entropy = jnp.sum(log_std + 0.5 * jnp.log(2 * jnp.pi * jnp.e))
         total = policy_loss + cfg.value_coef * value_loss + cfg.success_coef * success_loss - entropy_coef * entropy
         return total, (policy_loss, value_loss, success_loss, entropy, jnp.abs(ratio - 1).mean())
 
@@ -239,8 +267,8 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task):
         """One rollout and update; `progress` (0..1) is how far through its budget the run is."""
         # A cosine from the full learning rate down to lr_decay of it at the end of the run.
         schedule = hyper.lr_decay + (1 - hyper.lr_decay) * 0.5 * (1 + jnp.cos(jnp.pi * jnp.clip(progress, 0.0, 1.0)))
-        ts, (tr, (done, outcome, success, ep_return, info, raw_obs)) = jax.lax.scan(rollout_step, ts, None, cfg.rollout)
-        last_value, last_logit = critic(ts.params, normalize(ts.norm, ts.obs))
+        ts, (tr, (done, outcome, success, ep_return, info, raw_obs, tag)) = jax.lax.scan(rollout_step, ts, None, cfg.rollout)
+        last_value, last_logit = critic(ts.params, normalize(ts.norm, clean(ts.obs, 1e3)))
         adv, ret, s_target = advantages(tr, last_value, jax.nn.sigmoid(last_logit), hyper.gamma)
 
         batch_size = cfg.rollout * cfg.num_envs
@@ -270,26 +298,39 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task):
         finished = done.sum()
         succeeded = success.sum()
         success_rate = succeeded / jnp.maximum(finished, 1)
-        # Self-paced curriculum: harder once enough attempts succeed, easier again when successes fall well short,
-        # so an agent the conditions outran can recover instead of collapsing.
-        up = (finished > 0) & (success_rate > hyper.curriculum_threshold)
-        down = (finished > 0) & (success_rate < hyper.curriculum_threshold - 0.15)
+        # Each slider moves on its own, by how its probe attempts (its level a notch above, the others at theirs)
+        # fare: up once enough succeed, a little down when they fall well short, but never below CURRICULUM_FLOOR of
+        # its peak. The full-mission attempts show how the pilot does on the real thing.
+        def rate_of(t):
+            mine = done & (tag == t)
+            return (mine & (success > 0)).sum() / jnp.maximum(mine.sum(), 1), mine.sum()
+
+        probe_rates, probe_counts = jax.vmap(rate_of)(jnp.arange(sliders))
+        enough = probe_counts >= CURRICULUM_EVIDENCE
+        up = enough & (probe_rates > hyper.curriculum_threshold)
+        down = enough & (probe_rates < hyper.curriculum_threshold - 0.15)
         difficulty = jnp.where(up, jnp.minimum(ts.difficulty + hyper.curriculum_step, 1.0), ts.difficulty)
-        difficulty = jnp.where(down, jnp.maximum(ts.difficulty - 0.5 * hyper.curriculum_step, 0.0), difficulty)
+        difficulty = jnp.where(down, jnp.maximum(ts.difficulty - 0.5 * hyper.curriculum_step, CURRICULUM_FLOOR * ts.peak), difficulty)
+        peak = jnp.maximum(ts.peak, difficulty)
+        full_rate, full_count = rate_of(sliders)
         outcomes = jnp.stack([(outcome == code).sum() for code in range(1, len(task.outcomes))]) / jnp.maximum(finished, 1)
         won = (done & (success > 0))[..., None]
         info_means = jnp.where(won, info, 0.0).sum((0, 1)) / jnp.maximum(succeeded, 1)
         metrics = {
             "episodes": finished,
             f"{task.success}_rate": success_rate,
+            f"{task.success}_rate_full_mission": full_rate,
+            "full_mission_attempts": full_count,
             "return": jnp.where(done, ep_return, 0.0).sum() / jnp.maximum(finished, 1),
-            "difficulty": ts.difficulty,
+            "difficulty": ts.difficulty.mean(),
+            "difficulties": ts.difficulty,
+            "probe_rates": probe_rates,
             "policy_loss": policy_loss,
             "value_loss": value_loss,
             "success_loss": success_loss,
             "entropy": entropy,
             "ratio_deviation": ratio_dev,
-            "action_std": jnp.exp(params["log_std"]).mean(),
+            "action_std": jnp.exp(log_std_of(params)).mean(),
             "learning_rate": hyper.learning_rate * schedule,
             "outcomes": outcomes,
             "info": info_means,
@@ -300,6 +341,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task):
             norm=normalizer_update(ts.norm, raw_obs),
             key=key,
             difficulty=difficulty,
+            peak=peak,
         )
         return ts, metrics
 
