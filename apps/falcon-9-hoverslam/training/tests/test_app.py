@@ -10,12 +10,14 @@ def test_every_lineup_uses_known_settings():
 
 
 def test_the_scratch_lineup():
-    assert list(SCRATCH) == ["base", "decay", "big", "decay-seed2"]
+    assert list(SCRATCH) == ["base", "decay", "big", "decay-seed2", "simple", "dials"]
     assert {label: hidden for label, (_, hidden) in SCRATCH.items()} == {
         "base": 256,
         "decay": 256,
         "big": 512,
         "decay-seed2": 256,
+        "simple": 256,
+        "dials": 256,
     }
     assert SCRATCH["decay"] == SCRATCH["decay-seed2"]  # the same pilot, another seed
     assert "lr_decay" not in SCRATCH["base"][0]

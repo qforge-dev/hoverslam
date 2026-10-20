@@ -56,6 +56,10 @@ SCRATCH: dict[str, tuple[dict[str, float], int]] = {
     "decay": (_CURRICULUM | {"lr_decay": 0.1}, 256),
     "big": (_CURRICULUM | {"lr_decay": 0.1}, 512),
     "decay-seed2": (_CURRICULUM | {"lr_decay": 0.1}, 256),
+    # The two curricula side by side: one dial for the whole world (spread, a notch ahead, the whole range now and
+    # then), and a dial per group of the world moving as a band.
+    "simple": (_CURRICULUM | {"dials": 0.0}, 256),
+    "dials": (_CURRICULUM | {"dials": 1.0}, 256),
 }
 
 # Settings to continue the best model with, one per GPU.

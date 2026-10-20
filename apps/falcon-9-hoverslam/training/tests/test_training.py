@@ -170,35 +170,45 @@ def test_each_dial_moves_only_on_its_own_probes():
     assert np.asarray(counts)[:2] == pytest.approx(0)  # judged, so counting starts over
 
 
-def test_the_start_dial_leads_the_others():
-    """No other dial may run more than DIAL_LEAD ahead of the start dial, however well its probes do."""
+def test_the_dials_move_as_a_band():
+    """No dial may run more than DIAL_BAND above the slowest one, however well its probes do: a group left behind
+    holds the others back until it is practised up."""
     groups = len(env.CURRICULUM)
-    start = env.CURRICULUM.index("start")
-    levels = jnp.full(groups, 0.3).at[start].set(0.1)
-    probes = jnp.zeros((groups, 2)).at[:, 0].set(ppo.PROBE_ATTEMPTS)
-    probes = probes.at[:, 1].set(ppo.PROBE_ATTEMPTS)  # every probe landed: every dial would step up
-    new, _ = ppo.update_dials(
-        levels,
-        probes,
-        jnp.zeros(1, bool),
-        jnp.zeros(1, jnp.int32),
-        jnp.full(1, -1),
-        jnp.float32(0.3),
-        jnp.float32(0.02),
-    )
+    sea = env.CURRICULUM.index("sea")
+    levels = jnp.full(groups, 0.2).at[sea].set(0.0)
+    every_probe_landed = jnp.zeros((groups, 2)).at[:, 0].set(ppo.PROBE_ATTEMPTS).at[:, 1].set(ppo.PROBE_ATTEMPTS)
+    nothing = (jnp.zeros(1, bool), jnp.zeros(1, jnp.int32), jnp.full(1, -1), jnp.float32(0.3), jnp.float32(0.02))
+    new, _ = ppo.update_dials(levels, every_probe_landed, *nothing)
     new = np.asarray(new)
-    assert new[start] == pytest.approx(0.12)
-    others = np.arange(groups) != start
-    assert np.all(new[others] <= 0.12 + ppo.DIAL_LEAD + 1e-6)
-    assert np.all(new[others] == pytest.approx(0.32))  # 0.3 + a step, still within the lead
-    high = jnp.full(groups, 0.9).at[start].set(0.1)
-    capped, _ = ppo.update_dials(
-        high,
-        jnp.zeros((groups, 2)),
-        jnp.zeros(1, bool),
-        jnp.zeros(1, jnp.int32),
-        jnp.full(1, -1),
-        jnp.float32(0.3),
-        jnp.float32(0.02),
-    )
-    assert np.asarray(capped)[others] == pytest.approx(0.1 + ppo.DIAL_LEAD)
+    assert new[sea] == pytest.approx(0.02)
+    others = np.arange(groups) != sea
+    assert new[others] == pytest.approx(0.22)  # a step up each, still within the band
+    ahead = jnp.full(groups, 0.9).at[sea].set(0.1)
+    capped, _ = ppo.update_dials(ahead, jnp.zeros((groups, 2)), *nothing)
+    assert np.asarray(capped)[others] == pytest.approx(0.1 + ppo.DIAL_BAND)
+    assert np.asarray(capped)[sea] == pytest.approx(0.1)
+
+
+def test_one_dial_for_all_draws_every_group_at_one_level_with_previews_and_the_whole_range():
+    levels = jnp.full(len(env.CURRICULUM), 0.4)
+    keys = jax.random.split(jax.random.PRNGKey(9), 6000)
+    drawn = jax.vmap(lambda k: env.curriculum_levels(k, levels, 0.0))(keys)
+    level, probed = np.asarray(drawn[0], np.float64), np.asarray(drawn[1])
+    assert np.all(level == level[:, :1])  # every group at the same difficulty
+    assert np.all(probed == -1)  # no probes
+    first = level[:, 0]
+    assert np.mean(first == 1.0) == pytest.approx(0.10, abs=0.02)  # the whole range
+    assert np.mean(np.isclose(first, 0.65)) == pytest.approx(0.15, abs=0.02)  # a notch ahead
+    practice = (first < 1.0) & ~np.isclose(first, 0.65)
+    assert np.all(first[practice] <= 0.4 + 1e-6)
+
+
+def test_one_dial_for_all_moves_on_every_attempts_landings():
+    cfg = ppo.Config(num_envs=16, rollout=4, minibatches=2, hidden=8)
+    table = jnp.asarray(columns())
+    iteration = ppo.make_iteration(cfg, table)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table))(jax.random.split(jax.random.PRNGKey(0), 2))
+    hyper = ppo.hyper_stack([{"dials": 0.0}, {"dials": 1.0}])
+    ts, _ = iteration(ts, hyper, jnp.float32(0.0), jnp.bool_(True))
+    levels = np.asarray(ts.difficulty)
+    assert np.all(levels[0] == levels[0, 0])  # one dial: every group alike

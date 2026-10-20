@@ -38,14 +38,16 @@ class Hyper(NamedTuple):
     curriculum_threshold: jax.Array  # raise a curriculum dial when this share of its probe attempts lands
     curriculum_step: jax.Array
     lr_decay: jax.Array  # the learning rate eases down to this share of itself by the end of the run (1: constant)
+    dials: jax.Array  # 1: a curriculum dial per group of the world (env.CURRICULUM); 0: one dial for all of it
 
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
 PROBE_ATTEMPTS = 500  # probe attempts that end before a curriculum dial is judged
-# The start dial leads: no other dial may be more than this above it. The start decides how much everything else
-# matters (from a short, slow drop, wind, waves and faults barely have time to act), so other dials raced to the top
-# while starts were easy, and a start probe then had to cope with everything at full strength at once.
-DIAL_LEAD = 0.25
+# The dials move as a band: none may be more than this above the slowest. A dial that runs ahead makes every other
+# group's probe a test of everything at once: with the start easy, the sea, sensors, engine and booster raced to the
+# top and start probes met them all at full strength; with the start leading, it raced to the top and sea probes
+# met full-range starts. Either way the dial left behind never moved, and its group was never practised.
+DIAL_BAND = 0.25
 
 HYPER_DEFAULTS = {
     "learning_rate": 3e-4,
@@ -54,6 +56,7 @@ HYPER_DEFAULTS = {
     "curriculum_threshold": 0.5,
     "curriculum_step": 0.01,
     "lr_decay": 1.0,
+    "dials": 1.0,
 }
 
 
@@ -200,8 +203,8 @@ def update_dials(
     """The curriculum dials after a rollout: (levels, probe counts). Each dial is judged on its own probes alone,
     attempts with its group a notch above its level and every other group at or below theirs, once PROBE_ATTEMPTS
     of them have ended: up a step when more than `threshold` of them land, down half a step when landings fall
-    well short (below threshold - 0.15), so a pilot the conditions outran can recover instead of collapsing. The
-    start dial leads: the others stay within DIAL_LEAD above it."""
+    well short (below threshold - 0.15), so a pilot the conditions outran can recover instead of collapsing. The dials
+    stay in a band: none more than DIAL_BAND above the slowest."""
     groups = jnp.arange(levels.shape[0])
     mine = done[..., None] & (probe[..., None] == groups)
     ended = mine.reshape(-1, levels.shape[0]).sum(0)
@@ -213,8 +216,7 @@ def update_dials(
     down = judged & (rate < threshold - 0.15)
     levels = jnp.where(up, jnp.minimum(levels + step, 1.0), levels)
     levels = jnp.where(down, jnp.maximum(levels - 0.5 * step, 0.0), levels)
-    start = E.CURRICULUM.index("start")
-    levels = jnp.where(groups == start, levels, jnp.minimum(levels, levels[start] + DIAL_LEAD))
+    levels = jnp.minimum(levels, levels.min() + DIAL_BAND)
     return levels, jnp.where(judged[:, None], 0.0, probes)
 
 
@@ -225,11 +227,13 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
     """
     optimizer = make_optimizer(cfg)
     step_all = jax.vmap(
-        lambda env, action, key, table, difficulty: E.step_autoreset(env, action, key, table, difficulty, focus),
-        in_axes=(0, 0, 0, None, None),
+        lambda env, action, key, table, difficulty, dials: E.step_autoreset(
+            env, action, key, table, difficulty, focus, dials
+        ),
+        in_axes=(0, 0, 0, None, None, None),
     )
 
-    def rollout_step(carry, _):
+    def rollout_step(carry, _, dials):
         ts: TrainState = carry
         key, k_act, k_env = jax.random.split(ts.key, 3)
         obs_n = normalize(ts.norm, ts.obs)
@@ -238,7 +242,7 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
         action = mean + std * jax.random.normal(k_act, mean.shape)
         logp = log_prob(mean, ts.params["log_std"], action)
         value, s_logit = critic(ts.params, obs_n)
-        out = step_all(ts.envs, action, jax.random.split(k_env, cfg.num_envs), table, ts.difficulty)
+        out = step_all(ts.envs, action, jax.random.split(k_env, cfg.num_envs), table, ts.difficulty, dials)
         ep_return = ts.ep_return + out.reward
         record = (
             Transition(
@@ -308,7 +312,9 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
         or discount, so its misjudgements don't knock the pilot off what it can already do."""
         # A cosine from the full learning rate down to lr_decay of it at the end of the run.
         schedule = hyper.lr_decay + (1 - hyper.lr_decay) * 0.5 * (1 + jnp.cos(jnp.pi * jnp.clip(progress, 0.0, 1.0)))
-        ts, (tr, (done, outcome, ep_return, info, raw_obs, probe)) = jax.lax.scan(rollout_step, ts, None, cfg.rollout)
+        ts, (tr, (done, outcome, ep_return, info, raw_obs, probe)) = jax.lax.scan(
+            lambda c, x: rollout_step(c, x, hyper.dials), ts, None, cfg.rollout
+        )
         last_value, last_logit = critic(ts.params, normalize(ts.norm, ts.obs))
         adv, ret, s_target = advantages(tr, last_value, jax.nn.sigmoid(last_logit), hyper.gamma)
 
@@ -351,9 +357,16 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
         landed = (outcome == E.LANDED).sum()
         landing_rate = landed / jnp.maximum(finished, 1)
         # Self-paced curriculum: a dial per group of the world's parameters, each judged on its own probes.
-        difficulty, probes = update_dials(
+        dial_levels, probes = update_dials(
             ts.difficulty, ts.probes, done, outcome, probe, hyper.curriculum_threshold, hyper.curriculum_step
         )
+        # One dial for all: up when enough of every attempt lands, down when landings fall well short.
+        one = ts.difficulty.mean()
+        up = (finished > 0) & (landing_rate > hyper.curriculum_threshold)
+        down = (finished > 0) & (landing_rate < hyper.curriculum_threshold - 0.15)
+        one = jnp.where(up, jnp.minimum(one + hyper.curriculum_step, 1.0), one)
+        one = jnp.where(down, jnp.maximum(one - 0.5 * hyper.curriculum_step, 0.0), one)
+        difficulty = jnp.where(hyper.dials > 0.5, dial_levels, jnp.full_like(ts.difficulty, one))
         outcomes = jnp.stack([(outcome == code).sum() for code in range(1, len(E.OUTCOMES))]) / jnp.maximum(finished, 1)
         metrics = {
             "episodes": finished,
