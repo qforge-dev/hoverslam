@@ -126,45 +126,45 @@ export class SupercutPresenter {
     this.talliesEl.innerHTML = this.specs.map((t) => `<span class="${t.tone}"><b>${this.tallies[t.key] ?? 0}</b>${t.label}</span>`).join("");
   }
 
-  /** Titles burned into the recorded video, in Labqoat's style. */
+  /** Titles burned into the recorded video, in Labqoat's style: sized by the frame's shorter side, so 16:9, 1:1 and 9:16 (and 4K) all get the same small titles. */
   readonly overlay = (ctx: CanvasRenderingContext2D, w: number, h: number): void => {
-    const s = w / 1080;
+    const s = Math.min(w, h) / 1080;
+    const m = 44 * s;
     const { landedAt, practice, seconds, count } = this.story;
     ctx.save();
-    const top = ctx.createLinearGradient(0, 0, 0, 360 * s);
-    top.addColorStop(0, "rgba(16,23,19,0.75)");
+    const top = ctx.createLinearGradient(0, 0, 0, 220 * s);
+    top.addColorStop(0, "rgba(16,23,19,0.7)");
     top.addColorStop(1, "rgba(16,23,19,0)");
     ctx.fillStyle = top;
-    ctx.fillRect(0, 0, w, 360 * s);
+    ctx.fillRect(0, 0, w, 220 * s);
     ctx.fillStyle = "#a3aca4";
-    ctx.font = `500 ${26 * s}px "Geist Mono", monospace`;
-    ctx.fillText(`✳ ${this.brand}`, 60 * s, 96 * s);
+    ctx.font = `500 ${18 * s}px "Geist Mono", monospace`;
+    ctx.fillText(`✳ ${this.brand}`, m, m + 14 * s);
     ctx.fillStyle = "#f1f2e9";
-    ctx.font = `400 ${64 * s}px Geist, sans-serif`;
-    ctx.fillText(landedAt !== null ? "Best model lands." : "From the first try", 60 * s, 180 * s);
-    if (landedAt === null) ctx.fillText("to the best model", 60 * s, 252 * s);
+    ctx.font = `400 ${40 * s}px Geist, sans-serif`;
+    ctx.fillText(landedAt !== null ? "Best model lands." : "From the first try to the best model", m, m + 62 * s);
     ctx.fillStyle = "#b5d7b4";
-    ctx.font = `400 ${34 * s}px Geist, sans-serif`;
+    ctx.font = `400 ${24 * s}px Geist, sans-serif`;
     ctx.fillText(
       landedAt !== null ? `After ~${formatCount(practice)} practice flights · ${formatDuration(seconds)} of training` : `${count} of ~${formatCount(practice)} practice flights · one AI pilot learning`,
-      60 * s,
-      (landedAt !== null ? 240 : 316) * s,
+      m,
+      m + 100 * s,
     );
-    // Tallies along the bottom.
-    const bottom = ctx.createLinearGradient(0, h - 260 * s, 0, h);
+    // Tallies along the bottom, packed to the left.
+    const bottom = ctx.createLinearGradient(0, h - 160 * s, 0, h);
     bottom.addColorStop(0, "rgba(16,23,19,0)");
-    bottom.addColorStop(1, "rgba(16,23,19,0.8)");
+    bottom.addColorStop(1, "rgba(16,23,19,0.75)");
     ctx.fillStyle = bottom;
-    ctx.fillRect(0, h - 260 * s, w, 260 * s);
-    const colW = (w - 120 * s) / Math.max(this.specs.length, 1);
+    ctx.fillRect(0, h - 160 * s, w, 160 * s);
+    const colW = Math.min(190 * s, (w - 2 * m) / Math.max(this.specs.length, 1));
     this.specs.forEach((t, i) => {
-      const x = 60 * s + i * colW;
+      const x = m + i * colW;
       ctx.fillStyle = t.color;
-      ctx.font = `400 ${72 * s}px Geist, sans-serif`;
-      ctx.fillText(String(this.tallies[t.key] ?? 0), x, h - 110 * s);
+      ctx.font = `400 ${44 * s}px Geist, sans-serif`;
+      ctx.fillText(String(this.tallies[t.key] ?? 0), x, h - m - 28 * s);
       ctx.fillStyle = "#a3aca4";
-      ctx.font = `500 ${22 * s}px "Geist Mono", monospace`;
-      ctx.fillText(t.label.toUpperCase(), x, h - 66 * s);
+      ctx.font = `500 ${16 * s}px "Geist Mono", monospace`;
+      ctx.fillText(t.label.toUpperCase(), x, h - m);
     });
     ctx.restore();
   };
