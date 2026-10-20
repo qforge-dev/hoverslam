@@ -285,11 +285,26 @@ describe("the tower", () => {
   test("the scripted arms close once the pins are close above the catch point, and stop against the booster's skin", () => {
     const off = 0.3; // towards arm a
     const f = new Flight(quiet(FLOATING), { pos: overCatch(5, off), vel: [0, 0, 0], quat: ALIGNED }).fly(10);
-    expect(f.s.armOpen[1]).toBe(0); // arm b closes all the way
-    expect(f.s.armOpen[0]).toBeGreaterThan(0); // arm a meets the skin first
-    expect(f.s.outcome).toBe(Outcome.FLYING); // and does not strike it
+    expect(f.s.armOpen[0]).toBeGreaterThan(0); // arm a meets the skin before it is closed
+    expect(f.s.armOpen[1]).toBeLessThan(0); // arm b swings in past closed to meet it on the other side
+    expect(f.s.armOpen[1]).toBeGreaterThan(TOWER.minOpen);
+    expect(f.s.outcome).toBe(Outcome.FLYING); // and neither strikes it
     const far = new Flight(quiet(FLOATING), { pos: overCatch(5, 30), vel: [0, 0, 0], quat: ALIGNED }).fly(10);
     expect(far.s.armOpen).toEqual([1, 1]);
+  });
+
+  test("an arm the booster drifts against gives way as fast as it swings; drifting faster presses into its steel", () => {
+    const drift = (speed: number) => {
+      const f = new Flight(quiet(FLOATING), { pos: overCatch(5), vel: [0, 0, 0], quat: ALIGNED }).fly(8); // hugged
+      const hugged = f.s.armOpen[0];
+      f.s.vel = [speed * TOWER.v[0], speed * TOWER.v[1], 0]; // towards arm a
+      f.fly(1);
+      return { outcome: f.s.outcome, gaveWay: f.s.armOpen[0] - hugged };
+    };
+    const slow = drift(0.5);
+    expect(slow.outcome).toBe(Outcome.FLYING);
+    expect(slow.gaveWay).toBeGreaterThan(0);
+    expect(drift(3).outcome).toBe(Outcome.STRUCK);
   });
 
   test("an arm swings across in arm_close_time", () => {
@@ -297,8 +312,9 @@ describe("the tower", () => {
     const f = new Flight(P, { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT }, 1, new FixedTower([0, 1, 1])).fly(2);
     expect(f.s.armOpen[0]).toBeCloseTo(0.5, 6);
     expect(f.s.armRate[0]).toBeCloseTo(-0.25, 6);
-    f.fly(3);
-    expect(f.s.armOpen).toEqual([0, 0]);
+    f.fly(5); // with nothing between them, they swing in as far as they go
+    expect(f.s.armOpen[0]).toBeCloseTo(TOWER.minOpen, 9);
+    expect(f.s.armOpen[1]).toBeCloseTo(TOWER.minOpen, 9);
   });
 
   test("with the catch called off the arms stay open whatever the tower pilot asks", () => {
@@ -378,11 +394,17 @@ describe("the catch and every other ending", () => {
     );
   });
 
-  test("too far off the middle, one pin misses its rail", () => {
-    const off = 0.6;
-    const axis = overCatch(0.05, off);
+  test("off the middle, the arms meet it on both sides and both pins rest on their rails", () => {
+    const axis = overCatch(0.05, 2);
     const open: [number, number] = [TOWER.bodyStall(axis, [0, 0, 1], 0, 0, 1), TOWER.bodyStall(axis, [0, 0, 1], 1, 0, 1)];
+    expect(open[1]).toBeLessThan(0);
     const f = new Flight(quiet(), { pos: axis, vel: [0, 0, -0.5], quat: ALIGNED, armOpen: open }).fly(2);
+    expect(f.s.outcome).toBe(Outcome.CAUGHT);
+  });
+
+  test("off the middle with one arm only closed, not swung in to meet it, that arm's pin misses its rail", () => {
+    const axis = overCatch(0.05, 0.6);
+    const f = new Flight(quiet(), { pos: axis, vel: [0, 0, -0.5], quat: ALIGNED, armOpen: [TOWER.bodyStall(axis, [0, 0, 1], 0, 0, 1), 0] }).fly(2);
     expect(f.s.outcome).toBe(Outcome.SLID);
   });
 

@@ -489,9 +489,12 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     const before: Vec2 = [s.armOpen[0], s.armOpen[1]];
     ([0, 1] as const).forEach((k) => {
       const wanted = s.go > 0 ? -a[k + 1]! : 1;
-      let open = clamp(s.armOpen[k] + (wanted * dt) / P.arm_close_time, 0, 1);
-      if (open < s.armOpen[k]) open = Math.max(open, this.tower.bodyStall(s.pos, up, k, s.carriage, s.armOpen[k]));
-      s.armOpen[k] = open;
+      const swing = dt / P.arm_close_time;
+      const open = clamp(s.armOpen[k] + wanted * swing, this.tower.minOpen, 1);
+      // An arm closing onto the booster stops at its skin; one the booster drifts against gives way, as fast as it
+      // swings (the real arms adjust independently). A booster drifting into it faster presses into its steel.
+      const clear = this.tower.bodyStall(s.pos, up, k, s.carriage, 1);
+      s.armOpen[k] = Math.max(open, Math.min(clear, s.armOpen[k] + swing));
     });
     s.armRate = [(s.armOpen[0] - before[0]) / dt, (s.armOpen[1] - before[1]) / dt];
   }

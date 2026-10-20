@@ -103,6 +103,8 @@ ARM_BUMPER = 0.1
 BUMPER_TRAVEL = 0.4  # how far the bumpers give before the skin meets the arm's steel (estimated, RESEARCH.md §8)
 CLOSED_FACE = RADIUS + 0.1
 OPEN_ANGLE = math.radians(15)
+CLOSE_ANGLE = math.radians(10)  # how far an arm swings in past closed, to meet an off-centre booster (tower.ts)
+MIN_OPEN = -CLOSE_ANGLE / OPEN_ANGLE
 RAIL_TOP = MOUNT_TOP + MOUNT_CLEARANCE + PIN_HEIGHT
 CARRIAGE_RANGE = (-60.0, 30.0)
 SHORE_DISTANCE = 420.0
@@ -467,7 +469,7 @@ def arm_poses(arm_open: jax.Array) -> jax.Array:
 
     poses = []
     for k, side in enumerate((1.0, -1.0)):
-        angle = jnp.clip(arm_open[k], 0.0, 1.0) * OPEN_ANGLE
+        angle = jnp.clip(arm_open[k], MIN_OPEN, 1.0) * OPEN_ANGLE
         hinge = world(jnp.array([TOWER_HALF_WIDTH, side * (CLOSED_FACE + ARM_WIDTH / 2)]))
         along = world(jnp.array([jnp.cos(angle), side * jnp.sin(angle)]))
         out = world(jnp.array([-jnp.sin(angle), side * jnp.cos(angle)]))
@@ -513,7 +515,7 @@ def terrain_at(p: jax.Array, r: float, sea_surface: jax.Array) -> jax.Array:
 
 
 def stall_opening(axis: jax.Array, side: int, open_: jax.Array) -> jax.Array:
-    """Opening at which a closing arm's bumper meets the booster's skin (tower.ts stallOpening, closed form)."""
+    """Opening at which a closing arm's bumper meets the booster's skin, else MIN_OPEN (tower.ts stallOpening)."""
     s = 1.0 if side == 0 else -1.0
     pa, pb, _ = local(axis)
     a = pa - TOWER_HALF_WIDTH
@@ -521,14 +523,14 @@ def stall_opening(axis: jax.Array, side: int, open_: jax.Array) -> jax.Array:
     c = ARM_WIDTH / 2 + RADIUS + ARM_BUMPER
     r = jnp.hypot(a, d)
     theta = jnp.arcsin(jnp.clip(c / r, -1.0, 1.0)) - jnp.arctan2(d, a)
-    free = (a < -RADIUS) | (a > ARM_LENGTH + RADIUS) | (d >= c)
-    return jnp.where(free, 0.0, jnp.where(c > r, open_, jnp.clip(theta / OPEN_ANGLE, 0.0, open_)))
+    free = (a < -RADIUS) | (a > ARM_LENGTH + RADIUS)
+    return jnp.where(free, MIN_OPEN, jnp.where(c > r, open_, jnp.clip(theta / OPEN_ANGLE, MIN_OPEN, open_)))
 
 
 def body_stall(base: jax.Array, up: jax.Array, side: int, carriage: jax.Array, open_: jax.Array) -> jax.Array:
     """Opening at which a closing arm first meets the booster anywhere in its depth (tower.ts bodyStall)."""
     top = RAIL_TOP + carriage
-    stall = jnp.zeros(())
+    stall = jnp.full((), MIN_OPEN)
     for z in (top, top - ARM_DEPTH):
         t = (z - base[2]) / jnp.maximum(up[2], 0.1)
         point = jnp.array([base[0] + up[0] * t, base[1] + up[1] * t, z])
@@ -618,9 +620,11 @@ def tower_logic(s: State, action: jax.Array, key: jax.Array, dt: float) -> State
     opens = []
     for k in range(2):
         wanted = jnp.where(s.go > 0, -a[k + 1], 1.0)
-        o = jnp.clip(s.arm_open[k] + wanted * dt / p_(prm, "arm_close_time"), 0.0, 1.0)
-        o = jnp.where(o < s.arm_open[k], jnp.maximum(o, body_stall(s.pos, up, k, carriage, s.arm_open[k])), o)
-        opens.append(o)
+        swing = dt / p_(prm, "arm_close_time")
+        o = jnp.clip(s.arm_open[k] + wanted * swing, MIN_OPEN, 1.0)
+        # Stops at the skin closing; gives way as fast as it swings to a booster drifting against it (catch.ts).
+        clear = body_stall(s.pos, up, k, carriage, jnp.ones(()))
+        opens.append(jnp.maximum(o, jnp.minimum(clear, s.arm_open[k] + swing)))
     arm_open = jnp.array(opens)
     return s._replace(carriage=carriage, carriage_rate=rate, arm_open=arm_open, arm_rate=(arm_open - s.arm_open) / dt)
 

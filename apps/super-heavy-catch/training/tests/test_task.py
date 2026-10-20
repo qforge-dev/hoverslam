@@ -141,6 +141,27 @@ def test_the_final_descent_aims_for_half_the_sink_the_arms_take():
     assert vertical_error(1.25, 2.5) == pytest.approx(0.0, abs=1e-6)
 
 
+def test_off_the_middle_the_arms_meet_it_on_both_sides_and_it_is_caught():
+    pos = over_catch(0.05, 2.0)
+    up = jnp.array([0.0, 0.0, 1.0])
+    stall = [float(physics.body_stall(jnp.asarray(pos), up, k, jnp.zeros(()), jnp.ones(()))) for k in (0, 1)]
+    assert stall[0] > 0 > stall[1] > physics.MIN_OPEN  # one arm stops early, the other swings in past closed
+    assert Flight(quiet(), pos=pos, vel=(0, 0, -0.5), quat=aligned(), arm_open=stall).fly(1).outcome == env.CAUGHT
+
+
+def test_an_arm_the_booster_drifts_against_gives_way_as_fast_as_it_swings():
+    def drift(speed: float) -> Flight:
+        pos = over_catch(6.0)
+        up = jnp.array([0.0, 0.0, 1.0])
+        hug = [float(physics.body_stall(jnp.asarray(pos), up, k, jnp.zeros(()), jnp.ones(()))) for k in (0, 1)]
+        v = (speed * physics.TOWER_V[0], speed * physics.TOWER_V[1], 0.0)
+        return Flight(quiet(gravity=0.01, air_density=0.0), pos=pos, vel=v, quat=aligned(), arm_open=hug).fly(1.0)
+
+    slow = drift(0.5)
+    assert slow.outcome == env.FLYING and float(slow.s.arm_open[0]) > 0.02
+    assert drift(3.0).outcome == env.STRUCK
+
+
 def test_a_catch_earns_more_with_more_propellant_left():
     def bonus(propellant):
         return Flight(quiet(), pos=over_catch(0.05), vel=(0, 0, -0.5), quat=aligned(), arm_open=(0.0, 0.0), propellant=propellant).fly(1).rewards[-1]

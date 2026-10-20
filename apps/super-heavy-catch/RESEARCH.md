@@ -355,6 +355,10 @@ with a flame trench ([NSF](https://www.nasaspaceflight.com/2025/10/starbase-pad-
   - `arm_close_time` is 6 s (4–10 s). The swing speed is unpublished; video shows the arms closing in a few
     seconds.
   - An arm closing onto the booster stops where its bumper meets the skin, as the real arms adjust independently.
+    Either arm can swing in up to 10° past closed **[estimated]**, to meet a booster that came down off the catch
+    line (its face then reaches within about 0.5 m of the line at the catch point). With arms that stopped at
+    closed, a booster 0.4 m off centre would always leave one pin off its rail, against the ±6.5 m approach box
+    estimated from video (§9) and the rails' sleds that centre the booster.
 
 **Carriage figures in the simulator:**
 - `carriage_speed` 0.25 m/s (the stacking speed; catch-time motion is unpublished).
@@ -481,7 +485,7 @@ upright within 10°, is a soft splashdown. **[estimated]** No splashdown speed h
 | `PAD_1` heading, half-width, height | −34°, 6.2 m, 143 m | §8 | estimated (OSM) / sourced |
 | `PAD_1` mount distance, half-width, top | 30 m, 10 m, 22 m | §9, §10 | estimated |
 | `PAD_1` arm length, width, depth | 36 m, 2.5 m, 7 m | §8 | conflict / estimated / sourced range |
-| `PAD_1` closed face, open angle, bumper | 4.6 m, 15°, 0.1 m | §8 | estimated |
+| `PAD_1` closed face, open angle, close-past angle, bumper | 4.6 m, 15°, 10°, 0.1 m | §8 | estimated |
 | `PAD_1` rail top | 88.5 m | §9 | estimated |
 | `PAD_1` carriage range | −60 to +30 m | §8 | estimated within the sourced 120 m |
 | `PAD_1` shore distance, heading, ground | 420 m, 4°, 2.5 m | §10 | estimated (OSM) |

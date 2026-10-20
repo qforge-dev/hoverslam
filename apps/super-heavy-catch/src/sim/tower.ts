@@ -28,6 +28,11 @@ export interface TowerGeometry {
   readonly closedFace: number;
   /** How far each arm swings out when fully open. */
   readonly openAngle: number;
+  /**
+   * How far each arm can swing in past its closed position, to meet a booster that came down off the catch line: the
+   * real arms adjust independently. Its opening then goes below 0, down to -closeAngle / openAngle.
+   */
+  readonly closeAngle: number;
   /** Gap kept by the bumpers when an arm closes onto the booster's skin... */
   readonly bumper: number;
   /** ...and how far they give before the skin is pressed into the steel: deeper is a strike. */
@@ -59,6 +64,7 @@ export const PAD_1: TowerGeometry = {
   armDepth: 7,
   closedFace: RADIUS + 0.1,
   openAngle: rad(15),
+  closeAngle: rad(10),
   bumper: 0.1,
   bumperTravel: 0.4,
   railTop: MOUNT_TOP + MOUNT_CLEARANCE + PIN_HEIGHT,
@@ -99,6 +105,11 @@ export class Tower {
   readonly u: Vec2;
   readonly v: Vec2;
 
+  /** The opening of an arm swung in as far as it goes (below 0: past its closed position). */
+  get minOpen(): number {
+    return -this.g.closeAngle / this.g.openAngle;
+  }
+
   constructor(readonly g: TowerGeometry = PAD_1) {
     this.u = [Math.cos(g.heading), Math.sin(g.heading)];
     this.v = [-Math.sin(g.heading), Math.cos(g.heading)];
@@ -123,7 +134,7 @@ export class Tower {
   arms(state: ArmState): Arms {
     const g = this.g;
     const poses = ([1, -1] as const).map((side, k): ArmPose => {
-      const angle = clamp(state.open[k]!, 0, 1) * g.openAngle;
+      const angle = clamp(state.open[k]!, this.minOpen, 1) * g.openAngle;
       // Hinged on the tower face; closed, the arm runs straight out along u, its inner face closedFace off the line.
       const hingeLocal: Vec2 = [g.halfWidth, side * (g.closedFace + g.armWidth / 2)];
       const alongLocal: Vec2 = [Math.cos(angle), side * Math.sin(angle)];
@@ -188,9 +199,10 @@ export class Tower {
 
   /**
    * Opening of an arm at which its inner face, at rail height, just meets the booster's skin plus the bumper, if
-   * the arm closing from `open` would meet it; otherwise 0. In the arm's frame the axis point stands `a` along the
-   * tower's u from the hinge and `d` in from the arm's centreline; turned out by θ, the arm clears it while
-   * a sin θ + d cos θ ≥ c (c the arm's half width, the radius and the bumper): solved in closed form.
+   * the arm closing from `open` would meet it; otherwise minOpen, as far in as it swings. In the arm's frame the
+   * axis point stands `a` along the tower's u from the hinge and `d` in from the closed arm's centreline; turned out
+   * by θ, the arm clears it while a sin θ + d cos θ ≥ c (c the arm's half width, the radius and the bumper): solved
+   * in closed form.
    */
   stallOpening(axis: Vec3, side: 0 | 1, carriage: number, open: number): number {
     void carriage;
@@ -200,11 +212,11 @@ export class Tower {
     const a = pa - g.halfWidth;
     const d = g.closedFace + g.armWidth / 2 - s * pb;
     const c = g.armWidth / 2 + RADIUS + g.bumper;
-    if (a < -RADIUS || a > g.armLength + RADIUS || d >= c) return 0;
+    if (a < -RADIUS || a > g.armLength + RADIUS) return this.minOpen;
     const r = Math.hypot(a, d);
     if (c > r) return open;
     const theta = Math.asin(c / r) - Math.atan2(d, a);
-    return clamp(theta / g.openAngle, 0, open);
+    return clamp(theta / g.openAngle, this.minOpen, open);
   }
 
   /**
@@ -213,7 +225,7 @@ export class Tower {
    */
   bodyStall(base: Vec3, up: Vec3, side: 0 | 1, carriage: number, open: number): number {
     const top = this.g.railTop + carriage;
-    let stall = 0;
+    let stall = this.minOpen;
     for (const z of [top, top - this.g.armDepth]) {
       const t = (z - base[2]) / Math.max(up[2], 0.1);
       if (t < 0 || t > LENGTH) continue;

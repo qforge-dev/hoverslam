@@ -109,8 +109,15 @@ CASES = {
         at={"pos": over_catch(6.0, 0.3), "vel": [0.0, 0.0, -0.5], "quat": aligned()},
         seconds=12.0,
     ),
+    # Hugged by both arms, it drifts towards arm a, which gives way as fast as it swings.
+    "arm gives way": Case(
+        overrides={"gravity": 0.01, "air_density": 0.0},
+        at={"pos": over_catch(6.0), "vel": [0.5 * physics.TOWER_V[0], 0.5 * physics.TOWER_V[1], 0.0], "quat": aligned(), "arm_open": "stall"},
+        seconds=4.0,
+    ),
     "caught": Case(at={"pos": over_catch(0.05), "vel": [0.0, 0.0, -0.5], "quat": aligned(), "arm_open": [0.0, 0.0]}, seconds=2.0),
-    "slid": Case(at={"pos": over_catch(0.05, 0.6), "vel": [0.0, 0.0, -0.5], "quat": aligned(), "arm_open": "stall"}, seconds=2.0),
+    # Off the middle, both arms meet it (one swung in past closed); it comes down too fast for the dampers.
+    "slid": Case(at={"pos": over_catch(0.05, 0.6), "vel": [0.0, 0.0, -2.2], "quat": aligned(), "arm_open": "stall"}, seconds=2.0),
     "struck": Case(overrides=WIND, at={"pos": [8.0, 0.0, 70.0], "vel": [-6.0, 0.0, -2.0], "quat": tilt(1, 0.0)}, seconds=5.0),
     "splashdown": Case(at={"pos": [1500.0, 0.0, -2.0], "vel": [0.0, 0.0, -2.0], "quat": tilt(2, 1.0), "go": 0.0}, seconds=5.0),
     "gulf": Case(

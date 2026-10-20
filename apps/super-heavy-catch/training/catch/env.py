@@ -440,7 +440,7 @@ def potential(s: State) -> jax.Array:
     precise = jnp.where(go, in_slot * (jnp.minimum(jnp.abs(across), 5.0) + jnp.minimum(jnp.abs(along), 10.0) / 5), 0.0)
     # The arms close only around a booster waiting in the catch zone, in 4 to 10 s: holding it there until they have is
     # progress, worth more than the time and propellant it costs.
-    embraced = jnp.where(go, 3.0 * (1 - 0.5 * (s.arm_open[0] + s.arm_open[1])), 0.0)
+    embraced = jnp.where(go, 3.0 * (1 - 0.5 * jnp.sum(jnp.clip(s.arm_open, 0.0, 1.0))), 0.0)
     # Keep clear of the tower: a 69 m booster leaning a few degrees towards it closes metres of clearance at its top.
     keep_out = 3 * jnp.exp(-jnp.maximum(tower_clearance(s), 0.0) / 5)
     upright = near * tilt / 0.2
@@ -454,8 +454,8 @@ def final_info(s: State) -> jax.Array:
     return jnp.stack([across, -s.vel[2], s.propellant / jnp.maximum(p_(s.params, "propellant"), 1.0), s.t])
 
 
-# How far the pins may be off the middle across the arms and still both rest on their rails: they reach 5.0 m from
-# the axis, the closed arms' faces stand 4.6 m from the catch line.
+# How far off the middle across the arms a catch still counts as centred: the pins' 0.4 m overhang beyond the arms'
+# faces. The arms meet an off-centre booster and the rails' sleds centre it, but a centred arrival is the clean one.
 ACROSS_TOLERANCE = ph.PIN_REACH - ph.CLOSED_FACE
 # What starting a ring costs: every start uses up one of its few relights and may fail to light (relight_failure).
 START_COST = 0.3
