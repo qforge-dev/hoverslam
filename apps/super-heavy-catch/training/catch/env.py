@@ -17,7 +17,7 @@ from hoverslam_rl.task import Task
 from hoverslam_rl.task import sample_params as _sample
 
 from catch import physics as ph
-from catch.params import CURRICULUM, INDEX, INTEGERS, SLIDERS
+from catch.params import CURRICULUM, INDEX, INTEGERS, PACES, SLIDERS
 from catch.physics import CONTROL_DT, LATENCY_SLOTS, MAX_TIME, SUBSTEPS, State, p_
 
 ACTION_SIZE = 10
@@ -536,4 +536,5 @@ TASK = Task(
     sample_params=sample_params,
     groups=SLIDERS,
     group_names=CURRICULUM,
+    paces=PACES,
 )

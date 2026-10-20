@@ -152,6 +152,10 @@ def slider_of(p: Param) -> str:
 
 
 SLIDERS: tuple[int, ...] = tuple(CURRICULUM.index(slider_of(p)) for p in PARAMS)
+# How far each slider's probe and step reach, as a share of the trainer's (hoverslam_rl Task.paces). The start spans
+# 200 m to 8 km: a full notch there (+0.05, about 270 m higher and much faster) stayed out of reach, and the start held
+# every pilot below 0.1 while the other sliders moved on; its finer notch is about 110 m.
+PACES: tuple[float, ...] = tuple({"start": 0.4}.get(name, 1.0) for name in CURRICULUM)
 
 
 def vector(values: dict[str, float] | None = None, base: str = "nominal") -> np.ndarray:

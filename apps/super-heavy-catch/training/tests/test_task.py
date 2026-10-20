@@ -269,6 +269,7 @@ def test_starts_lie_along_the_real_return():
 
 def test_the_curriculum_has_its_five_sliders():
     assert env.TASK.group_names == ("start", "weather", "faults", "vehicle", "catch")
+    assert env.TASK.paces == (0.4, 1.0, 1.0, 1.0, 1.0)  # the start, spanning 200 m to 8 km, in finer notches
     names = {p.name: env.TASK.group_names[g] for p, g in zip(PARAMS, env.TASK.groups)}
     assert names["start_altitude"] == names["propellant"] == "start"
     assert names["wind_speed"] == names["tower_wake"] == "weather"

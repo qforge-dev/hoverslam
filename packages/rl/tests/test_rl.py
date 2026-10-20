@@ -138,6 +138,14 @@ def test_each_attempt_is_drawn_full_mission_review_or_frontier_with_one_probed_s
         assert np.allclose(mine[:, others], np.asarray(levels)[others])
 
 
+def test_a_slider_with_a_slower_pace_is_probed_a_finer_notch_above():
+    levels = jnp.array([0.2, 0.6])
+    keys = jax.random.split(jax.random.PRNGKey(0), 2000)
+    chosen, tags = jax.vmap(lambda k: draw_levels(k, levels, Mix(probe=0.05), jnp.float32(0), jnp.array([0.4, 1.0])))(keys)
+    chosen, tags = np.asarray(chosen), np.asarray(tags)
+    assert np.allclose(chosen[tags == 0][:, 0], 0.2 + 0.02) and np.allclose(chosen[tags == 1][:, 1], 0.6 + 0.05)
+
+
 def test_sliders_move_their_own_parameters():
     table = jnp.array([[0.0, 1.0, 1.0], [0.0, 1.0, 1.0]])
     drawn = sample_params(jax.random.PRNGKey(0), table, jnp.array([0.0, 1.0]))
@@ -179,3 +187,6 @@ def test_full_missions_come_in_as_the_pilot_learns():
     assert float(mix.full_share(jnp.zeros(5))) == 0  # nothing learnt yet: no real missions to crash in
     assert float(mix.full_share(jnp.full(5, 0.1))) == pytest.approx(0.1)
     assert float(mix.full_share(jnp.full(5, 0.6))) == pytest.approx(0.2)
+    # By default real missions wait until the sliders are well on, and stay a small share.
+    assert float(Mix().full_share(jnp.full(5, 0.3))) == pytest.approx(0.05)
+    assert float(Mix().full_share(jnp.ones(5))) == pytest.approx(0.1)

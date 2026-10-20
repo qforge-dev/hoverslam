@@ -37,6 +37,9 @@ class Task:
     # harder on its own, as the pilot masters it.
     groups: tuple[int, ...] = ()
     group_names: tuple[str, ...] = ("all",)
+    # How far each slider's probe and step reach, as a share of the trainer's (1 each when empty). A slider whose
+    # range spans far more than the others' moves in finer steps, so its next notch is never out of reach.
+    paces: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -45,15 +48,17 @@ class Mix:
 
     full    up to this share flies the whole real mission, every slider at 1, so the pilot learns what it is working
             towards and nothing it masters later comes as a surprise. The share grows with what the pilot has learnt:
-            none before any slider has moved, all of it once the sliders' peaks average `full_from`. Thrown in from
-            the first minute, real missions only crash, and their returns drown the easy attempts' lessons;
+            none before any slider has moved, all of it once the sliders' peaks average `full_from`. Real missions
+            the pilot cannot yet fly only crash, and their returns drown the easier attempts' lessons: let in at a
+            fifth of the way (a 20% share once the peaks averaged 0.2), they stalled every slider of a Super Heavy
+            pilot within the hour;
     review  this share draws each slider anywhere below its level, so earlier skills keep being practised;
-    rest    the frontier: every slider at its level, one of them (the probe) a notch above. How often probe attempts
-            of a slider succeed decides whether that slider moves on.
+    rest    the frontier: every slider at its level, one of them (the probe) a notch above (times the slider's pace).
+            How often probe attempts of a slider succeed decides whether that slider moves on.
     """
 
-    full: float = 0.2
-    full_from: float = 0.2
+    full: float = 0.1
+    full_from: float = 0.6
     review: float = 0.3
     probe: float = 0.05
 
@@ -79,13 +84,21 @@ def group_index(task: Task, count: int) -> jax.Array:
     return jnp.asarray(task.groups if task.groups else (0,) * count, jnp.int32)
 
 
-def draw_levels(key: jax.Array, levels: jax.Array, mix: Mix, full: jax.Array) -> tuple[jax.Array, jax.Array]:
+def slider_paces(task: Task) -> jax.Array:
+    """Each slider's pace (Task.paces), 1 for every slider when the task sets none."""
+    return jnp.asarray(task.paces if task.paces else (1.0,) * len(task.group_names), jnp.float32)
+
+
+def draw_levels(
+    key: jax.Array, levels: jax.Array, mix: Mix, full: jax.Array, paces: jax.Array | None = None
+) -> tuple[jax.Array, jax.Array]:
     """(difficulty per slider, tag) for a new attempt, drawn as Mix describes, with this share of full missions."""
     k_mode, k_spread, k_probe = jax.random.split(key, 3)
     sliders = levels.shape[0]
+    paces = jnp.ones(sliders) if paces is None else paces
     u = jax.random.uniform(k_mode)
     probe = jax.random.randint(k_probe, (), 0, sliders)
-    frontier = levels.at[probe].set(jnp.minimum(levels[probe] + mix.probe, 1.0))
+    frontier = levels.at[probe].set(jnp.minimum(levels[probe] + mix.probe * paces[probe], 1.0))
     review = levels * jnp.sqrt(jax.random.uniform(k_spread, (sliders,)))
     whole = jnp.ones_like(levels)
     is_full = u < full
@@ -103,7 +116,7 @@ def step_autoreset(
     env, obs, reward, info = task.step(env, action, k_step)
     outcome = task.outcome(env)
     done = outcome != 0
-    chosen, fresh_tag = draw_levels(k_levels, levels, mix, full)
+    chosen, fresh_tag = draw_levels(k_levels, levels, mix, full, slider_paces(task))
     per_param = chosen[group_index(task, table.shape[0])]
     fresh, fresh_obs = task.reset(k_reset, task.sample_params(k_params, table, per_param))
     out_env = jax.tree.map(lambda a, b: jnp.where(done, a, b), fresh, env)

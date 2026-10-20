@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 import optax
 
-from hoverslam_rl.task import Mix, Task, step_autoreset
+from hoverslam_rl.task import Mix, Task, slider_paces, step_autoreset
 
 Params = dict[str, Any]
 
@@ -309,8 +309,9 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         enough = probe_counts >= CURRICULUM_EVIDENCE
         up = enough & (probe_rates > hyper.curriculum_threshold)
         down = enough & (probe_rates < hyper.curriculum_threshold - 0.15)
-        difficulty = jnp.where(up, jnp.minimum(ts.difficulty + hyper.curriculum_step, 1.0), ts.difficulty)
-        difficulty = jnp.where(down, jnp.maximum(ts.difficulty - 0.5 * hyper.curriculum_step, CURRICULUM_FLOOR * ts.peak), difficulty)
+        step = hyper.curriculum_step * slider_paces(task)
+        difficulty = jnp.where(up, jnp.minimum(ts.difficulty + step, 1.0), ts.difficulty)
+        difficulty = jnp.where(down, jnp.maximum(ts.difficulty - 0.5 * step, CURRICULUM_FLOOR * ts.peak), difficulty)
         peak = jnp.maximum(ts.peak, difficulty)
         full_rate, full_count = rate_of(sliders)
         outcomes = jnp.stack([(outcome == code).sum() for code in range(1, len(task.outcomes))]) / jnp.maximum(finished, 1)
