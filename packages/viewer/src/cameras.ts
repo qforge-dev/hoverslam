@@ -50,9 +50,9 @@ export interface CameraSubject {
 /**
  * The auto-cut's shots: the swarm, a chase of the vehicle, a wide long-lens shot from the water that keeps the
  * vehicle and the site in frame together, an aerial shot from high and far off (a helicopter's view, drifting
- * slowly around the site), and the bird's-eye view.
+ * slowly around the site), the bird's-eye view, and the camera on the deck.
  */
-type Shot = "swarm" | "chase" | "wide" | "aerial" | "bird";
+type Shot = "swarm" | "chase" | "wide" | "aerial" | "bird" | "deck";
 
 // The default follow shot: 110 m to the side and slightly below the booster, so it stands against the sky.
 const DEFAULT_OFFSET = new THREE.Spherical(110, THREE.MathUtils.degToRad(97), Math.PI / 4);
@@ -168,15 +168,18 @@ export class CameraDirector {
     if (shot === "swarm" || shot === "chase") {
       this.swarmShot = shot === "swarm";
       if (shot === "chase") {
-        // A little below the vehicle at a distance, so it stands against the sky with its plume; orbiting slowly
-        // from the first frame.
-        this.orbitOffset.setFromSpherical(new THREE.Spherical(160, THREE.MathUtils.degToRad(97), Math.PI / 4 + auto.turn * 1.9));
+        // In flight, a little below the vehicle at a distance, so it stands against the sky with its plume; once
+        // it stands on the deck, a drone circling it from a little above. Orbiting slowly from the first frame.
+        const landed = auto.phase === "landed";
+        this.orbitOffset.setFromSpherical(
+          new THREE.Spherical(landed ? 120 : 160, THREE.MathUtils.degToRad(landed ? 78 : 97), Math.PI / 4 + auto.turn * 1.9),
+        );
         this.lastUserMove = 0;
       }
       this.set("drone", true);
     } else {
       if (shot === "aerial") this.aerialBearing = Math.atan2(260, -320) + (auto.turn % 2 ? 0.9 : -0.6);
-      this.set(shot === "wide" ? "far" : shot === "aerial" ? "bird" : shot);
+      this.set(shot === "wide" ? "far" : shot === "aerial" ? "bird" : shot === "deck" ? "site" : shot);
     }
   }
 
@@ -213,10 +216,11 @@ export class CameraDirector {
       if (held > 14000) auto.phase = "landed";
       return;
     }
-    // Landed: let it sink in, then slow wide shots of it standing there.
+    // Landed: let it sink in, then the deck camera and a drone on it standing there, between slow wide shots.
     if (auto.landedAt && now - auto.landedAt < 3500) return;
-    const next: Shot[] = ["wide", "bird", "aerial"];
-    if (held > 6000) {
+    const next: Shot[] = ["deck", "chase", "wide", "aerial", "bird"];
+    if (auto.shot === "aerial" && auto.turn <= 5) return this.cut("deck");
+    if (held > (auto.shot === "deck" || auto.shot === "chase" ? 4500 : 5500)) {
       const at = next.indexOf(auto.shot);
       this.cut(next[(at + 1) % next.length] ?? "wide");
     }
