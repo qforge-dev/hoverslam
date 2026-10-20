@@ -33,15 +33,16 @@ lab run --detach app.py::benchmark_runs --runs '["catch1-base", "catch1-wide"]' 
 
 **Two pilots train side by side.** `base` has a 256-wide network; `wide` has a 512-wide network and smaller steps.
 
-**The curriculum** starts about 175 m above the arms, 30 m off, in a light breeze. It grows to the real return:
+**The curriculum** starts about 175 m above the arms, 10 m off, in a light breeze. It grows to the real return:
 from 3 to 8 km up, kilometres offshore, with weather, engine faults, a catch called off, and sensor noise.
 
 **Rewards** follow Falcon 9's design:
 - Potential shaping along the approach the real catches fly: a hover-slam to 30 m above the rails, then a slow final
   descent with the pins across and centred between the arms.
-- A per-step cost for leaving that profile high up.
+- A per-step cost for leaving that profile, except while waiting in the catch zone for the arms to close.
 - A catch bonus that grows with precision, gentleness, steadiness and propellant left.
-- Graded costs for every failure, most for striking the tower or the mount, or for hovering out the clock.
+- Graded costs for every failure, by speed, earned partly back the nearer to the catch point it ended.
+- Losing control and hovering out the clock cost the most, so neither is ever a cheap way out.
 
 **Exams and benchmark:**
 - Every checkpoint flies 10 fixed exam scenarios, recorded for the website.

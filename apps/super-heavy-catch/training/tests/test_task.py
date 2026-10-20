@@ -65,10 +65,10 @@ def test_the_easiest_attempts_drop_from_175_m_a_few_tens_of_metres_off_the_arms(
     envs, _ = starts(0.0)
     rel = np.asarray(jax.vmap(env.relative)(envs.world))
     off = np.hypot(rel[:, 0], rel[:, 1])
-    assert off.min() > 30 * 0.6 - 1 and off.max() < 30 * 1.4 + 1
+    assert off.min() > 10 * 0.6 - 1.5 and off.max() < 10 * 1.4 + 1.5  # the pins sit 62 m up: a 1° tilt moves them 1 m
     assert np.allclose(rel[:, 2], 200 + physics.PIN_HEIGHT - physics.RAIL_TOP, atol=0.5)
     assert np.allclose(envs.world.vel[:, 2], -20)
-    assert float(np.degrees(np.asarray(jax.vmap(env.roll_error)(envs.world))).max()) <= 5.01
+    assert float(np.degrees(np.asarray(jax.vmap(env.roll_error)(envs.world))).max()) <= 3.01
     assert float(envs.world.go.min()) == 1 and float(envs.world.dead.sum()) == 0
 
 

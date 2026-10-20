@@ -594,7 +594,7 @@
   "group": "start",
   "unit": "m",
   "nominal": 1500,
-  "easy": 30,
+  "easy": 10,
   "lo": 200,
   "hi": 3000,
   "help": "Horizontal distance offshore from the catch point (§4, §10, estimated)"
@@ -614,7 +614,7 @@
   "group": "start",
   "unit": "m/s",
   "nominal": 20,
-  "easy": 3,
+  "easy": 1,
   "lo": 0,
   "hi": 60,
   "help": "Horizontal speed at the start"
@@ -644,7 +644,7 @@
   "group": "start",
   "unit": "deg",
   "nominal": 10,
-  "easy": 5,
+  "easy": 3,
   "lo": 0,
   "hi": 90,
   "help": "Roll error at the start: how far the catch pins are turned from facing the arms"

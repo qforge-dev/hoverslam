@@ -7,7 +7,7 @@ Each parameter has four values:
 - `lo`, `hi`: the range training samples from once the curriculum is complete.
 
 During training a parameter is drawn as `easy + difficulty * (U(lo, hi) - easy)`, so difficulty 0 is a drop from
-about 175 m above the arms, 30 m off, in a light breeze with a little sensor noise (variety enough that a pilot learns
+about 175 m above the arms, 10 m off, in a light breeze with a little sensor noise (variety enough that a pilot learns
 to fly, not one memorised trajectory), and difficulty 1 is the full range, from 3 to 8 km up and kilometres offshore. The "§" in each help text is the RESEARCH.md section the nominal value comes from.
 
 Every parameter any phase of the plan needs is here from the start, those of later phases marked "(Phase 2)": a
@@ -101,12 +101,12 @@ PARAMS: tuple[Param, ...] = (
     # Start
     Param('start_altitude', 'start', 'm', 7000, 200, 3000, 8000, "Height of the booster's base at the start, about 20 s before the landing burn (§4)"),
     Param('start_speed', 'start', 'm/s', 340, 20, 220, 400, "Descent speed at the start: about Mach 1 (§4)"),
-    Param('start_offset', 'start', 'm', 1500, 30, 200, 3000, "Horizontal distance offshore from the catch point (§4, §10, estimated)"),
+    Param('start_offset', 'start', 'm', 1500, 10, 200, 3000, "Horizontal distance offshore from the catch point (§4, §10, estimated)"),
     Param('start_bearing', 'start', 'deg', 0, 0, -40, 40, "Bearing of the start from the tower, from east anticlockwise: the Gulf is east (§10)"),
-    Param('start_lateral_speed', 'start', 'm/s', 20, 3, 0, 60, "Horizontal speed at the start"),
+    Param('start_lateral_speed', 'start', 'm/s', 20, 1, 0, 60, "Horizontal speed at the start"),
     Param('start_tilt', 'start', 'deg', 3, 1, 0, 10, "Tilt from vertical at the start"),
     Param('start_spin', 'start', 'deg/s', 0.5, 0.2, 0, 3, "Tumble rate at the start"),
-    Param('start_roll', 'start', 'deg', 10, 5, 0, 90, "Roll error at the start: how far the catch pins are turned from facing the arms"),
+    Param('start_roll', 'start', 'deg', 10, 3, 0, 90, "Roll error at the start: how far the catch pins are turned from facing the arms"),
     # Sensors
     Param('gps_noise', 'sensors', 'm', 0.3, 0.1, 0, 3, "Position measurement noise"),
     Param('velocity_noise', 'sensors', 'm/s', 0.1, 0.05, 0, 0.8, "Velocity measurement noise"),
