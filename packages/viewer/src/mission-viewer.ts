@@ -10,14 +10,14 @@ import {
 import { Policy, type CoreFrame, type Params, type ParamTable } from "@hoverslam/sim";
 import type { Sound, Volume } from "./audio";
 import { CAMERA_KEYS, CameraDirector, type CameraMode, type CameraSubject } from "./cameras";
-import { all, byId, isTyping } from "./dom";
+import { all, byId, isTyping, store } from "./dom";
 import type { Effects } from "./effects";
 import type { Environment } from "./environment";
 import type { ExhaustEmitter } from "./exhaust";
 import type { Keyboard } from "./input";
 import { LiveFlight } from "./live-flight";
 import type { LandingSite, Mission, OutcomeSpec, ParamValues, VehicleModel } from "./mission";
-import type { Recorder, VideoFormat } from "./recorder";
+import type { Recorder, VideoFormat, VideoScale } from "./recorder";
 import type { Stage } from "./stage";
 import { heroFor, planSupercut, SupercutPresenter, type SupercutPlan } from "./supercut";
 import type { Announcer } from "./ui/announcer";
@@ -453,22 +453,81 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
   private async startRecording(format: VideoFormat): Promise<void> {
     const { recorder, sound } = this.services;
     if (recorder.active || !this.run) return;
-    if (!sound.enabled) byId("sound").click(); // record with sound: the click is the user gesture audio needs
+    const options = this.recordOptions();
+    // Record with sound: the click is the user gesture audio needs.
+    if (options.sound && !sound.enabled) byId("sound").click();
     await new Promise((r) => setTimeout(r, 300));
     document.body.classList.add("recording");
     this.supercutView.status.textContent = "Recording… it stops by itself after the landing";
     recorder.start(format, {
-      audio: sound.recordingStream(),
-      overlay: this.supercutView.overlay,
+      audio: options.sound ? sound.recordingStream() : null,
+      overlay: options.titles ? this.supercutView.overlay : () => undefined,
       filename: `${this.mission.brand.split("/").pop()?.trim().toLowerCase() ?? "video"}-${this.run.name}-${this.run.scenario(this.scenario).key}`,
+      scale: options.scale,
     });
-    this.cameras.set("drone");
+    if (options.camera === "auto") this.cameras.setAutoCut(true);
+    else this.cameras.set(options.camera);
     this.playing = true;
     this.restart();
   }
 
+  /** The Supercut recording's options, as set under its record buttons. */
+  private recordOptions(): { camera: CameraMode | "auto"; scale: VideoScale; titles: boolean; sound: boolean } {
+    return {
+      camera: byId("rec-camera", HTMLSelectElement).value as CameraMode | "auto",
+      scale: byId("rec-quality", HTMLSelectElement).value === "2" ? 2 : 1,
+      titles: byId("rec-titles", HTMLInputElement).checked,
+      sound: byId("rec-sound", HTMLInputElement).checked,
+    };
+  }
+
+  /**
+   * The recording options under the Supercut's record buttons: a square format, the camera (cutting between
+   * views by itself, or one view throughout), 1080p or 4K, titles and sound. Remembered between visits.
+   */
+  private wireRecordOptions(): void {
+    byId("rec-landscape").insertAdjacentHTML(
+      "afterend",
+      `<button id="rec-square" title="1080×1080 for Instagram and X feeds">● Record 1:1</button>`,
+    );
+    const views = (["drone", "site", "far", "bird"] as const).map(
+      (m) => `<option value="${m}">${m === "drone" ? "Wide, every attempt" : this.cameras.label(m)}</option>`,
+    );
+    this.supercutView.status.insertAdjacentHTML(
+      "beforebegin",
+      `<div id="rec-options">
+        <label title="Cut between the cameras by itself like a broadcast, or keep one camera throughout">Camera<select id="rec-camera"><option value="auto">Auto-cut</option>${views.join("")}</select></label>
+        <label title="1080p, or 4K (each side doubled; larger files)">Quality<select id="rec-quality"><option value="1">1080p</option><option value="2">4K</option></select></label>
+        <label><input type="checkbox" id="rec-titles" />Titles</label>
+        <label><input type="checkbox" id="rec-sound" />Sound</label>
+      </div>`,
+    );
+    const fields: [string, "value" | "checked", string][] = [
+      ["rec-camera", "value", "auto"], ["rec-quality", "value", "1"], ["rec-titles", "checked", "1"], ["rec-sound", "checked", "1"],
+    ];
+    const describe = () => {
+      const o = this.recordOptions();
+      const extras = [o.sound ? "sound" : "", o.titles ? "titles" : ""].filter(Boolean).join(" and ");
+      this.supercutView.status.textContent = `Records from the start to the landing${extras ? `, with ${extras}` : ""}.`;
+    };
+    for (const [id, prop, fallback] of fields) {
+      const el = byId(id) as HTMLInputElement & HTMLSelectElement;
+      const saved = store.get(`hoverslam.${id}`) ?? fallback;
+      if (prop === "checked") el.checked = saved === "1";
+      else if ([...el.options].some((o) => o.value === saved)) el.value = saved;
+      el.onchange = () => {
+        store.set(`hoverslam.${id}`, prop === "checked" ? (el.checked ? "1" : "0") : el.value);
+        describe();
+        el.blur();
+      };
+    }
+    describe();
+    byId("rec-square").onclick = () => void this.startRecording("square");
+  }
+
   private async finishRecording(): Promise<void> {
     const result = await this.services.recorder.stop();
+    this.cameras.setAutoCut(false);
     document.body.classList.remove("recording");
     if (result) this.supercutView.status.textContent = `Saved ${result.name} · ${result.seconds.toFixed(0)} s · ${(result.blob.size / 1e6).toFixed(1)} MB`;
   }
@@ -519,6 +578,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     };
     byId("rec-vertical").onclick = () => void this.startRecording("vertical");
     byId("rec-landscape").onclick = () => void this.startRecording("landscape");
+    this.wireRecordOptions();
     const pilot = byId("pilot", HTMLSelectElement);
     pilot.onchange = async () => {
       await this.setExam(Number(pilot.value));

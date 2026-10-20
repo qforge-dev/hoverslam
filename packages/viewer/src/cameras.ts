@@ -70,6 +70,8 @@ export class CameraDirector {
   private readonly aim = new THREE.Vector3();
   private readonly birdSpot = new THREE.Vector3();
   private readonly zoom: Record<"site" | "far" | "bird", number> = { site: 1, far: 1, bird: 1 };
+  /** Auto-cut: the camera cuts between views by itself, like a broadcast; null when off. */
+  private auto: { since: number; turn: number } | null = null;
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
@@ -104,6 +106,30 @@ export class CameraDirector {
     this.wireFly();
     this.wireSwarm();
     this.wireSite();
+  }
+
+  /**
+   * Cut between the views by itself (while recording a video), each shot held a few seconds and chosen by the
+   * flight's phase: wide and far views high up, closer ones on the way down, the site camera at touchdown.
+   */
+  setAutoCut(on: boolean): void {
+    this.auto = on ? { since: performance.now(), turn: 0 } : null;
+    if (on) this.set("drone");
+  }
+
+  private updateAutoCut(): void {
+    const auto = this.auto;
+    if (!auto) return;
+    const now = performance.now();
+    const height = this.subject.vehicle(this.tmp).y - this.subject.site(new THREE.Vector3()).y;
+    const hold = height > 900 ? 5000 : 3800;
+    if (now - auto.since < hold) return;
+    const shots: CameraMode[] = height > 900 ? ["drone", "far"] : height > 150 ? ["far", "bird", "drone"] : ["site", "bird", "far"];
+    auto.turn += 1;
+    let next = shots[auto.turn % shots.length] ?? "drone";
+    if (next === this.mode) next = shots[(auto.turn + 1) % shots.length] ?? "drone";
+    this.set(next);
+    auto.since = now;
   }
 
   /** The label a view goes by, for the help card and the buttons. */
@@ -371,6 +397,7 @@ export class CameraDirector {
   }
 
   update(dt: number): void {
+    this.updateAutoCut();
     if (this.mode === "drone" && this.swarmShot) this.updateSwarm(dt);
     else if (this.mode === "free") this.updateFly(dt);
     else if (this.mode === "drone") this.updateDrone(dt);

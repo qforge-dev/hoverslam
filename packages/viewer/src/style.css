@@ -261,6 +261,11 @@ body.supercut #timeline { justify-content: center; }
 #sc-tallies .good b { color: var(--green); }
 #supercut-panel .sb-field { margin: 0 10px 0 0; grid-template-columns: auto 200px; }
 #sc-status { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: 12px; max-width: 280px; }
+/* The recording options: a second row under the record buttons. */
+body.supercut #supercut-panel { flex-wrap: wrap; max-width: calc(100vw - 32px); }
+#rec-options { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin-top: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+#rec-options label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#rec-options input { margin: 0; accent-color: var(--green); }
 /* While recording, only the letterboxed picture and a REC light remain on screen. */
 body.recording #top, body.recording #timeline, body.recording #supercut-panel, body.recording #supercut-hud, body.recording #callouts, body.recording #banner { display: none !important; }
 body.recording #rec-indicator { display: block; position: fixed; top: 16px; right: 16px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.14em; color: var(--bad); padding: 6px 10px; background: var(--glass); border: 1px solid var(--line); animation: blink 1.2s steps(2) infinite; }

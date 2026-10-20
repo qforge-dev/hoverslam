@@ -6,7 +6,11 @@ import type { Stage } from "./stage";
 export const FORMATS = {
   vertical: { width: 1080, height: 1920, label: "9:16" },
   landscape: { width: 1920, height: 1080, label: "16:9" },
+  square: { width: 1080, height: 1080, label: "1:1" },
 } as const;
+
+/** Resolution: 1 for 1080p, 2 for 4K (each side doubled). */
+export type VideoScale = 1 | 2;
 export type VideoFormat = keyof typeof FORMATS;
 
 /** Draws titles over a frame: (context, width, height, seconds since the start). */
@@ -32,6 +36,7 @@ function pickMime(): string {
 
 interface Session {
   format: VideoFormat;
+  scale: VideoScale;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   overlay: Overlay;
@@ -55,8 +60,12 @@ export class Recorder {
     return this.session !== null;
   }
 
-  start(format: VideoFormat, { audio = null, overlay = () => undefined, filename = "recording" }: { audio?: MediaStream | null; overlay?: Overlay; filename?: string } = {}): void {
-    const { width, height } = FORMATS[format];
+  start(
+    format: VideoFormat,
+    { audio = null, overlay = () => undefined, filename = "recording", scale = 1 }: { audio?: MediaStream | null; overlay?: Overlay; filename?: string; scale?: VideoScale } = {},
+  ): void {
+    const width = FORMATS[format].width * scale;
+    const height = FORMATS[format].height * scale;
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -75,12 +84,13 @@ export class Recorder {
     if (audio) for (const track of audio.getAudioTracks()) stream.addTrack(track);
     const mime = pickMime();
     const chunks: Blob[] = [];
-    const media = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 14_000_000, audioBitsPerSecond: 192_000 });
+    // 14 Mbit/s at 1080p, about three times that at 4K.
+    const media = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: scale === 2 ? 45_000_000 : 14_000_000, audioBitsPerSecond: 192_000 });
     media.ondataavailable = (e) => {
       if (e.data.size) chunks.push(e.data);
     };
     media.start(250);
-    this.session = { format, canvas, ctx, overlay, filename, media, mime, chunks, startedAt: performance.now() };
+    this.session = { format, scale, canvas, ctx, overlay, filename, media, mime, chunks, startedAt: performance.now() };
   }
 
   /** Letterbox the live canvas so the preview shows exactly what is being recorded. */
@@ -118,7 +128,7 @@ export class Recorder {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${s.filename}-${FORMATS[s.format].label.replace(":", "x")}.${ext}`;
+    a.download = `${s.filename}-${FORMATS[s.format].label.replace(":", "x")}${s.scale === 2 ? "-4k" : ""}.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
