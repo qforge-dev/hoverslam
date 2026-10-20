@@ -262,6 +262,21 @@ describe("steering", () => {
     expect(Math.abs(roll[0]) + Math.abs(roll[1])).toBeLessThan(1e-6);
   });
 
+  test("the body's side load is the slender-body model's, as Jorgensen gives it", () => {
+    // Falling at 80 m/s through a 5 m/s crosswind, not turning, centre of mass on the axis.
+    const air = 1.2;
+    const vAir: [number, number, number] = [5, 0, -80];
+    const loads = BODY.loads({ vAir, omega: [0, 0, 0], air, sound: 340, fins: [0, 0], legs: 0, thrust: 0, h: 20, comXY: [0, 0] }, quiet());
+    const V = Math.hypot(...vAir);
+    const alpha = Math.asin(5 / V);
+    const q = 0.5 * air * V * V;
+    const base = Math.PI * RADIUS ** 2;
+    const expected = q * (base * Math.sin(2 * alpha) * Math.cos(alpha / 2) + 0.64 * 1.2 * LENGTH * 2 * RADIUS * Math.sin(alpha) ** 2);
+    expect(Math.abs(-loads.drag[0] / expected - 1)).toBeLessThan(1e-6);
+    // The earlier model's side drag over the whole side area, several times more.
+    expect(0.5 * air * 1.0 * LENGTH * 2 * RADIUS * V * 5).toBeGreaterThan(2 * expected);
+  });
+
   test("a pitch swing dies out in air and not in vacuum", () => {
     const swing = (overrides: Record<string, number>) => {
       const omegas: number[] = [];

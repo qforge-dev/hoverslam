@@ -70,10 +70,10 @@ SLOSH_ROOT = 1.8412
 
 # The body as the air sees it (the fins are separate, below).
 AXIAL_AREA = math.pi * RADIUS**2
-LATERAL_AREA = LENGTH * 2 * RADIUS
-CP_FRACTION = 0.6
-CP_BROADSIDE = 0.5
 CROSSFLOW_DRAG = 1.2
+CROSSFLOW_FACTOR = 0.64  # Jorgensen's crossflow factor eta at length/diameter 7.7 (catch.ts BODY)
+BASE_AREA = math.pi * RADIUS**2  # cross-section met by the potential-flow lift at the leading end, m²
+SLICES = 8
 PLUME_SHIELD = 0.8
 PLUME_THRUST_SCALE = 0.5
 
@@ -372,27 +372,41 @@ def grid_fin_lift(alpha: jax.Array, stall: jax.Array) -> jax.Array:
     return jnp.where(beyond <= 0, slope * alpha, post)
 
 
+def crossflow_rise(mach_cross: jax.Array) -> jax.Array:
+    """packages/sim crossflowRise: a cylinder's crossflow drag climbs half again from crossflow Mach 0.4 to 1."""
+    return 1 + 0.5 * smoothstep((mach_cross - 0.4) / 0.6)
+
+
 def body_loads(v_air: jax.Array, omega: jax.Array, air, sound, thrust, h, com_xy, prm) -> tuple[jax.Array, jax.Array]:
-    """Drag of the body and its torque about the centre of mass (packages/sim Aerodynamics.loads, body part)."""
+    """Drag of the body and its torque about the centre of mass (packages/sim Aerodynamics.loads, body part, with
+    the slender-body side load: potential-flow lift at the leading end, crossflow drag slice by slice)."""
     cx, cy = com_xy
     speed = jnp.linalg.norm(v_air) + 1e-6
     mach = speed / sound
     q = 0.5 * air * speed**2
     from_base = jnp.clip(4 * -v_air[2] / speed, 0.0, 1.0)
-    side2 = (v_air[0] ** 2 + v_air[1] ** 2) / (speed * speed)
     cd = p_(prm, "drag_coefficient") * drag_rise(mach)
     thrust_coefficient = thrust / (q * AXIAL_AREA + 1)
     shield = PLUME_SHIELD * (1 - jnp.exp(-thrust_coefficient / PLUME_THRUST_SCALE)) * from_base
     axial_area = cd * AXIAL_AREA * (1 - shield)
     axial = -0.5 * air * axial_area * speed * v_air[2]
-    cd_side = cd + (CROSSFLOW_DRAG - cd) * side2
-    lat0 = -0.5 * air * cd_side * LATERAL_AREA * speed * v_air[0]
-    lat1 = -0.5 * air * cd_side * LATERAL_AREA * speed * v_air[1]
-    cp = (CP_FRACTION + (CP_BROADSIDE - CP_FRACTION) * side2) * LENGTH
-    drag = jnp.array([lat0, lat1, axial])
-    sweep = ((LENGTH - h) ** 3 + h**3) / 3
-    damping = -0.5 * air * cd_side * (LATERAL_AREA / LENGTH) * speed * sweep
-    torque = jnp.cross(jnp.array([-cx, -cy, cp - h]), drag) + jnp.array([damping * omega[0], damping * omega[1], 0.0])
+    lead = jnp.array([-cx, -cy, jnp.where(v_air[2] < 0, 0.0, LENGTH) - h])
+    v_lead = v_air + jnp.cross(omega, lead)
+    cos_alpha = jnp.abs(v_air[2]) / speed
+    potential = -air * BASE_AREA * jnp.abs(v_air[2]) * jnp.sqrt((1 + cos_alpha) / 2)
+    f_lead = jnp.array([potential * v_lead[0], potential * v_lead[1], 0.0])
+    dz = LENGTH / SLICES
+    r = jnp.stack([jnp.full(SLICES, -cx), jnp.full(SLICES, -cy), (jnp.arange(SLICES) + 0.5) * dz - h], axis=1)
+    v = v_air + jnp.cross(omega, r)
+    u = jnp.sqrt(v[:, 0] ** 2 + v[:, 1] ** 2)
+    c = -0.5 * air * CROSSFLOW_FACTOR * CROSSFLOW_DRAG * crossflow_rise(u / sound) * (2 * RADIUS) * dz * u
+    f_slices = jnp.stack([c * v[:, 0], c * v[:, 1], jnp.zeros(SLICES)], axis=1)
+    drag = jnp.array([0.0, 0.0, axial]) + f_lead + f_slices.sum(axis=0)
+    torque = (
+        jnp.cross(jnp.array([-cx, -cy, 0.0]), jnp.array([0.0, 0.0, axial]))
+        + jnp.cross(lead, f_lead)
+        + jnp.cross(r, f_slices).sum(axis=0)
+    )
     return drag, torque
 
 

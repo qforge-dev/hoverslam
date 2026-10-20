@@ -56,9 +56,16 @@ added later. **A V3 variant would be a separate pilot with its own interface.**
 - `LENGTH` = 69 m and `RADIUS` = 4.5 m.
 - `TANK_RADIUS` is the radius less the 3.97 mm wall.
 - The air sees a 9 m disc (63.6 m²) end on and a 69 m × 9 m side.
-- **[estimated] Centre of pressure:** 60% of the length up, moving to 50% broadside. This is the same law as
-  Falcon 9's, because nothing is published for Super Heavy.
-- **[estimated] Crossflow drag:** a cylinder's 1.2.
+- **Side load: the slender-body model** (Allen & Perkins, NACA TR 1048, 1951; Jorgensen, NASA TR R-474, 1977),
+  the same as Falcon 9's: C_N = (A_base/A_ref)·sin 2α·cos(α/2) + η·Cdc·(A_plan/A_ref)·sin²α. Potential-flow lift
+  acts at the leading end (the engine end, falling engine first, which makes the bare body unstable; the grid
+  fins hold it), crossflow drag along the length, summed over 8 slices so turning is damped by the same physics.
+  The earlier model, side drag linear in the sideways airspeed over the whole side area, pushed 2–5× too hard at
+  small angles.
+- **[estimated] Crossflow factor η:** 0.64, read from Jorgensen's curve of η against length/diameter at Super
+  Heavy's 7.7 (Falcon 9 uses 0.68 at 13).
+- **[estimated] Crossflow drag:** a cylinder's 1.2, rising half again from crossflow Mach 0.4 to 1 (Jorgensen,
+  fig. 3).
 - **Chines:** not modelled separately.
 
 ## 2. Masses and propellant
@@ -481,7 +488,7 @@ upright within 10°, is a soft splashdown. **[estimated]** No splashdown speed h
 | `LOX_DENSITY`, `CH4_DENSITY` | 1,141 and 422.6 kg/m³ | §2 | sourced (NBP) |
 | `LOX_FLOOR`, `CH4_FLOOR` | 6 m, 40 m | §2 | estimated |
 | `SLOSH_ROOT` and slosh mode | 1.8412 | §2 | sourced (NASA SP-106) |
-| `BODY` (aero) | cp 0.6/0.5, crossflow 1.2, plume shield as Falcon 9 | §1 | estimated |
+| `BODY` (aero) | slender-body side load, η 0.64, crossflow 1.2, plume shield as Falcon 9 | §1 | η and Cdc estimated |
 | `PAD_1` heading, half-width, height | −34°, 6.2 m, 143 m | §8 | estimated (OSM) / sourced |
 | `PAD_1` mount distance, half-width, top | 30 m, 10 m, 22 m | §9, §10 | estimated |
 | `PAD_1` arm length, width, depth | 36 m, 2.5 m, 7 m | §8 | conflict / estimated / sourced range |

@@ -37,9 +37,10 @@ const AXIS_PROBES = 47;
 
 /** The booster as the air sees it: the fins are GridFins (booster.ts), so none here. RESEARCH.md §1, §4. */
 export const BODY = new Aerodynamics({
-  length: LENGTH, axialArea: Math.PI * RADIUS ** 2, lateralArea: LENGTH * 2 * RADIUS, crossflowDrag: 1.2, crossflowFactor: 0.68, baseArea: Math.PI * RADIUS ** 2,
-  // The earlier side load, until training/catch/physics.py moves to the slender-body model with it.
-  sideLoad: "linear", cpFraction: 0.6, cpBroadside: 0.5,
+  // The slender-body side load (packages/sim aerodynamics); η 0.64 is Jorgensen's crossflow factor at Super Heavy's
+  // length/diameter of 7.7 (RESEARCH.md §1).
+  length: LENGTH, axialArea: Math.PI * RADIUS ** 2, lateralArea: LENGTH * 2 * RADIUS, crossflowDrag: 1.2, crossflowFactor: 0.64, baseArea: Math.PI * RADIUS ** 2,
+  sideLoad: "slender-body",
   finArea: 0, finDrop: 0, finMaxDeflection: rad(20), finStallFalloff: rad(4), finDragArea: 0, finInducedDrag: 0,
   legDragArea: 0, plumeShield: 0.8, plumeThrustScale: 0.5,
 });

@@ -115,6 +115,8 @@ CASES = {
         at={"pos": over_catch(6.0), "vel": [0.5 * physics.TOWER_V[0], 0.5 * physics.TOWER_V[1], 0.0], "quat": aligned(), "arm_open": "stall"},
         seconds=4.0,
     ),
+    # Leaning 66° and turning further: past 1.2 rad it is lost.
+    "lost": Case(at={"pos": [3000.0, 0.0, 5000.0], "vel": [0.0, 0.0, -100.0], "quat": tilt(66, 0.0), "omega": [0.3, 0.0, 0.0]}, seconds=5.0),
     "caught": Case(at={"pos": over_catch(0.05), "vel": [0.0, 0.0, -0.5], "quat": aligned(), "arm_open": [0.0, 0.0]}, seconds=2.0),
     # Off the middle, both arms meet it (one swung in past closed); it comes down too fast for the dampers.
     "slid": Case(at={"pos": over_catch(0.05, 0.6), "vel": [0.0, 0.0, -2.2], "quat": aligned(), "arm_open": "stall"}, seconds=2.0),
