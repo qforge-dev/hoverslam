@@ -138,6 +138,16 @@ def test_candidates_are_the_best_checkpoints_by_their_exams_plus_the_last():
     assert bench.candidates(index, 1, "rate") == ["exam_0002", "exam_0004"]
 
 
+def test_checkpoints_are_judged_on_random_worlds_not_on_the_named_scenarios():
+    # The scenarios favour exam 1, the random worlds exam 3: the random worlds decide.
+    stats = [0.9, 0.9, 0.1, 0.1]
+    worlds = [0.1, 0.2, 0.3, 0.8]
+    exams = [{"name": f"exam_{i:04d}", "stats": {"a": {"rate": s}}, "range": {"d50": {"rate": w}}} for i, (s, w) in enumerate(zip(stats, worlds))]
+    index = {"exams": exams, "scenarios": [{"key": "a"}]}
+    assert bench.exam_score(exams[3], ["a"], "rate") == 0.8
+    assert bench.candidates(index, 1, "rate")[0] == "exam_0003"
+
+
 
 def test_each_attempt_is_drawn_full_mission_review_or_frontier_with_one_probed_slider():
     levels = jnp.array([0.2, 0.6, 0.0])

@@ -211,10 +211,11 @@ class Runner:
 
 
 def exam_score(e: dict[str, Any], inside: list[str], key: str) -> float:
-    """A checkpoint's training-exam score: its trained scenarios, and its random worlds when it flew them."""
-    scenarios = float(np.mean([e["stats"][k][key] for k in inside]))
+    """A checkpoint's training-exam score: its random worlds, drawn from the training ranges as training draws them.
+    The named scenarios are presets for filming and for users, not for judging training; only an exam without random
+    worlds (an older run) falls back to them."""
     worlds = [r[key] for r in (e.get("range") or {}).values()]
-    return (scenarios + float(np.mean(worlds))) / 2 if worlds else scenarios
+    return float(np.mean(worlds)) if worlds else float(np.mean([e["stats"][k][key] for k in inside]))
 
 
 def candidates(index: dict[str, Any], top: int, key: str) -> list[str]:
