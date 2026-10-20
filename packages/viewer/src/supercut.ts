@@ -81,6 +81,10 @@ export class SupercutPresenter {
   private readonly talliesEl = byId("sc-tallies");
   readonly status = byId("sc-status");
   private tallies: Record<string, number> = {};
+  /** How all of training's flights up to the best model ended, per tally; null when the run lacks totals. */
+  private real: Readonly<Record<string, number>> | null = null;
+  /** Filmed attempts ended so far: the real totals roll up as they do. */
+  private ended = 0;
   /** Facts for the titles. */
   private story = { count: 0, practice: 0, seconds: 0, hero: 0, landedAt: null as number | null };
 
@@ -90,8 +94,9 @@ export class SupercutPresenter {
   ) {}
 
   /** A new plan: the headline numbers. practice: flights up to the hero; firstPractice: up to the first landing. */
-  show(run: Run, plan: SupercutPlan, practice: number, firstPractice: number): void {
+  show(run: Run, plan: SupercutPlan, practice: number, firstPractice: number, real: Readonly<Record<string, number>> | null = null): void {
     const e = run.exam(plan.hero.exam);
+    this.real = real;
     this.story = { count: plan.others.length + 1, practice, seconds: e.seconds, hero: plan.hero.exam, landedAt: null };
     this.count.textContent = `${this.story.count} attempts`;
     this.sub.innerHTML = plan.hero.none
@@ -103,18 +108,30 @@ export class SupercutPresenter {
 
   reset(): void {
     this.tallies = Object.fromEntries(this.specs.map((t) => [t.key, 0]));
+    this.ended = 0;
     this.story.landedAt = null;
     this.render();
   }
 
   add(tally: string): void {
-    if (!tally) return;
-    this.tallies[tally] = (this.tallies[tally] ?? 0) + 1;
+    this.ended += 1;
+    if (tally) this.tallies[tally] = (this.tallies[tally] ?? 0) + 1;
     this.render();
   }
 
   heroLanded(t: number): void {
     this.story.landedAt = t;
+    this.render();
+  }
+
+  /**
+   * A counter as shown: with the run's real totals, how all of training's flights ended, rolling up as the
+   * filmed attempts end and complete when the best model lands; otherwise the filmed attempts counted.
+   */
+  private tally(key: string): string {
+    if (!this.real) return String(this.tallies[key] ?? 0);
+    const share = this.story.landedAt !== null ? 1 : Math.min(this.ended / Math.max(this.story.count, 1), 1);
+    return formatCount((this.real[key] ?? 0) * share);
   }
 
   /** The line under the banner when the best model lands. */
@@ -123,7 +140,7 @@ export class SupercutPresenter {
   }
 
   private render(): void {
-    this.talliesEl.innerHTML = this.specs.map((t) => `<span class="${t.tone}"><b>${this.tallies[t.key] ?? 0}</b>${t.label}</span>`).join("");
+    this.talliesEl.innerHTML = this.specs.map((t) => `<span class="${t.tone}"><b>${this.tally(t.key)}</b>${t.label}</span>`).join("");
   }
 
   /** Titles burned into the recorded video, in Labqoat's style: sized by the frame's shorter side, so 16:9, 1:1 and 9:16 (and 4K) all get the same small titles. */
@@ -161,7 +178,7 @@ export class SupercutPresenter {
       const x = m + i * colW;
       ctx.fillStyle = t.color;
       ctx.font = `400 ${44 * s}px Geist, sans-serif`;
-      ctx.fillText(String(this.tallies[t.key] ?? 0), x, h - m - 28 * s);
+      ctx.fillText(this.tally(t.key), x, h - m - 28 * s);
       ctx.fillStyle = "#a3aca4";
       ctx.font = `500 ${16 * s}px "Geist Mono", monospace`;
       ctx.fillText(t.label.toUpperCase(), x, h - m);

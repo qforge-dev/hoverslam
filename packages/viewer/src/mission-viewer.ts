@@ -408,12 +408,26 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     this.plan = plan;
     // The attempts on screen are the ones the exams filmed; training flew far more in between.
     const dt = this.mission.simulator.controlDt;
-    this.supercutView.show(run, plan, practiceFlights(run, plan.hero.exam, dt), plan.first ? practiceFlights(run, plan.first.exam, dt) : 0);
+    this.supercutView.show(
+      run,
+      plan,
+      practiceFlights(run, plan.hero.exam, dt),
+      plan.first ? practiceFlights(run, plan.first.exam, dt) : 0,
+      this.trainingTallies(run.exams[plan.hero.exam]?.totals),
+    );
     this.speed = 1;
     byId("speed", HTMLSelectElement).value = "1";
     this.playing = true;
     this.cameras.setSwarmShot(true);
     this.restart();
+  }
+
+  /** Training's outcome totals added up per counter (several outcomes can share one, e.g. crashed and tipped). */
+  private trainingTallies(totals: Readonly<Record<string, number>> | undefined): Record<string, number> | null {
+    if (!totals) return null;
+    const out: Record<string, number> = {};
+    for (const o of this.mission.outcomes) if (o.tally) out[o.tally] = (out[o.tally] ?? 0) + (totals[o.name] ?? 0);
+    return out;
   }
 
   private resetSupercut(): void {

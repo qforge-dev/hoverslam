@@ -5,9 +5,11 @@ import type { Run } from "./run";
 /**
  * How many practice flights the model had flown by a checkpoint. Training logs steps, not flights, so
  * this divides the steps between exams by how long flights lasted then (the exams' mean flight time over
- * the trained scenarios): an estimate.
+ * the trained scenarios): an estimate. Runs whose checkpoints carry training's outcome totals use those.
  */
 export function practiceFlights(run: Run, upto: number, controlDt: number): number {
+  const counted = run.exams[upto]?.totals?.flights;
+  if (counted) return counted;
   const trained = run.scenarios.filter((s) => s.in_training).map((s) => s.key);
   let total = 0;
   let previous = 0;
