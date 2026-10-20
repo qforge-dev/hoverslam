@@ -14,6 +14,7 @@ from rocket.params import INDEX, columns
 from tests.world import FLAT_AIR, HIGH, UPRIGHT, VACUUM, Flight, height_above_deck, quiet, tilted_x
 
 G0 = 9.80665
+LEGS_SEEN = env.FRAME_SIZE - 3  # the legs as the flight computer sees them, in the latest frame
 DT = physics.CONTROL_DT
 
 
@@ -334,7 +335,7 @@ def test_legs_deploy_over_leg_deploy_time_and_cannot_be_stowed_again():
     f = Flight(P, pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT).fly(DT, legs=1)
     f.fly(1 - DT, legs=-1)  # asking to stow them changes nothing
     assert float(f.s.legs) == pytest.approx(0.5, abs=1e-5)
-    assert float(f.obs[-1]) == pytest.approx(0.5, abs=1e-5)  # the flight computer sees it
+    assert float(f.obs[LEGS_SEEN]) == pytest.approx(0.5, abs=1e-5)  # the flight computer sees it
     f.fly(1.5)
     assert float(f.s.legs) == 1
 
@@ -353,7 +354,7 @@ def test_legs_deployed_into_too_strong_an_airflow_are_torn_off():
     P = quiet(leg_max_q=10.0)
     fast = Flight(P, pos=(0, 0, 500), vel=(0, 0, -150), quat=UPRIGHT).fly(0.2, legs=1)  # q ≈ 13 kPa
     assert float(fast.s.legs_broken) == 1
-    assert float(fast.obs[-1]) == -1  # the flight computer knows
+    assert float(fast.obs[LEGS_SEEN]) == -1  # the flight computer knows
     slow = Flight(P, pos=(0, 0, 500), vel=(0, 0, -60), quat=UPRIGHT).fly(0.2, legs=1)  # q ≈ 2 kPa
     assert float(slow.s.legs_broken) == 0
 
@@ -375,12 +376,33 @@ def test_cold_gas_thrusters_push_as_well_as_turn():
 def test_a_pitch_swing_dies_out_in_air_and_not_in_vacuum():
     def swing(**overrides) -> np.ndarray:
         f = Flight(quiet(**overrides), pos=HIGH, vel=(0, 0, -150), quat=UPRIGHT, omega=(0.1, 0, 0))
-        return np.array([float(f.fly(DT).s.omega[0]) for _ in range(160)])
+        return np.array([float(f.fly(DT).s.omega[0]) for _ in range(280)])
 
     assert swing(**VACUUM)[-1] == pytest.approx(0.1, rel=1e-3)
-    # In air the stage weathervanes back and forth, ever less.
-    in_air = swing()
-    assert np.abs(in_air[120:]).max() < 0.1 * 0.1
+    # In air the stage weathervanes back and forth, ever less: the grid fins at the top damp it, about halving the
+    # swing every 4 s at 150 m/s, as a lightly damped arrow does.
+    in_air = np.abs(swing())
+    assert in_air[120:160].max() < 0.3 * 0.1
+    assert in_air[240:].max() < 0.1 * 0.1
+
+
+def test_the_pilot_sees_the_latest_frame_and_those_a_quarter_half_and_whole_second_before():
+    P = quiet(**VACUUM)
+    f = Flight(P, pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT)
+    heights = []
+    for _ in range(25):
+        f.fly(DT)
+        heights.append(float(f.obs[2]))  # the latest frame's height, as it reads (scaled) at each step
+    frames = np.asarray(f.obs).reshape(len(env.HISTORY), env.FRAME_SIZE)
+    for k, lag in enumerate(env.HISTORY):
+        assert float(frames[k, 2]) == pytest.approx(heights[-1 - lag], abs=1e-6)
+
+
+def test_the_pilot_sees_how_the_deck_is_turning():
+    P = quiet(wave_height=3.0)
+    f = Flight(P, pos=HIGH, vel=(0, 0, 0), quat=UPRIGHT).fly(6)
+    deck = physics.deck_at(f.s.t, f.s)
+    assert np.asarray(f.obs[env.FRAME_SIZE - 2 : env.FRAME_SIZE]) == pytest.approx(np.asarray(deck.angular[:2]) * 10, abs=1e-5)
 
 
 def test_the_flight_computer_reads_its_gyros_and_accelerometers_with_their_bias():
@@ -407,17 +429,74 @@ def test_a_gentle_touchdown_settles_and_counts_as_landed():
     assert float(f.s.t) < 4
 
 
+def test_touching_down_sliding_sideways_breaks_the_legs():
+    P = quiet()
+    slide = p(P, "leg_side_speed")
+    ok = Flight(P, pos=on_deck(P), vel=(slide - 0.5, 0, -1), quat=UPRIGHT, fuel=500, legs=1.0).fly(10)
+    assert ok.outcome != env.CRASHED
+    broken = Flight(P, pos=on_deck(P), vel=(slide + 1.0, 0, -1), quat=UPRIGHT, fuel=500, legs=1.0).fly(10)
+    assert broken.outcome == env.CRASHED
+
+
+def test_touching_down_leaning_against_the_deck_breaks_the_legs():
+    P = quiet()
+    limit = math.radians(p(P, "leg_touch_tilt"))
+    for lean, crashed in [(limit - math.radians(3), False), (limit + math.radians(3), True)]:
+        quat = tilted_x(lean)
+        f = Flight(P, pos=on_deck(P, quat), vel=(0, 0, -1), quat=quat, fuel=500, legs=1.0).fly(10)
+        assert (f.outcome == env.CRASHED) == crashed
+        assert float(f.s.touch_tilt) == pytest.approx(lean, abs=math.radians(1))
+
+
 def test_touching_down_too_fast_is_a_crash():
     P = quiet()
     f = Flight(P, pos=on_deck(P), vel=(0, 0, -(p(P, "leg_crush_speed") + 2)), quat=UPRIGHT, fuel=500, legs=1.0).fly(5)
     assert f.outcome == env.CRASHED
 
 
-def test_touching_down_leaning_over_tips_it():
-    P = quiet()
-    quat = tilted_x(math.radians(20))
-    f = Flight(P, pos=on_deck(P, quat), vel=(0, 0, -1), quat=quat, fuel=500, legs=1.0).fly(5)
-    assert f.outcome == env.TIPPED
+def tilt_limits(P) -> tuple[float, float]:
+    """The lean (rad) at which the centre of mass passes beyond the feet: leaning towards one leg, and towards the gap
+    between two (the line between neighbouring feet is LEG_SPAN / sqrt 2 from the axis)."""
+    height = float(physics.com_height_of(env.place(P, pos=jnp.zeros(3), vel=jnp.zeros(3), quat=jnp.array(UPRIGHT), fuel=500)[0].world))
+    height += physics.FOOT_DROP
+    return math.atan(physics.LEG_SPAN / height), math.atan(physics.LEG_SPAN / math.sqrt(2) / height)
+
+
+@pytest.mark.parametrize("towards", ["one leg", "two legs"])
+def test_it_tips_over_once_its_centre_of_mass_passes_beyond_the_feet_and_not_before(towards):
+    P = quiet(leg_touch_tilt=60)  # legs that take any lean at touchdown, to see the tipping alone
+    one, two = tilt_limits(P)
+    limit = one if towards == "one leg" else two
+    axis = (1.0, 0.0, 0.0) if towards == "one leg" else (1 / math.sqrt(2), 1 / math.sqrt(2), 0.0)
+
+    def lean(angle: float) -> Flight:
+        quat = (math.cos(angle / 2), *(a * math.sin(angle / 2) for a in axis))
+        return Flight(P, pos=on_deck(P, quat), vel=(0, 0, 0), quat=quat, fuel=500, legs=1.0).fly(15)
+
+    within = lean(limit - math.radians(4))
+    assert within.outcome != env.TIPPED  # it falls back onto its legs
+    assert float(physics.tilt_of(within.s.quat)) < math.radians(3)
+    assert lean(limit + math.radians(4)).outcome == env.TIPPED
+
+
+def test_on_a_rolling_deck_a_booster_still_on_its_legs_is_at_rest():
+    """The deck under the booster's centre of mass moves with the roll: riding the deck it is at rest, though it moves
+    well over 0.5 m/s relative to the deck's centre."""
+    P = quiet(wave_height=4.3, swell_height=0.8)
+    e, _ = env.place(P, pos=jnp.array([0.0, 0.0, 500.0]), vel=jnp.zeros(3), quat=jnp.array(UPRIGHT))
+    s, fastest = e.world, None
+    for _ in range(1500):
+        s = physics.advance_ship(s, physics.PHYSICS_DT)._replace(t=s.t + physics.PHYSICS_DT)
+        rate = float(jnp.linalg.norm(physics.deck_at(s.t, s).angular))
+        if fastest is None or rate > fastest[0]:
+            fastest = (rate, s)
+    s = fastest[1]
+    deck = physics.deck_at(s.t, s)
+    pos = deck.centre + jnp.array([0.0, 0.0, 16.2])
+    vel = deck.velocity + jnp.cross(deck.angular, pos - deck.centre)
+    riding = s._replace(pos=pos, vel=vel, omega=deck.angular, contacts=jnp.float32(4), settle=jnp.float32(0))
+    assert float(jnp.linalg.norm(vel - deck.velocity)) > 0.5
+    assert float(env.judge(riding)[1]) > 0  # settling, as at rest
 
 
 def test_coming_down_beside_the_ship_is_a_splash():

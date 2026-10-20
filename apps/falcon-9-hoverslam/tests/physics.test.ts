@@ -4,7 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import { col, quatToMat } from "@hoverslam/sim";
 import {
-  ambientPressure, BODY, CONTROL_DT, DECK_HEIGHT, deckAt, engineThrust, inertiaOf, MAX_SPIN, MAX_TIME, massFlow, Outcome,
+  ambientPressure, BODY, comHeightOf, CONTROL_DT, DECK_HEIGHT, deckAt, engineThrust, FOOT_DROP, inertiaOf, LEG_SPAN, MAX_SPIN, MAX_TIME,
+  HISTORY, massFlow, Outcome,
 } from "../src/sim/droneship";
 import { action, FLAT_AIR, Flight, heightAboveDeck, quiet, tiltedX, UPRIGHT, VACUUM } from "./world";
 
@@ -256,13 +257,16 @@ describe("numerical safety", () => {
   });
 });
 
+/** The legs as the flight computer sees them, in the latest frame of the observation (deployed share, -1 torn off). */
+const legsSeen = (f: Flight): number => f.observation[f.observation.length / HISTORY.length - 3]!;
+
 describe("legs, thrusters and sensors", () => {
   test("legs deploy over leg_deploy_time and cannot be stowed again", () => {
     const P = quiet({ ...VACUUM, leg_deploy_time: 2 });
     const f = new Flight(P, { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT }).fly(CONTROL_DT, { legs: 1 });
     f.fly(1 - CONTROL_DT, { legs: -1 }); // asking to stow them changes nothing
     expect(f.s.legs).toBeCloseTo(0.5, 9);
-    expect(f.observation.at(-1)).toBeCloseTo(0.5, 9); // the flight computer sees it
+    expect(legsSeen(f)).toBeCloseTo(0.5, 9); // the flight computer sees it
     f.fly(1.5);
     expect(f.s.legs).toBe(1);
   });
@@ -294,7 +298,7 @@ describe("legs, thrusters and sensors", () => {
     const P = quiet({ leg_max_q: 10 });
     const fast = new Flight(P, { pos: [0, 0, 500], vel: [0, 0, -150], quat: UPRIGHT }).fly(0.2, { legs: 1 }); // q ≈ 13 kPa
     expect(fast.s.legsBroken).toBe(1);
-    expect(fast.observation.at(-1)).toBe(-1); // the flight computer knows
+    expect(legsSeen(fast)).toBe(-1); // the flight computer knows
     const slow = new Flight(P, { pos: [0, 0, 500], vel: [0, 0, -60], quat: UPRIGHT }).fly(0.2, { legs: 1 }); // q ≈ 2 kPa
     expect(slow.s.legsBroken).toBe(0);
   });
@@ -315,12 +319,23 @@ describe("legs, thrusters and sensors", () => {
   test("a pitch swing dies out in air and not in vacuum", () => {
     const swing = (overrides: Record<string, number>) => {
       const omegas: number[] = [];
-      new Flight(quiet(overrides), { pos: HIGH, vel: [0, 0, -150], quat: UPRIGHT, omega: [0.1, 0, 0] }).fly(8, {}, (f) => omegas.push(f.s.omega[0]));
+      new Flight(quiet(overrides), { pos: HIGH, vel: [0, 0, -150], quat: UPRIGHT, omega: [0.1, 0, 0] }).fly(14, {}, (f) => omegas.push(f.s.omega[0]));
       return omegas;
     };
     expect(swing(VACUUM).at(-1)! / 0.1).toBeCloseTo(1, 3);
-    // In air the stage weathervanes back and forth, ever less.
-    expect(Math.max(...swing({}).slice(120).map(Math.abs))).toBeLessThan(0.1 * 0.1);
+    // In air the stage weathervanes back and forth, ever less: the grid fins at the top damp it, about halving the
+    // swing every 4 s at 150 m/s, as a lightly damped arrow does.
+    const inAir = swing({}).map(Math.abs);
+    expect(Math.max(...inAir.slice(120, 160))).toBeLessThan(0.3 * 0.1);
+    expect(Math.max(...inAir.slice(240))).toBeLessThan(0.1 * 0.1);
+  });
+
+  test("the pilot sees the latest frame and those a quarter, half and whole second before", () => {
+    const f = new Flight(quiet(VACUUM), { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT });
+    const heights: number[] = [];
+    f.fly(1.25, {}, (g) => heights.push(g.observation[2]!));
+    const frame = f.observation.length / HISTORY.length;
+    HISTORY.forEach((lag, k) => expect(f.observation[k * frame + 2]).toBeCloseTo(heights.at(-1 - lag)!, 9));
   });
 
   test("the flight computer reads its gyros and accelerometers with their bias", () => {
@@ -343,18 +358,50 @@ describe("touchdown and endings", () => {
     expect(f.s.t).toBeLessThan(4);
   });
 
+  test("touching down sliding sideways breaks the legs", () => {
+    const P = quiet();
+    const ok = new Flight(P, { pos: onDeck(P), vel: [P.leg_side_speed - 0.5, 0, -1], quat: UPRIGHT, fuel: 500, legs: 1 }).fly(10);
+    expect(ok.s.outcome).not.toBe(Outcome.CRASHED);
+    const broken = new Flight(P, { pos: onDeck(P), vel: [P.leg_side_speed + 1, 0, -1], quat: UPRIGHT, fuel: 500, legs: 1 }).fly(10);
+    expect(broken.s.outcome).toBe(Outcome.CRASHED);
+  });
+
+  test("touching down leaning against the deck breaks the legs", () => {
+    const P = quiet();
+    const limit = (P.leg_touch_tilt * Math.PI) / 180;
+    for (const [lean, crashed] of [[limit - (3 * Math.PI) / 180, false], [limit + (3 * Math.PI) / 180, true]] as const) {
+      const quat = tiltedX(lean);
+      const f = new Flight(P, { pos: onDeck(P, quat), vel: [0, 0, -1], quat, fuel: 500, legs: 1 }).fly(10);
+      expect(f.s.outcome === Outcome.CRASHED).toBe(crashed);
+      expect(Math.abs(f.s.touchTilt - lean)).toBeLessThan((1 * Math.PI) / 180);
+    }
+  });
+
   test("touching down faster than the legs can take is a crash", () => {
     const P = quiet();
     const f = new Flight(P, { pos: onDeck(P), vel: [0, 0, -(P.leg_crush_speed + 2)], quat: UPRIGHT, fuel: 500, legs: 1 }).fly(5);
     expect(f.s.outcome).toBe(Outcome.CRASHED);
   });
 
-  test("touching down leaning over tips it", () => {
-    const P = quiet();
-    const quat = tiltedX((20 * Math.PI) / 180);
-    const f = new Flight(P, { pos: onDeck(P, quat), vel: [0, 0, -1], quat, fuel: 500, legs: 1 }).fly(5);
-    expect(f.s.outcome).toBe(Outcome.TIPPED);
-  });
+  // The lean at which the centre of mass passes beyond the feet: towards one leg, and towards the gap between two (the
+  // line between neighbouring feet is LEG_SPAN / sqrt 2 from the axis). Legs that take any lean at touchdown, to see
+  // the tipping alone.
+  for (const towards of ["one leg", "two legs"] as const) {
+    test(`it tips over once its centre of mass passes beyond the feet (towards ${towards}), and not before`, () => {
+      const P = quiet({ leg_touch_tilt: 60 });
+      const height = comHeightOf({ fuel: 500 }, P) + FOOT_DROP;
+      const limit = Math.atan((towards === "one leg" ? LEG_SPAN : LEG_SPAN / Math.SQRT2) / height);
+      const axis: [number, number, number] = towards === "one leg" ? [1, 0, 0] : [Math.SQRT1_2, Math.SQRT1_2, 0];
+      const lean = (angle: number) => {
+        const quat: [number, number, number, number] = [Math.cos(angle / 2), ...axis.map((a) => a * Math.sin(angle / 2))] as [number, number, number, number];
+        return new Flight(P, { pos: onDeck(P, quat), vel: [0, 0, 0], quat, fuel: 500, legs: 1 }).fly(15);
+      };
+      const within = lean(limit - (4 * Math.PI) / 180);
+      expect(within.s.outcome).not.toBe(Outcome.TIPPED); // it falls back onto its legs
+      expect(Math.acos(col(quatToMat(within.s.quat), 2)[2])).toBeLessThan((3 * Math.PI) / 180);
+      expect(lean(limit + (4 * Math.PI) / 180).s.outcome).toBe(Outcome.TIPPED);
+    });
+  }
 
   test("coming down beside the ship is a splash", () => {
     const P = quiet();

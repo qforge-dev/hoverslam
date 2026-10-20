@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { Aerodynamics, dot, dragRise, finChoke, norm, rad, smoothstep, type Airflow, type BodyGeometry, type Vec2, type Vec3 } from "../src";
+import { Aerodynamics, crossflowRise, dot, dragRise, finChoke, norm, rad, smoothstep, type Airflow, type BodyGeometry, type Vec2, type Vec3 } from "../src";
 
 const GEOMETRY: BodyGeometry = {
-  length: 40, axialArea: 10, lateralArea: 150, cpFraction: 0.6, cpBroadside: 0.5, crossflowDrag: 1.2,
+  length: 40, axialArea: 10, lateralArea: 150, crossflowDrag: 1.2, crossflowFactor: 0.68, baseArea: 9,
   finArea: 5, finDrop: 1, finMaxDeflection: rad(20), finStallFalloff: rad(4), finDragArea: 3, finInducedDrag: 1,
   legDragArea: 4, plumeShield: 0.8, plumeThrustScale: 0.5,
 };
@@ -12,7 +12,7 @@ const liftOnly = new Aerodynamics({ ...GEOMETRY, finDragArea: 0 });
 const P = { drag_coefficient: 0.8, grid_fin_authority: 1, fin_stall_angle: 22 };
 const RHO = 1.2;
 const SOUND = 340;
-const H = 15; // centre of mass above the base, below the centre of pressure at 24 m
+const H = 15; // centre of mass above the base, below the middle of the body
 const loads = (vAir: Vec3, fins: Vec2 = [0, 0], more: Partial<Airflow> = {}, b = body) =>
   b.loads({ vAir, omega: [0, 0, 0], air: RHO, sound: SOUND, fins, legs: 0, thrust: 0, h: H, comXY: [0, 0], ...more }, P);
 const lift = (vAir: Vec3, fins: Vec2 = [0, 0], more: Partial<Airflow> = {}) => loads(vAir, fins, more, liftOnly);
@@ -57,13 +57,37 @@ describe("body drag", () => {
 
   test("side on, it is a cylinder in crossflow acting halfway up", () => {
     const side = loads([100, 0, 0]);
-    expect(side.drag[0] / (-q(100) * 1.2 * 150)).toBeCloseTo(1, 6);
+    expect(side.drag[0] / (-q(100) * 0.68 * 1.2 * 150)).toBeCloseTo(1, 6);
     expect(side.dragTorque[1] / ((0.5 * 40 - H) * side.drag[0])).toBeCloseTo(1, 6);
   });
 
-  test("side drag turns the nose against the motion when the centre of pressure is above the centre of mass", () => {
-    expect(loads([20, 0, -100]).dragTorque[1]).toBeLessThan(0);
-    expect(loads([20, 0, -100], [0, 0], { h: 30 }).dragTorque[1]).toBeGreaterThan(0);
+  test("at any angle the side force is the slender-body normal force", () => {
+    // Jorgensen, NASA TR R-474: C_N = (A_base / A_ref) sin 2a cos(a/2) + η Cdc (A_plan / A_ref) sin² a.
+    for (const deg of [1, 2, 5, 10, 20, 45, 70]) {
+      const a = rad(deg);
+      const expected = q(100) * (9 * Math.sin(2 * a) * Math.cos(a / 2) + 0.68 * 1.2 * 150 * Math.sin(a) ** 2);
+      expect(-loads(angled(deg)).drag[0] / expected).toBeCloseTo(1, 6);
+    }
+  });
+
+  test("at small angles it pushes several times less than the whole side area would", () => {
+    const wholeSide = q(100) * P.drag_coefficient * 150 * Math.sin(rad(4));
+    expect(-loads(angled(4)).drag[0]).toBeLessThan(wholeSide / 3);
+  });
+
+  test("a bare body falling flat end first turns away from the flow, and the grid fins turn it back", () => {
+    // The potential-flow lift acts at the leading end, below the centre of mass; the fins sit far above it.
+    const l = loads(angled(5));
+    expect(l.dragTorque[1]).toBeGreaterThan(0);
+    expect(l.dragTorque[1] + l.finsTorque[1]).toBeLessThan(0);
+    // Broadside, the crossflow acts halfway up, above the centre of mass: it turns the top downwind.
+    expect(loads([100, 0, 0]).dragTorque[1]).toBeLessThan(0);
+  });
+
+  test("crossflow drag climbs half again with the crossflow Mach number", () => {
+    expect(crossflowRise(0.3)).toBe(1);
+    expect(crossflowRise(1.2)).toBeCloseTo(1.5, 12);
+    expect(loads([1.2 * SOUND, 0, 0]).drag[0] / loads([0.3 * SOUND, 0, 0]).drag[0] / 16).toBeCloseTo(1.5, 6);
   });
 
   test("deployed legs add drag", () => {
@@ -85,12 +109,31 @@ describe("body drag", () => {
     const still = loads([0, 0, -150]);
     const turning = loads([0, 0, -150], [0, 0], { omega: [0.1, -0.05, 0] });
     const damping = [0, 1].map((i) => turning.dragTorque[i]! - still.dragTorque[i]!);
-    const sweep = ((40 - H) ** 3 + H ** 3) / 3;
-    const expected = -0.5 * RHO * P.drag_coefficient * (150 / 40) * 150 * sweep;
-    expect(damping[0]! / (expected * 0.1)).toBeCloseTo(1, 3);
-    expect(damping[1]! / (expected * -0.05)).toBeCloseTo(1, 3);
+    // At least the potential-flow lift at the leading end, linear in the turn: -ρ A_base |w| h² ω.
+    const linear = -RHO * 9 * 150 * H ** 2;
+    expect(damping[0]!).toBeLessThan(linear * 0.1 * 0.999);
+    expect(damping[1]!).toBeGreaterThan(linear * -0.05 * 0.999);
     // The fins sweeping through the air resist the turn too.
     expect(turning.finsTorque[0] - still.finsTorque[0]).toBeLessThan(0);
+  });
+});
+
+describe("the earlier linear side load, for a mission that still uses it", () => {
+  const linear = new Aerodynamics({ ...GEOMETRY, sideLoad: "linear", cpFraction: 0.6, cpBroadside: 0.5 });
+  const side = (vAir: Vec3, more: Partial<Airflow> = {}) => loads(vAir, [0, 0], more, linear);
+
+  test("side on, a cylinder in crossflow over the whole side area, acting halfway up", () => {
+    const l = side([100, 0, 0]);
+    expect(l.drag[0] / (-q(100) * 1.2 * 150)).toBeCloseTo(1, 6);
+    expect(l.dragTorque[1] / ((0.5 * 40 - H) * l.drag[0])).toBeCloseTo(1, 6);
+  });
+
+  test("its centre of pressure sits above the centre of mass, and turning is damped", () => {
+    expect(side([20, 0, -100]).dragTorque[1]).toBeLessThan(0);
+    const sweep = ((40 - H) ** 3 + H ** 3) / 3;
+    const expected = -0.5 * RHO * P.drag_coefficient * (150 / 40) * 150 * sweep;
+    const turning = side([0, 0, -150], { omega: [0.1, 0, 0] }).dragTorque[0] - side([0, 0, -150]).dragTorque[0];
+    expect(turning / (expected * 0.1)).toBeCloseTo(1, 3);
   });
 });
 

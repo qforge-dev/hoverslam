@@ -56,7 +56,7 @@ describe("loads", () => {
   test("four fins with half the area each lift as the two-pair model's fins on the axis", () => {
     // aerodynamics.ts lumps the fins into two pairs: x force from fins[0], y from fins[1], on the axis.
     const geometry: BodyGeometry = {
-      length: FOUR.height + 1, axialArea: 10, lateralArea: 150, cpFraction: 0.6, cpBroadside: 0.5, crossflowDrag: 1.2,
+      length: FOUR.height + 1, axialArea: 10, lateralArea: 150, crossflowDrag: 1.2, crossflowFactor: 0.68, baseArea: 10,
       finArea: 2 * FOUR.area, finDrop: 1, finMaxDeflection: FOUR.maxDeflection, finStallFalloff: FOUR.stallFalloff, finDragArea: 0,
       finInducedDrag: 0, legDragArea: 0, plumeShield: 0, plumeThrustScale: 1,
     };

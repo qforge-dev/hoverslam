@@ -30,14 +30,21 @@ export const MAX_TIME = 60.0;
 /** Spinning faster than this (rad/s, about 570 deg/s) a real stage breaks up: the attempt is lost. */
 export const MAX_SPIN = 10.0;
 const LATENCY_SLOTS = 5;
+/** The pilot sees the latest frame and those 0.25, 0.5 and 1 s before it, each as late as the sensors deliver it, as
+ * training/rocket/env.py's HISTORY. */
+export const HISTORY = [0, 5, 10, 20] as const;
+const BUFFER_SLOTS = LATENCY_SLOTS + Math.max(...HISTORY);
+const observe = (buffer: readonly number[][], delay: number): number[] => HISTORY.flatMap((lag) => buffer[delay + lag] ?? []);
 export const CONTROL_DT = PHYSICS_DT * SUBSTEPS;
 /** The booster as the air sees it. */
 export const BODY = new Aerodynamics({
-  length: LENGTH, axialArea: 12.0, lateralArea: LENGTH * 2 * RADIUS, cpFraction: 0.62, cpBroadside: 0.5, crossflowDrag: 1.2,
+  length: LENGTH, axialArea: 12.0, lateralArea: LENGTH * 2 * RADIUS, crossflowDrag: 1.2, crossflowFactor: 0.68, baseArea: Math.PI * RADIUS ** 2,
   finArea: 6.0, finDrop: 1, finMaxDeflection: rad(20), finStallFalloff: rad(4), finDragArea: 3.0, finInducedDrag: 1.0,
   legDragArea: 4.0, plumeShield: 0.8, plumeThrustScale: 0.5,
 });
 const FEET: readonly Vec2[] = [[LEG_SPAN, 0], [-LEG_SPAN, 0], [0, LEG_SPAN], [0, -LEG_SPAN]];
+/** The feet in order around the stage, anticlockwise seen from above. */
+const FOOT_RING = [0, 2, 1, 3] as const;
 
 export const Outcome = { FLYING, LANDED: 1, CRASHED: 2, TIPPED: 3, SPLASHED: 4, LOST: 5, TIMEOUT: 6 } as const;
 export const OUTCOME_NAMES = ["flying", "landed", "crashed", "tipped", "splashed", "lost", "timeout"] as const;
@@ -71,6 +78,10 @@ export interface DroneshipState extends WeatherState {
   contacts: number;
   touched: number;
   impact: number;
+  /** Fastest a foot has slid across the deck while pressing into it, m/s. */
+  sideImpact: number;
+  /** Lean against the deck when the legs first touched, rad. */
+  touchTilt: number;
   settle: number;
   outcome: number;
   /** Propellant slosh: position x, y and velocity x, y. */
@@ -368,6 +379,8 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       contacts: 0,
       touched: 0,
       impact: 0,
+      sideImpact: 0,
+      touchTilt: 0,
       settle: 0,
       outcome: Outcome.FLYING,
       slosh: [0, 0, 0, 0],
@@ -381,12 +394,12 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     s.ship = shipAtRest(0, s, P);
     s.gpsHold = sub(s.pos, deckAt(0, s, P).centre);
     const obs = this.sense(s, P);
-    s.buffer = Array.from({ length: LATENCY_SLOTS }, () => obs.slice());
+    s.buffer = Array.from({ length: BUFFER_SLOTS }, () => obs.slice());
     return s;
   }
 
   firstObservation(s: DroneshipState): readonly number[] {
-    return s.buffer[0] ?? [];
+    return observe(s.buffer, 0);
   }
 
   outcome(s: DroneshipState): number {
@@ -406,9 +419,9 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     if (!s.gpsOut) s.gpsHold = sub(s.pos, deckAt(s.t, s, P).centre);
     s.outcome = this.judge(s, P);
     s.buffer.unshift(this.sense(s, P).map((x) => (Number.isFinite(x) ? x : 0)));
-    s.buffer.length = LATENCY_SLOTS;
+    s.buffer.length = BUFFER_SLOTS;
     const delay = clamp(Math.round(P.sensor_latency / CONTROL_DT), 0, LATENCY_SLOTS - 1);
-    return s.buffer[delay] ?? [];
+    return observe(s.buffer, delay);
   }
 
   /** A frame in the same shape as a recorded one, for the renderer and HUD. */
@@ -555,6 +568,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     const omegaW = mv(rot, [s.omega[0], s.omega[1], 0]);
     let contacts = 0;
     let impact = 0;
+    let slide = 0;
     for (const [fx, fy] of FEET) {
       const rB: Vec3 = [fx - cx, fy - cy, -h - FOOT_DROP];
       const rW = mv(rot, rB);
@@ -577,6 +591,8 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       torque = add(torque, [footTorque[0], footTorque[1], 0]);
       contacts += 1;
       impact = Math.max(impact, Math.max(-vn, 0));
+      // A foot sliding across the deck as it presses in loads its leg sideways.
+      if (vn < -0.2) slide = Math.max(slide, norm(vt));
     }
 
     // Sideways, the sloshing liquid is carried by its spring and damper, not rigidly, so the stage's own
@@ -601,8 +617,11 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     s.fuel -= burnt;
     s.specificForce = specific;
     s.contacts = contacts;
+    // The lean against the deck at the first touch, kept from then on.
+    if (s.touched === 0 && contacts > 0) s.touchTilt = Math.acos(clamp(dot(col(rot, 2), normal), -1, 1));
     if (contacts > 0) s.touched = 1;
     s.impact = Math.max(s.impact, impact);
+    s.sideImpact = Math.max(s.sideImpact, slide);
   }
 
   // ---------------------------------------------------------------- the task
@@ -640,6 +659,8 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
       s.gimbal[0] / 0.1, s.gimbal[1] / 0.1, s.fins[0], s.fins[1],
       deck.roll * 10, deck.pitch * 10, deck.velocity[2] / 2, s.contacts / 4, s.t / MAX_TIME,
       P.min_throttle, P.max_thrust / (mass * g) / 3, g / 10, legsSeen(s),
+      // The ship reports how its deck is turning: roll and pitch rates.
+      deck.angular[0] * 10, deck.angular[1] * 10,
     ];
   }
 
@@ -648,11 +669,26 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     const rel = sub(s.pos, deck.centre);
     const rot = quatToMat(s.quat);
     const up = col(rot, 2);
-    const tiltToDeck = Math.acos(clamp(dot(up, col(deck.rotation, 2)), -1, 1));
     const tilt = Math.acos(clamp(up[2], -1, 1));
-    const vrel = sub(s.vel, deck.velocity);
-    const resting = s.contacts >= 3 && norm(vrel) < 0.5 && norm(s.omega) < 0.1 && s.engineOn === 0 && s.igniteTimer === 0;
+    // Resting means still relative to the deck where the booster stands: on a rolling deck the deck under its centre
+    // of mass moves with the roll too, and the booster turns with the deck.
+    const vrel = sub(s.vel, add(deck.velocity, cross(deck.angular, rel)));
+    const omegaRel = sub(mv(rot, s.omega), deck.angular);
+    const resting = s.contacts >= 3 && norm(vrel) < 0.5 && norm(omegaRel) < 0.1 && s.engineOn === 0 && s.igniteTimer === 0;
     s.settle = resting ? s.settle + CONTROL_DT : 0;
+    // Tipping over: seen square to the deck, the centre of mass has passed beyond the line between two neighbouring
+    // feet, so gravity can only take the stage further over.
+    const h = comHeightOf(s, P);
+    const [cx, cy] = s.comXY;
+    const ring = FOOT_RING.map((i) => {
+      const [fx, fy] = FEET[i]!;
+      return mtv(deck.rotation, sub(add(s.pos, mv(rot, [fx - cx, fy - cy, -h - FOOT_DROP])), deck.centre));
+    });
+    const centre = mtv(deck.rotation, rel);
+    const beyond = ring.some((f, i) => {
+      const g = ring[(i + 1) % ring.length]!;
+      return (g[0] - f[0]) * (centre[1] - f[1]) - (g[1] - f[1]) * (centre[0] - f[0]) < 0;
+    });
     const bottom = add(s.pos, mv(rot, [0, 0, -comHeightOf(s, P)]));
     const local = mtv(deck.rotation, sub(bottom, deck.centre));
     const overDeck = Math.abs(local[0]) < deck.halfLength + 5 && Math.abs(local[1]) < deck.halfWidth + 5;
@@ -660,8 +696,9 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
     if (s.t >= MAX_TIME - 1e-3) o = Outcome.TIMEOUT;
     if (Math.hypot(rel[0], rel[1]) > 2500 || rel[2] > 6000 || tilt > 1.2 || norm(s.omega) > MAX_SPIN) o = Outcome.LOST;
     if (bottom[2] < seaLevel(bottom[0], bottom[1], s.t, s, P) + 0.3 && !overDeck) o = Outcome.SPLASHED;
-    if (s.touched > 0 && tiltToDeck > rad(14)) o = Outcome.TIPPED;
-    if (s.impact > P.leg_crush_speed) o = Outcome.CRASHED;
+    if (s.touched > 0 && beyond) o = Outcome.TIPPED;
+    // The legs give way: touching down too fast, sliding sideways, or leaning against the deck.
+    if (s.impact > P.leg_crush_speed || s.sideImpact > P.leg_side_speed || s.touchTilt > rad(P.leg_touch_tilt)) o = Outcome.CRASHED;
     if (local[2] < 0.5 && overDeck && s.contacts === 0) o = Outcome.CRASHED;
     if (s.settle >= 1.5) o = Outcome.LANDED;
     // A state the numbers can no longer describe ends the attempt as lost, whatever else it looked like.

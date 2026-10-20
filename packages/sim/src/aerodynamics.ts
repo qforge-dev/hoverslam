@@ -1,8 +1,8 @@
-// Air loads on a slender booster: drag on the body and its deployed legs, the body's pitch damping, and the
+// Air loads on a slender booster: drag along the body and on its deployed legs, the body's side load, and the
 // lift and drag of grid fins near the top. They depend on speed (transonic drag rise, grid fins choking near
-// Mach 1), on the angle of the airflow (crossflow drag, a moving centre of pressure, grid fin stall, fins
-// working from either end), on the stage's turning, and on the engine (its plume blanking out the base drag
-// when firing into the flow). A port of rocket/physics.py's aerodynamics; keep the two in step.
+// Mach 1), on the angle of the airflow (slender-body normal force, grid fin stall, fins working from either end),
+// on the stage's turning, and on the engine (its plume blanking out the base drag when firing into the flow).
+// Falcon 9's rocket/physics.py aerodynamics is a port of this; keep the two in step.
 
 import { add, clamp, cross, mul, norm, rad, type Vec2, type Vec3 } from "./math";
 import type { Params } from "./params";
@@ -16,12 +16,27 @@ export interface BodyGeometry {
   axialArea: number;
   /** Side area, met by flow across the body. */
   lateralArea: number;
-  /** Height of the centre of pressure of side drag as a share of the length, from the base... */
-  cpFraction: number;
-  /** ...and where it moves to with the air arriving side on. */
-  cpBroadside: number;
-  /** Drag coefficient of the body in crossflow. */
+  /** Drag coefficient of a cylinder in crossflow, subsonic. */
   crossflowDrag: number;
+  /** Jorgensen's crossflow drag factor η for the body's fineness ratio: about 0.68 at length/diameter 13. */
+  crossflowFactor: number;
+  /** The body's cross-section, met by the potential-flow lift at its leading end. */
+  baseArea: number;
+  /**
+   * How the air pushes on the body sideways. "slender-body" (the default) is the standard model for slender bodies
+   * at any angle of attack (Allen & Perkins, NACA TR 1048, 1951; Jorgensen, NASA TR R-474, 1977): potential-flow
+   * lift at the leading end, q · 2 · baseArea per radian at small angles, plus viscous crossflow drag along the
+   * length, η · Cdc · diameter per metre, quadratic in the local sideways airflow, summed slice by slice so turning
+   * through the air is damped by the same physics. "linear" is the earlier model, kept only for a mission whose
+   * training twin still uses it: side drag linear in the sideways airspeed over the whole side area, at a centre of
+   * pressure moving from cpFraction to cpBroadside, plus a pitch damping term. At small angles it pushes several
+   * times too hard.
+   */
+  sideLoad?: "slender-body" | "linear";
+  /** linear only: the centre of pressure of side drag as a share of the length from the base... */
+  cpFraction?: number;
+  /** ...and where it moves to with the air arriving side on. */
+  cpBroadside?: number;
   finArea: number;
   /** How far below the top the fins sit. */
   finDrop: number;
@@ -95,6 +110,13 @@ export function gridFinLift(alpha: number, stall: number, maxDeflection: number,
   return Math.sign(alpha) * slope * stall * (0.6 + 0.4 * Math.exp(-beyond / falloff)) * Math.max(Math.cos(beyond), 0);
 }
 
+/** Slices the body is summed over for the slender-body side load. */
+export const SLICES = 8;
+
+/** A cylinder's crossflow drag relative to subsonic, by crossflow Mach number: it climbs half again from
+ * Mc 0.4 to 1 (Jorgensen, NASA TR R-474, fig. 3). */
+export const crossflowRise = (machCross: number): number => 1 + 0.5 * smoothstep((machCross - 0.4) / 0.6);
+
 export class Aerodynamics {
   constructor(readonly body: BodyGeometry) {}
 
@@ -120,17 +142,24 @@ export class Aerodynamics {
     const shield = b.plumeShield * (1 - Math.exp(-thrustCoefficient / b.plumeThrustScale)) * fromBase;
     const axialArea = cd * b.axialArea * (1 - shield) + b.legDragArea * legs * dragRise(mach);
     const axial = -0.5 * air * axialArea * speed * vAir[2];
-    // Side drag grows towards a cylinder's crossflow drag as the stage turns broadside, and acts at a centre of
-    // pressure that moves from cpFraction towards cpBroadside.
-    const cdSide = cd + (b.crossflowDrag - cd) * side2;
-    const lat: Vec2 = [-0.5 * air * cdSide * b.lateralArea * speed * vAir[0], -0.5 * air * cdSide * b.lateralArea * speed * vAir[1]];
-    const cp = (b.cpFraction + (b.cpBroadside - b.cpFraction) * side2) * b.length;
-    const drag: Vec3 = [lat[0], lat[1], axial];
-    // Turning, each slice of the body sweeps sideways through the air: summed along the length, a torque
-    // against the turn (pitch damping).
-    const sweep = ((b.length - h) ** 3 + h ** 3) / 3;
-    const damping = -0.5 * air * cdSide * (b.lateralArea / b.length) * speed * sweep;
-    const dragTorque = add(cross([-cx, -cy, cp - h], drag), [damping * omega[0], damping * omega[1], 0]);
+    let drag: Vec3;
+    let dragTorque: Vec3;
+    if (b.sideLoad !== "linear") {
+      [drag, dragTorque] = this.slenderBody(a, axial);
+    } else {
+      // Side drag grows towards a cylinder's crossflow drag as the stage turns broadside, and acts at a centre of
+      // pressure that moves from cpFraction towards cpBroadside.
+      const cdSide = cd + (b.crossflowDrag - cd) * side2;
+      const lat: Vec2 = [-0.5 * air * cdSide * b.lateralArea * speed * vAir[0], -0.5 * air * cdSide * b.lateralArea * speed * vAir[1]];
+      const cpFraction = b.cpFraction ?? 0.6;
+      const cp = (cpFraction + ((b.cpBroadside ?? 0.5) - cpFraction) * side2) * b.length;
+      drag = [lat[0], lat[1], axial];
+      // Turning, each slice of the body sweeps sideways through the air: summed along the length, a torque
+      // against the turn (pitch damping).
+      const sweep = ((b.length - h) ** 3 + h ** 3) / 3;
+      const damping = -0.5 * air * cdSide * (b.lateralArea / b.length) * speed * sweep;
+      dragTorque = add(cross([-cx, -cy, cp - h], drag), [damping * omega[0], damping * omega[1], 0]);
+    }
 
     // Grid fins meet the air as it passes them, the stage's turning included. Each pair meets it at its
     // deflection plus the airflow's sideways angle in its plane, and stalls past fin_stall_angle. The lattice
@@ -154,5 +183,42 @@ export class Aerodynamics {
     const finDrag = finQ * b.finDragArea * dragRise(finMach) * (1 + b.finInducedDrag * ((lift[0] * reach) ** 2 + (lift[1] * reach) ** 2));
     const finsB = add([lift[0] * finForce, lift[1] * finForce, 0], mul(vFin, -finDrag / finSpeed));
     return { drag, dragTorque, fins: finsB, finsTorque: cross(finR, finsB) };
+  }
+
+  /**
+   * The body's air loads with the slender-body side load: the axial drag given, on the axis; potential-flow lift
+   * at the leading end, -ρ · A_base · |axial airspeed| · (its sideways airspeed) · cos(α/2), which is Jorgensen's
+   * q · A_base · sin 2α · cos(α/2); and crossflow drag on each slice, -½ρ · η · Cdc · diameter · length · |u| u for
+   * its own sideways airspeed u, the stage's turning included. Torques about the centre of mass.
+   */
+  private slenderBody(a: Airflow, axial: number): [Vec3, Vec3] {
+    const b = this.body;
+    const { vAir, omega, air, sound, h } = a;
+    const [cx, cy] = a.comXY;
+    const speed = norm(vAir) + 1e-6;
+    const diameter = b.lateralArea / b.length;
+    const { crossflowFactor: eta, baseArea } = b;
+    const drag: Vec3 = [0, 0, axial];
+    let torque: Vec3 = cross([-cx, -cy, 0], drag);
+    const push = (r: Vec3, f: Vec3) => {
+      drag[0] += f[0];
+      drag[1] += f[1];
+      torque = add(torque, cross(r, f));
+    };
+    // The leading end meets the air first: the engine end when falling engine first, the top when climbing.
+    const lead: Vec3 = [-cx, -cy, (vAir[2] < 0 ? 0 : b.length) - h];
+    const vLead = add(vAir, cross(omega, lead));
+    const cosAlpha = Math.abs(vAir[2]) / speed;
+    const potential = -air * baseArea * Math.abs(vAir[2]) * Math.sqrt((1 + cosAlpha) / 2);
+    push(lead, [potential * vLead[0], potential * vLead[1], 0]);
+    const dz = b.length / SLICES;
+    for (let k = 0; k < SLICES; k++) {
+      const r: Vec3 = [-cx, -cy, (k + 0.5) * dz - h];
+      const v = add(vAir, cross(omega, r));
+      const u = Math.hypot(v[0], v[1]);
+      const c = -0.5 * air * eta * b.crossflowDrag * crossflowRise(u / sound) * diameter * dz * u;
+      push(r, [c * v[0], c * v[1], 0]);
+    }
+    return [drag, torque];
   }
 }

@@ -20,10 +20,12 @@ LEG_SPAN = 9.0  # foot distance from the axis (about 18 m across), m
 FOOT_DROP = 1.2  # feet below the engine plane, m
 FIN_AREA = 6.0  # effective grid fin area, m²
 AXIAL_AREA = 12.0  # frontal area with legs folded, m²
-LATERAL_AREA = LENGTH * 2 * RADIUS
-CP_FRACTION = 0.62  # centre of pressure of lateral drag, fraction of length from the engine
-CP_BROADSIDE = 0.5  # where it moves to with the air arriving side on
-CROSSFLOW_DRAG = 1.2  # drag coefficient of a cylinder in crossflow
+CROSSFLOW_DRAG = 1.2  # drag coefficient of a cylinder in crossflow, subsonic
+# The body's side load is the slender-body model (Allen & Perkins, NACA TR 1048, 1951; Jorgensen, NASA TR R-474,
+# 1977): potential-flow lift at the leading end plus viscous crossflow drag along the length, summed over slices.
+CROSSFLOW_FACTOR = 0.68  # Jorgensen's crossflow drag factor eta at length/diameter about 13
+BASE_AREA = math.pi * RADIUS**2  # cross-section met by the potential-flow lift at the leading end, m²
+SLICES = 8
 FIN_MAX_DEFLECTION = math.radians(20)  # grid fin deflection at a command of 1
 FIN_STALL_FALLOFF = math.radians(4)  # how quickly lift drops past the stall
 FIN_DRAG_AREA = 3.0  # drag area (Cd × A) of the four grid fins in line with the flow, m²
@@ -92,6 +94,8 @@ class State(NamedTuple):
     contacts: jax.Array  # number of feet on the deck
     touched: jax.Array  # 1 once any foot has touched the deck
     impact: jax.Array  # largest touchdown speed so far
+    side_impact: jax.Array  # fastest a foot has slid across the deck while pressing into it, m/s
+    touch_tilt: jax.Array  # lean against the deck when the legs first touched, rad
     settle: jax.Array  # seconds spent resting on the deck with the engine off
     fuel_used: jax.Array  # kg this control step
     slosh: jax.Array  # (4,) sloshing propellant: body-frame lateral offset (x, y) and its velocity
@@ -343,6 +347,12 @@ def fin_choke(mach: jax.Array) -> jax.Array:
     return 1 - 0.5 * smoothstep((mach - 0.75) / 0.15) * (1 - smoothstep((mach - 1.1) / 0.2))
 
 
+def crossflow_rise(mach_cross: jax.Array) -> jax.Array:
+    """A cylinder's crossflow drag relative to subsonic, by crossflow Mach number: it climbs half again from
+    Mc 0.4 to 1 (Jorgensen, NASA TR R-474, fig. 3)."""
+    return 1 + 0.5 * smoothstep((mach_cross - 0.4) / 0.6)
+
+
 def fin_lift(alpha: jax.Array, stall: jax.Array) -> jax.Array:
     """Lift of a grid fin at angle of attack `alpha` (rad), 1 at full deflection: linear up to `stall`,
     then it drops to 60% within a few degrees and fades towards broadside."""
@@ -374,8 +384,6 @@ def aerodynamics(
     q = 0.5 * air * speed**2
     w = -v_air_b  # the air as the stage feels it
     from_base = jnp.clip(4 * w[2] / speed, 0.0, 1.0)  # 1 with the air arriving from the engine end
-    # Angle of attack: 0 with the air arriving along the axis from the base, as falling engine first.
-    side2 = (v_air_b[0] ** 2 + v_air_b[1] ** 2) / (speed * speed)  # sin² of it
     cd = p_(prm, "drag_coefficient") * drag_rise(mach)
     # Axial drag: the base, which the exhaust plume blanks out when the engine fires into the oncoming air,
     # plus the deployed legs.
@@ -383,18 +391,28 @@ def aerodynamics(
     shield = PLUME_SHIELD * (1 - jnp.exp(-thrust_coefficient / PLUME_THRUST_SCALE)) * from_base
     axial_area = cd * AXIAL_AREA * (1 - shield) + LEG_DRAG_AREA * legs * drag_rise(mach)
     axial = -0.5 * air * axial_area * speed * v_air_b[2]
-    # Side drag grows towards a cylinder's crossflow drag as the stage turns broadside, and acts at a centre of
-    # pressure that moves from CP_FRACTION towards the middle.
-    cd_side = cd + (CROSSFLOW_DRAG - cd) * side2
-    lateral = -0.5 * air * cd_side * LATERAL_AREA * speed * v_air_b[:2]
-    cp = (CP_FRACTION + (CP_BROADSIDE - CP_FRACTION) * side2) * LENGTH
-    drag_b = jnp.array([lateral[0], lateral[1], axial])
-    drag_torque = jnp.cross(jnp.array([-cx, -cy, cp - h]), drag_b)
-    # Turning, each slice of the body sweeps sideways through the air: summed along the length, a torque
-    # against the turn (pitch damping).
-    sweep = ((LENGTH - h) ** 3 + h**3) / 3
-    damping = -0.5 * air * cd_side * (LATERAL_AREA / LENGTH) * speed * sweep
-    drag_torque = drag_torque + damping * jnp.array([omega_b[0], omega_b[1], 0.0])
+    # Side load, the slender-body model. Potential-flow lift at the leading end (the engine end falling engine
+    # first, the top climbing): -rho * A_base * |axial airspeed| * (its sideways airspeed) * cos(alpha / 2), which is
+    # Jorgensen's q * A_base * sin(2 alpha) * cos(alpha / 2). Crossflow drag on each slice:
+    # -1/2 rho * eta * Cdc * diameter * length * |u| u for its own sideways airspeed u, the stage's turning included,
+    # so turning through the air is damped by the same physics.
+    lead = jnp.array([-cx, -cy, jnp.where(v_air_b[2] < 0, 0.0, LENGTH) - h])
+    v_lead = v_air_b + jnp.cross(omega_b, lead)
+    cos_alpha = jnp.abs(v_air_b[2]) / speed
+    potential = -air * BASE_AREA * jnp.abs(v_air_b[2]) * jnp.sqrt((1 + cos_alpha) / 2)
+    f_lead = jnp.array([potential * v_lead[0], potential * v_lead[1], 0.0])
+    dz = LENGTH / SLICES
+    r = jnp.stack([jnp.full(SLICES, -cx), jnp.full(SLICES, -cy), (jnp.arange(SLICES) + 0.5) * dz - h], axis=1)
+    v = v_air_b + jnp.cross(omega_b, r)
+    u = jnp.sqrt(v[:, 0] ** 2 + v[:, 1] ** 2)
+    c = -0.5 * air * CROSSFLOW_FACTOR * CROSSFLOW_DRAG * crossflow_rise(u / sound) * (2 * RADIUS) * dz * u
+    f_slices = jnp.stack([c * v[:, 0], c * v[:, 1], jnp.zeros(SLICES)], axis=1)
+    drag_b = jnp.array([0.0, 0.0, axial]) + f_lead + f_slices.sum(axis=0)
+    drag_torque = (
+        jnp.cross(jnp.array([-cx, -cy, 0.0]), jnp.array([0.0, 0.0, axial]))
+        + jnp.cross(lead, f_lead)
+        + jnp.cross(r, f_slices).sum(axis=0)
+    )
 
     # Grid fins meet the air as it passes them, the stage's turning included. Each pair meets it at its
     # deflection plus the airflow's sideways angle in its plane, and stalls past fin_stall_angle. The lattice
@@ -613,9 +631,11 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
             jnp.cross(r_b, rot.T @ f),
             touching,
             jnp.where(touching, jnp.maximum(-vn, 0.0), 0.0),
+            # A foot sliding across the deck as it presses in loads its leg sideways.
+            jnp.where(touching & (vn < -0.2), jnp.linalg.norm(vt), 0.0),
         )
 
-    f_feet, t_feet, touching, impacts = jax.vmap(foot)(FEET)
+    f_feet, t_feet, touching, impacts, slides = jax.vmap(foot)(FEET)
     force = force + f_feet.sum(0)
     # Foot friction does not twist the stage about its own axis: that spin is left out of the feet's sliding speed
     # (above) and damped implicitly below, so a twisting torque here could only pump it up, never resist it.
@@ -656,6 +676,11 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
         contacts=contacts,
         touched=jnp.maximum(s.touched, (contacts > 0).astype(prm.dtype)),
         impact=jnp.maximum(s.impact, impacts.max()),
+        side_impact=jnp.maximum(s.side_impact, slides.max()),
+        # The lean against the deck at the first touch, kept from then on.
+        touch_tilt=jnp.where(
+            (s.touched == 0) & (contacts > 0), jnp.arccos(jnp.clip(jnp.dot(rot[:, 2], normal), -1.0, 1.0)), s.touch_tilt
+        ),
         fuel_used=s.fuel_used + burnt,
         slosh=jnp.concatenate([s_pos, s_vel]),
         legs_broken=legs_broken,

@@ -22,7 +22,7 @@ export const DRONESHIP_VOCABULARY: ControlsVocabulary = {
     deck_friction: "Deck grip", dry_mass: "Empty mass", fuel_mass: "Fuel at start", com_height: "Centre of mass height",
     com_offset: "Centre of mass offset", slosh_fraction: "Sloshing fuel", slosh_damping: "Slosh baffles",
     drag_coefficient: "Drag", leg_stiffness: "Leg stiffness", leg_damping: "Leg shock absorbers",
-    leg_deploy_time: "Leg deployment time", leg_max_q: "Legs survive airflow up to", leg_crush_speed: "Legs crush above", max_thrust: "Engine thrust", min_throttle: "Lowest throttle",
+    leg_deploy_time: "Leg deployment time", leg_max_q: "Legs survive airflow up to", leg_crush_speed: "Legs crush above", leg_side_speed: "Legs survive sliding up to", leg_touch_tilt: "Legs survive leaning up to", max_thrust: "Engine thrust", min_throttle: "Lowest throttle",
     throttle_lag: "Throttle lag", gimbal_range: "Engine gimbal", gimbal_rate: "Gimbal speed",
     thrust_misalignment: "Engine misalignment", isp: "Engine efficiency (Isp)", ignition_delay: "Ignition delay",
     max_ignitions: "Engine ignitions", thrust_noise: "Thrust jitter", grid_fin_authority: "Grid fin power",

@@ -46,7 +46,7 @@ const FIELDS: Record<string, (s: DroneshipState) => number | readonly number[]> 
   rcs_gas: (s) => s.rcsGas, throttle: (s) => s.throttle, engine_on: (s) => s.engineOn, ignite_timer: (s) => s.igniteTimer,
   ignitions_left: (s) => s.ignitionsLeft, gimbal: (s) => s.gimbal, fins: (s) => s.fins, slosh: (s) => s.slosh,
   ship: (s) => s.ship, specific_force: (s) => s.specificForce, contacts: (s) => s.contacts, touched: (s) => s.touched,
-  impact: (s) => s.impact, settle: (s) => s.settle, outcome: (s) => s.outcome, legs: (s) => s.legs, legs_cmd: (s) => s.legsCmd, legs_broken: (s) => s.legsBroken,
+  impact: (s) => s.impact, side_impact: (s) => s.sideImpact, touch_tilt: (s) => s.touchTilt, settle: (s) => s.settle, outcome: (s) => s.outcome, legs: (s) => s.legs, legs_cmd: (s) => s.legsCmd, legs_broken: (s) => s.legsBroken,
 };
 
 /** Both sides compute in float64 but in different orders; they agree to about 1e-13, so this only allows rounding. */
