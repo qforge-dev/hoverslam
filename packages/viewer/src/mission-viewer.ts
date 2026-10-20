@@ -9,7 +9,7 @@ import {
 } from "@hoverslam/data";
 import { Policy, type CoreFrame, type Params, type ParamTable } from "@hoverslam/sim";
 import type { Sound, Volume } from "./audio";
-import { CameraDirector, type CameraMode, type CameraSubject } from "./cameras";
+import { CAMERA_KEYS, CameraDirector, type CameraMode, type CameraSubject } from "./cameras";
 import { all, byId, isTyping } from "./dom";
 import type { Effects } from "./effects";
 import type { Environment } from "./environment";
@@ -120,7 +120,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       floor: () => this.landing.floor(),
       shake: () => effects.shake,
     };
-    this.cameras = new CameraDirector(stage.camera, stage.canvas, keyboard, subject, help);
+    this.cameras = new CameraDirector(stage.camera, stage.canvas, keyboard, subject, help, mission.siteCameras);
     this.learning = new LearningPanel({ ...mission.learning, kinds: mission.milestones.kinds, success: this.success }, (i) => void this.setExam(i));
     this.timeline = new Timeline(mission.milestones.kinds, (i) => void this.setExam(i), this.success);
     this.supercutView = new SupercutPresenter(mission.tallies, mission.brand);
@@ -533,8 +533,8 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     };
     window.addEventListener("keydown", (e) => {
       if (isTyping(e)) return;
-      if (e.key === "1") this.cameras.set("drone");
-      if (e.key === "2") this.cameras.set("free");
+      const view = CAMERA_KEYS[Number(e.key) - 1];
+      if (/^[1-9]$/.test(e.key) && view) this.cameras.set(view);
       if (e.code === "KeyF" && this.cameras.mode === "free") this.cameras.faceVehicle();
       if (e.key === " ") {
         e.preventDefault();

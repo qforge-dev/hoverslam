@@ -1,13 +1,38 @@
-// The cameras: Drone (follows the vehicle at the angle and distance you leave it), Free (fly anywhere like
-// a game), the supercut's swarm shot (a long lens on the water framing every attempt), and a fixed pose
-// set from the console. None of them ever resets by itself.
+// The cameras, on the number keys: Drone (follows the vehicle at the angle and distance you leave it), Free
+// (fly anywhere like a game), two cameras at the landing site that turn to follow the vehicle like a camera
+// operator (one close, one far), and a bird's-eye view from above. The supercut swaps the drone for its swarm
+// shot (a long lens on the water framing every attempt); a fixed pose can be set from the console. None of them
+// ever resets by itself.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Keyboard } from "./input";
 import type { CameraHelp } from "./ui/camera-help";
 
-export type CameraMode = "drone" | "free" | "fixed";
+export type CameraMode = "drone" | "free" | "site" | "far" | "bird" | "fixed";
+
+/** The views behind the number keys 1, 2, 3..., in order. */
+export const CAMERA_KEYS: readonly CameraMode[] = ["drone", "free", "site", "far", "bird"];
+
+/** A camera standing at the landing site: its name, and where it stands relative to the site's anchor. */
+export interface SiteCamera {
+  readonly label: string;
+  /** Three's frame (y up), metres from the site's anchor; it moves with the site. */
+  readonly offset: THREE.Vector3Tuple;
+  /** About how many metres of scene it keeps in frame around the vehicle, zooming as it comes and goes. */
+  readonly frame: number;
+}
+
+/** The two site cameras: one close to the landing spot, one far off with a long lens. */
+export interface SiteCameras {
+  readonly site: SiteCamera;
+  readonly far: SiteCamera;
+}
+
+export const DEFAULT_SITE_CAMERAS: SiteCameras = {
+  site: { label: "Site", offset: [40, 9, -22], frame: 150 },
+  far: { label: "Far", offset: [-320, 4, 260], frame: 120 },
+};
 
 /** What the cameras look at, in three's frame. */
 export interface CameraSubject {
@@ -41,6 +66,10 @@ export class CameraDirector {
   private swarmSpread = 200;
   private readonly tmp = new THREE.Vector3();
   private readonly buttons: HTMLElement[];
+  // The site and bird cameras: where they aim (lagging the vehicle like an operator), and the zoom you set.
+  private readonly aim = new THREE.Vector3();
+  private readonly birdSpot = new THREE.Vector3();
+  private readonly zoom: Record<"site" | "far" | "bird", number> = { site: 1, far: 1, bird: 1 };
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
@@ -48,6 +77,7 @@ export class CameraDirector {
     private readonly keys: Keyboard,
     private readonly subject: CameraSubject,
     private readonly help: CameraHelp,
+    private readonly siteCameras: SiteCameras = DEFAULT_SITE_CAMERAS,
   ) {
     const controls = new OrbitControls(camera, canvas);
     controls.enabled = false;
@@ -68,6 +98,13 @@ export class CameraDirector {
     for (const b of this.buttons) b.onclick = () => this.set((b.dataset.cam as CameraMode) ?? "drone");
     this.wireFly();
     this.wireSwarm();
+    this.wireSite();
+  }
+
+  /** The label a view goes by, for the help card and the buttons. */
+  label(mode: CameraMode): string {
+    if (mode === "site" || mode === "far") return this.siteCameras[mode].label;
+    return { drone: "Drone", free: "Free", bird: "Bird's-eye", fixed: "Fixed" }[mode];
   }
 
   /** Whether the supercut's swarm shot is the drone camera. */
@@ -82,7 +119,13 @@ export class CameraDirector {
     const following = mode === "drone" && !this.swarmShot;
     this.controls.enabled = following;
     if (mode === "free") this.enterFly();
-    this.help.show(mode === "drone" && this.swarmShot ? "swarm" : mode === "free" ? "free" : "drone");
+    if (mode === "site" || mode === "far" || mode === "bird") {
+      // Start aimed at the vehicle, not swinging over from wherever the last view looked.
+      this.subject.vehicle(this.aim);
+      this.birdSpot.copy(this.aim);
+    }
+    const kind = mode === "drone" && this.swarmShot ? "swarm" : mode === "fixed" ? "drone" : mode;
+    this.help.show(kind, this.label(mode), CAMERA_KEYS.map((m) => this.label(m)));
     if (following && (!wasFollowing || replace)) {
       // Pick up exactly where the follow camera was last left, relative to the vehicle.
       const target = this.subject.vehicle(new THREE.Vector3());
@@ -241,6 +284,54 @@ export class CameraDirector {
     if (shake > 0.01) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0));
   }
 
+  // ---------------------------------------------------------------- site and bird's-eye cameras
+
+  private wireSite(): void {
+    this.canvas.addEventListener("wheel", (e) => {
+      const mode = this.mode;
+      if (mode !== "site" && mode !== "far" && mode !== "bird") return;
+      e.preventDefault();
+      this.zoom[mode] = THREE.MathUtils.clamp(this.zoom[mode] * (e.deltaY < 0 ? 0.88 : 1.14), 0.25, 4);
+    }, { passive: false });
+  }
+
+  /** A camera standing at the site, turning to follow the vehicle with an operator's lag and zooming with it. */
+  private updateSite(dt: number, spot: SiteCamera, zoom: number): void {
+    const { camera } = this;
+    camera.position.copy(this.subject.site(this.tmp)).add(new THREE.Vector3(...spot.offset));
+    this.aim.lerp(this.subject.vehicle(this.tmp), 1 - Math.exp(-dt * 2.5));
+    camera.lookAt(this.aim);
+    const distance = Math.max(camera.position.distanceTo(this.aim), 1);
+    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan((spot.frame * zoom) / 2 / distance)), 4, 70);
+    this.addShake();
+  }
+
+  /**
+   * Looking down on the site from above the vehicle, drifting a little towards it and coming down with it, so the
+   * final approach and the touchdown fill the frame. A slight tilt keeps "up" on screen steady.
+   */
+  private updateBird(dt: number): void {
+    const { camera } = this;
+    const site = this.subject.site(new THREE.Vector3());
+    const vehicle = this.subject.vehicle(this.tmp);
+    const follow = new THREE.Vector3(site.x + 0.35 * (vehicle.x - site.x), site.y, site.z + 0.35 * (vehicle.z - site.z));
+    this.aim.lerp(follow, 1 - Math.exp(-dt * 2));
+    const height = Math.max(vehicle.y - site.y + 250, 420) * this.zoom.bird;
+    const wanted = new THREE.Vector3(this.aim.x, site.y + height, this.aim.z + 0.12 * height);
+    this.birdSpot.lerp(wanted, 1 - Math.exp(-dt * 1.5));
+    camera.position.copy(this.birdSpot);
+    camera.lookAt(this.aim);
+    const spread = Math.hypot(vehicle.x - site.x, vehicle.z - site.z);
+    const radius = Math.max(spread, 70) + 60;
+    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(radius / camera.position.distanceTo(this.aim))), 10, 75);
+    this.addShake();
+  }
+
+  private addShake(): void {
+    const shake = this.subject.shake();
+    if (shake > 0.01) this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0));
+  }
+
   // ---------------------------------------------------------------- drone: the follow camera
 
   private updateDrone(dt: number): void {
@@ -278,6 +369,8 @@ export class CameraDirector {
     if (this.mode === "drone" && this.swarmShot) this.updateSwarm(dt);
     else if (this.mode === "free") this.updateFly(dt);
     else if (this.mode === "drone") this.updateDrone(dt);
+    else if (this.mode === "site" || this.mode === "far") this.updateSite(dt, this.siteCameras[this.mode], this.zoom[this.mode]);
+    else if (this.mode === "bird") this.updateBird(dt);
     // "fixed": left where pose() put it.
     const camera = this.camera;
     // Lens shift for the follow shot only: the frame slides down by a fifth of its height, so the vehicle
