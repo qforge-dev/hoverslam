@@ -36,6 +36,9 @@ lab run --detach app.py::benchmark_runs --runs '["catch6-base", "catch6-wide"]' 
 **The curriculum** starts about 175 m above the arms, 10 m off, in a light breeze. It grows to the real return:
 from 3 to 8 km up, kilometres offshore, with weather, engine faults, a catch called off, and sensor noise.
 
+**What the pilots see:** each sensor frame (54 inputs for the booster, 35 for the tower) and those 0.25, 0.5, 1, 2
+and 3 s before it, each as late as the sensors deliver it: a memory from which the slower trends of a catch show.
+
 **Rewards** follow Falcon 9's design:
 - Potential shaping along the approach the real catches fly: a hover-slam to 30 m above the rails, lining up above
   the arms (the booster's body is between them for its last 62.5 m), then a slow final descent with the pins across

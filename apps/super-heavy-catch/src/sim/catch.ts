@@ -28,6 +28,16 @@ export const MAX_TIME = 90.0;
 /** Spinning faster than this (rad/s, about 570 deg/s) a real booster breaks up: the attempt is lost. */
 export const MAX_SPIN = 10.0;
 const LATENCY_SLOTS = 5;
+/**
+ * Both pilots see the latest frame and those 0.25, 0.5, 1, 2 and 3 s before it (control steps back), each as late as
+ * their sensors deliver it: a memory, as a flight computer's estimator has, from which trends show. Longer than
+ * Falcon 9's 1 s, as a catch turns on slower things: the arms closing, the booster's sway and drift by the tower, a
+ * gust building in its wake. training/catch/env.py's HISTORY.
+ */
+export const HISTORY = [0, 5, 10, 20, 40, 60] as const;
+const BUFFER_SLOTS = LATENCY_SLOTS + Math.max(...HISTORY);
+/** What a pilot sees: the frames HISTORY steps apart, each `delay` steps late, newest first. */
+const observe = (buffer: readonly number[][], delay: number): number[] => HISTORY.flatMap((lag) => buffer[delay + lag] ?? []);
 /** Share of the gimbal range the gimballed engines can tilt around the body to roll it (estimated, RESEARCH.md §3). */
 export const ROLL_GIMBAL_SHARE = 1 / 3;
 /** A pin that comes down within this much below the rails' top in one step has landed on them; deeper, it hit the arm. */
@@ -71,12 +81,16 @@ export const BOOSTER_OBSERVATION = [
   "time", "min_throttle", "thrust_to_weight", "gravity",
   "go", "arm_a", "arm_b", "arm_a_rate", "arm_b_rate", "carriage", "carriage_rate", "rail_load_a", "rail_load_b",
 ] as const;
+/** The booster pilot's inputs: BOOSTER_OBSERVATION for each frame of HISTORY, the latest first. */
+export const BOOSTER_INPUTS = BOOSTER_OBSERVATION.length * HISTORY.length;
 /** What the tower's computer sees, in order (see CatchSimulator.towerSense). */
 export const TOWER_OBSERVATION = [
   "rel_x", "rel_y", "rel_z", "rel_x_fine", "rel_y_fine", "rel_z_fine", "vel_x", "vel_y", "vel_z", "vel_x_fine", "vel_y_fine", "vel_z_fine",
   "up_x", "up_y", "up_z", "pins_x", "pins_y", "pins_z", "spin_x", "spin_y", "spin_z", "centre_lit", "inner_lit", "outer_lit", "throttle",
   "time", "go", "arm_a", "arm_b", "arm_a_rate", "arm_b_rate", "carriage", "carriage_rate", "rail_load_a", "rail_load_b",
 ] as const;
+/** The tower pilot's inputs: TOWER_OBSERVATION for each frame of HISTORY, the latest first. */
+export const TOWER_INPUTS = TOWER_OBSERVATION.length * HISTORY.length;
 
 type Three = [number, number, number];
 type Six = [number, number, number, number, number, number];
@@ -347,20 +361,20 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     };
     s.gpsHold = this.relative(s);
     const obs = this.sense(s, P);
-    s.buffer = Array.from({ length: LATENCY_SLOTS }, () => obs.slice());
+    s.buffer = Array.from({ length: BUFFER_SLOTS }, () => obs.slice());
     const towerObs = this.towerSense(s, P);
-    s.towerBuffer = Array.from({ length: LATENCY_SLOTS }, () => towerObs.slice());
+    s.towerBuffer = Array.from({ length: BUFFER_SLOTS }, () => towerObs.slice());
     return s;
   }
 
   firstObservation(s: CatchState): readonly number[] {
-    return s.buffer[0] ?? [];
+    return observe(s.buffer, 0);
   }
 
   /** What the tower's computer sees now, after its latency. */
   towerObservation(s: CatchState, P: CatchParams): readonly number[] {
     const delay = clamp(Math.round(P.tower_latency / CONTROL_DT), 0, LATENCY_SLOTS - 1);
-    return s.towerBuffer[delay] ?? [];
+    return observe(s.towerBuffer, delay);
   }
 
   outcome(s: CatchState): number {
@@ -381,11 +395,11 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     if (!s.gpsOut) s.gpsHold = this.relative(s);
     s.outcome = this.judge(s, P);
     s.buffer.unshift(this.sense(s, P).map((x) => (Number.isFinite(x) ? x : 0)));
-    s.buffer.length = LATENCY_SLOTS;
+    s.buffer.length = BUFFER_SLOTS;
     s.towerBuffer.unshift(this.towerSense(s, P));
-    s.towerBuffer.length = LATENCY_SLOTS;
+    s.towerBuffer.length = BUFFER_SLOTS;
     const delay = clamp(Math.round(P.sensor_latency / CONTROL_DT), 0, LATENCY_SLOTS - 1);
-    return s.buffer[delay] ?? [];
+    return observe(s.buffer, delay);
   }
 
   frameOf(s: CatchState, P: CatchParams, action: readonly number[] | null, value: number, confidence: number): CatchFrame {

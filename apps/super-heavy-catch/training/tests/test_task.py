@@ -37,12 +37,14 @@ def test_the_simulator_reads_this_parameter_table():
 
 
 def test_both_computers_see_and_command_the_slots_the_simulator_names():
-    assert env.OBS_SIZE == len(ts_list("BOOSTER_OBSERVATION")) == 54
-    assert env.TOWER_OBS_SIZE == len(ts_list("TOWER_OBSERVATION")) == 35
+    assert env.FRAME_SIZE == len(ts_list("BOOSTER_OBSERVATION")) == 54
+    assert env.TOWER_FRAME_SIZE == len(ts_list("TOWER_OBSERVATION")) == 35
+    assert env.HISTORY == (0, 5, 10, 20, 40, 60)  # catch.ts HISTORY
+    assert env.OBS_SIZE == 54 * 6 and env.TOWER_OBS_SIZE == 35 * 6
     assert env.ACTION_SIZE == len(ts_list("BOOSTER_ACTIONS")) == 10
     assert env.TOWER_ACTION_SIZE == len(ts_list("TOWER_ACTIONS")) == 3
     e, obs = env.reset(jax.random.PRNGKey(0), jnp.asarray(vector()))
-    assert obs.shape == (54,) and env.tower_observation(e).shape == (35,)
+    assert obs.shape == (env.OBS_SIZE,) and env.tower_observation(e).shape == (env.TOWER_OBS_SIZE,)
 
 
 def test_outcome_names_follow_the_simulator():
@@ -391,3 +393,18 @@ def test_a_fast_roll_turns_a_pitch_wobble_around_the_axis_without_growing_it():
 
 def test_spinning_past_ten_radians_a_second_loses_it():
     assert Flight(quiet(), pos=(3000, 0, 5000), vel=(0, 0, 0), quat=aligned(), omega=(0, 0, 11)).fly(0.1).outcome == env.LOST
+
+
+def test_each_pilot_sees_the_latest_frame_and_those_up_to_three_seconds_before_it():
+    P = quiet(sensor_latency=0.1, tower_latency=0.05)
+    f = Flight(P, pos=(3000, 0, 5000), vel=(5, 0, -200), quat=aligned())
+    seen, tower = [], []
+    for _ in range(80):
+        f.fly(physics.CONTROL_DT, fins=(0.5, 0.0, 0.0))
+        seen.append(np.asarray(f.obs))
+        tower.append(np.asarray(env.tower_observation(f.env)))
+    n, m = env.FRAME_SIZE, env.TOWER_FRAME_SIZE
+    for k, lag in enumerate(env.HISTORY):
+        assert np.array_equal(seen[-1][k * n : (k + 1) * n], seen[-1 - lag][:n])
+        assert np.array_equal(tower[-1][k * m : (k + 1) * m], tower[-1 - lag][:m])
+    assert not np.array_equal(seen[-1][:n], seen[-61][:n])

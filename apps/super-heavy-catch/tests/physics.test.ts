@@ -9,7 +9,8 @@ import {
   puddles, RADIUS, RINGS, sloshMode, TANK_RADIUS,
 } from "../src/sim/booster";
 import {
-  alongTheReturn, ambientPressure, BODY, BOOSTER_ACTIONS, BOOSTER_OBSERVATION, CONTROL_DT, litIn, MAX_TIME, Outcome, pinTips, TOWER_ACTIONS, TOWER_OBSERVATION,
+  alongTheReturn, ambientPressure, BODY, BOOSTER_ACTIONS, BOOSTER_INPUTS, BOOSTER_OBSERVATION, CONTROL_DT, HISTORY, litIn, MAX_TIME, Outcome, pinTips, TOWER_ACTIONS,
+  TOWER_INPUTS, TOWER_OBSERVATION,
 } from "../src/sim/catch";
 import { CATCH_PARAMS, CATCH_SPECS, CATCH_TABLE } from "../src/sim/params";
 import { ALIGNED, FixedTower, FLAT_AIR, Flight, FLOATING, HIGH, overCatch, quiet, TOWER, UPRIGHT, VACUUM, yawed, tiltedX } from "./world";
@@ -27,8 +28,10 @@ describe("the interface is fixed", () => {
 
   test("both computers see and command exactly the named slots", () => {
     const f = new Flight(quiet(), { pos: HIGH, vel: [0, 0, -100], quat: UPRIGHT });
-    expect(f.observation.length).toBe(BOOSTER_OBSERVATION.length);
-    expect(f.sim.towerObservation(f.s, f.P).length).toBe(TOWER_OBSERVATION.length);
+    expect(f.observation.length).toBe(BOOSTER_INPUTS);
+    expect(BOOSTER_INPUTS).toBe(54 * 6);
+    expect(f.sim.towerObservation(f.s, f.P).length).toBe(TOWER_INPUTS);
+    expect(TOWER_INPUTS).toBe(35 * 6);
     expect(BOOSTER_ACTIONS.length).toBe(10);
     expect(TOWER_ACTIONS.length).toBe(3);
     f.fly(1);
@@ -486,6 +489,26 @@ describe("sensing", () => {
       expect(late.seen[k]).toEqual(now.seen[k - 2]!);
       expect(late.tower[k]).toEqual(now.tower[k - 2]!);
     }
+  });
+
+  test("each pilot sees the latest frame and those 0.25, 0.5, 1, 2 and 3 s before it", () => {
+    const P = quiet({ sensor_latency: 0.1, tower_latency: 0.05 });
+    const seen: (readonly number[])[] = [];
+    const tower: (readonly number[])[] = [];
+    const f = new Flight(P, { pos: HIGH, vel: [5, 0, -200], quat: UPRIGHT });
+    f.fly(4, { fins: [0.5, 0, 0] }, (g) => {
+      seen.push(g.observation);
+      tower.push(g.sim.towerObservation(g.s, g.P));
+    });
+    expect(HISTORY).toEqual([0, 5, 10, 20, 40, 60]);
+    const n = BOOSTER_OBSERVATION.length;
+    const m = TOWER_OBSERVATION.length;
+    const last = seen.length - 1;
+    HISTORY.forEach((lag, k) => {
+      expect(seen[last]!.slice(k * n, (k + 1) * n)).toEqual(seen[last - lag]!.slice(0, n));
+      expect(tower[last]!.slice(k * m, (k + 1) * m)).toEqual(tower[last - lag]!.slice(0, m));
+    });
+    expect(seen[last]!.slice(0, n)).not.toEqual(seen[last - 60]!.slice(0, n)); // the frames do differ
   });
 
   test("the gyros and accelerometers read with their bias", () => {

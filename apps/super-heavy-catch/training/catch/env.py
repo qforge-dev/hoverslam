@@ -22,8 +22,15 @@ from catch.physics import CONTROL_DT, LATENCY_SLOTS, MAX_TIME, SUBSTEPS, State, 
 
 ACTION_SIZE = 10
 TOWER_ACTION_SIZE = 3
-OBS_SIZE = 54
-TOWER_OBS_SIZE = 35
+FRAME_SIZE = 54  # BOOSTER_OBSERVATION in catch.ts: one frame of what the booster's computer measures
+TOWER_FRAME_SIZE = 35  # TOWER_OBSERVATION
+# Both pilots see the latest frame and those 0.25, 0.5, 1, 2 and 3 s before it, each as late as their sensors deliver
+# it: a memory from which trends show, longer than Falcon 9's as a catch turns on slower things (the arms closing, the
+# booster's sway and drift by the tower, a gust building in its wake). catch.ts HISTORY.
+HISTORY = (0, 5, 10, 20, 40, 60)  # control steps back
+BUFFER_SLOTS = LATENCY_SLOTS + max(HISTORY)
+OBS_SIZE = FRAME_SIZE * len(HISTORY)
+TOWER_OBS_SIZE = TOWER_FRAME_SIZE * len(HISTORY)
 
 # How an attempt ended (catch.ts Outcome). 0 means it is still flying.
 FLYING, CAUGHT, SLID, CRUSHED, STRUCK, MOUNT, GROUND, GULF, SPLASHDOWN, LOST, TIMEOUT = range(11)
@@ -38,8 +45,8 @@ class Env(NamedTuple):
     """One environment: physics state plus what both computers have seen."""
 
     world: State
-    obs_buffer: jax.Array  # (LATENCY_SLOTS, OBS_SIZE), newest first
-    tower_buffer: jax.Array  # (LATENCY_SLOTS, TOWER_OBS_SIZE)
+    obs_buffer: jax.Array  # (BUFFER_SLOTS, FRAME_SIZE) frames as measured, newest first
+    tower_buffer: jax.Array  # (BUFFER_SLOTS, TOWER_FRAME_SIZE)
     potential: jax.Array
     outcome: jax.Array
     steps: jax.Array
@@ -196,11 +203,12 @@ def place(
     )
     world = world._replace(gps_hold=relative(world))
     k1, k2 = jax.random.split(jax.random.PRNGKey(0) if key is None else key)
-    obs = sense(world, k1)
+    buffer = jnp.tile(sense(world, k1), (BUFFER_SLOTS, 1))
+    obs = observe(buffer, jnp.zeros((), jnp.int32))
     env = Env(
         world=world,
-        obs_buffer=jnp.tile(obs, (LATENCY_SLOTS, 1)),
-        tower_buffer=jnp.tile(tower_sense(world, k2), (LATENCY_SLOTS, 1)),
+        obs_buffer=buffer,
+        tower_buffer=jnp.tile(tower_sense(world, k2), (BUFFER_SLOTS, 1)),
         potential=potential(world),
         outcome=jnp.zeros((), jnp.int32),
         steps=jnp.zeros((), jnp.int32),
@@ -209,6 +217,11 @@ def place(
 
 
 # ---------------------------------------------------------------- what the two computers see
+
+
+def observe(buffer: jax.Array, delay: jax.Array) -> jax.Array:
+    """What a pilot sees: the frames HISTORY steps apart, each `delay` steps late, newest first (catch.ts observe)."""
+    return jnp.concatenate([buffer[delay + lag] for lag in HISTORY])
 
 
 def relative(s: State) -> jax.Array:
@@ -534,7 +547,7 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     """One control step (50 ms) of a single environment, the scripted tower flying the tower. (env, obs, reward, info)"""
     s = env.world
     delay = jnp.clip(jnp.round(p_(s.params, "tower_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
-    return step_with_tower(env, action, scripted_tower(env.tower_buffer[delay]), key)
+    return step_with_tower(env, action, scripted_tower(observe(env.tower_buffer, delay)), key)
 
 
 def step_with_tower(env: Env, action: jax.Array, tower_action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, jax.Array, jax.Array]:
@@ -563,13 +576,13 @@ def step_with_tower(env: Env, action: jax.Array, tower_action: jax.Array, key: j
     tower_buffer = jnp.concatenate([tower_sense(s, k_tsense)[None], env.tower_buffer[:-1]])
     delay = jnp.clip(jnp.round(p_(prm, "sensor_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
     new_env = Env(world=s, obs_buffer=buffer, tower_buffer=tower_buffer, potential=new_potential, outcome=outcome, steps=env.steps + 1)
-    return new_env, buffer[delay], r, final_info(s)
+    return new_env, observe(buffer, delay), r, final_info(s)
 
 
 def tower_observation(env: Env) -> jax.Array:
     """What the tower's computer sees now, after its latency."""
     delay = jnp.clip(jnp.round(p_(env.world.params, "tower_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
-    return env.tower_buffer[delay]
+    return observe(env.tower_buffer, delay)
 
 
 TASK = Task(
