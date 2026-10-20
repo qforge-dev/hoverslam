@@ -56,7 +56,7 @@ class Design:
 
     seed: int
     nominal: np.ndarray  # the nominal parameter vector
-    columns: np.ndarray  # training table [parameters, 3] of (easy, lo, hi)
+    columns: np.ndarray  # training table [parameters, 3] of (easy, lo, hi): the ladder draws from it
     index: dict[str, int]  # parameter name -> position
     sample_params: Callable[[jax.Array, jax.Array, jax.Array], jax.Array]
     realistic: dict[str, tuple[float, float]]  # name -> (lo, hi), each drawn uniformly per attempt
@@ -68,6 +68,8 @@ class Design:
     sweep_levels: int = 8
     sweep_attempts: int = 100
     scenario_attempts: int = 500
+    # The table the sweeps run edge to edge across, when wider than training's: a mission's full envelope.
+    sweep_columns: np.ndarray | None = None
 
 
 def _count(n: int, scale: float) -> int:
@@ -100,8 +102,9 @@ def build_suite(d: Design, scale: float = 1.0) -> Suite:
         block = np.asarray(jax.vmap(lambda kk, dd=difficulty: d.sample_params(kk, table, jnp.float32(dd)))(jax.random.split(k, n)))
         add("ladder", f"{difficulty:g}", block, difficulty)
 
+    sweep_table = d.columns if d.sweep_columns is None else d.sweep_columns
     for name in d.sweeps:
-        lo, hi = float(d.columns[d.index[name], 1]), float(d.columns[d.index[name], 2])
+        lo, hi = float(sweep_table[d.index[name], 1]), float(sweep_table[d.index[name], 2])
         for i, value in enumerate(np.linspace(lo, hi, d.sweep_levels)):
             block = np.repeat(d.nominal[None], _count(d.sweep_attempts, scale), axis=0)
             block[:, d.index[name]] = value

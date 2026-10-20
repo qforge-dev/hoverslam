@@ -4,11 +4,17 @@ Each parameter has four values:
 
 - `nominal`: the value a scenario starts from (what the viewer shows by default),
 - `easy`: where the training curriculum starts,
-- `lo`, `hi`: the range training samples from once the curriculum is complete.
+- `lo`, `hi`: the range the world can take (the website's sliders, the exams' and the benchmark's sweeps).
+
+Training samples inside ENVELOPE where it narrows (lo, hi): the conditions a real catch would be flown in, as Falcon
+9's rocket/params.py. The tails beyond it (storms, microbursts, many engines failing, poor sensors, the strictest
+catch limits) are for testing a pilot, not for training one: a pilot pushed by the curriculum into worlds nobody
+could catch in learns nothing but failure, and two Super Heavy pilots collapsed doing so.
 
 During training a parameter is drawn as `easy + difficulty * (U(lo, hi) - easy)`, so difficulty 0 is a drop from
 about 175 m above the arms, 10 m off, in a light breeze with a little sensor noise (variety enough that a pilot learns
-to fly, not one memorised trajectory), and difficulty 1 is the full range, from 3 to 8 km up and kilometres out. The "§" in each help text is the RESEARCH.md section the nominal value comes from.
+to fly, not one memorised trajectory), and difficulty 1 is the whole envelope, from 3 to 8 km up and kilometres out.
+The "§" in each help text is the RESEARCH.md section the nominal value comes from.
 
 Every parameter any phase of the plan needs is here from the start, those of later phases marked "(Phase 2)": a
 pilot is trained against this table, and adding a parameter afterwards would mean training from scratch.
@@ -155,6 +161,28 @@ SLIDERS: tuple[int, ...] = tuple(CURRICULUM.index(slider_of(p)) for p in PARAMS)
 PACES: tuple[float, ...] = tuple({"start": 0.4}.get(name, 1.0) for name in CURRICULUM)
 
 
+# The catch envelope training stays in, where narrower than the full range: what a real catch would be flown in
+# (RESEARCH.md §6, §7, §9). SpaceX publishes no catch limits: these are estimates. Trained pilots caught 23-35% of
+# their attempts with the weather and catch sliders at 1 over the wider full ranges (catch15, 2026-10-20), so the
+# envelope is flyable. Past it a catch would be called off; the benchmark still sweeps there to measure the edges.
+ENVELOPE: dict[str, tuple[float, float]] = {
+    # Weather: no catch is flown in a storm or a microburst; wind and gusts up to about Falcon 9's 30 kt limit.
+    "wind_speed": (0, 12), "gust_strength": (0, 3), "turbulence": (0, 1), "updraft": (0, 1),
+    "microburst_chance": (0, 0), "storm": (0, 0.2),
+    # Faults: a few percent of engines failing, not half.
+    "engine_out_chance": (0, 0.1), "relight_failure": (0, 0.1), "thrust_misalignment": (0, 0.25),
+    # Hardware: its slow tails left for testing.
+    "throttle_lag": (0.2, 0.45), "ignition_delay": (1.5, 2.5), "gimbal_rate": (15, 25), "arm_close_time": (4, 8),
+    # Sensing: flight-grade navigation and the tower's own precise tracking.
+    "gps_noise": (0, 1), "velocity_noise": (0, 0.3), "attitude_noise": (0, 0.3), "sensor_latency": (0, 0.1),
+    "gps_dropout": (0, 0), "gyro_bias": (0, 0.1), "accel_bias": (0, 0.05), "actuator_noise": (0, 0.03),
+    "tower_sensor_noise": (0, 0.1), "tower_latency": (0, 0.1), "tower_actuator_noise": (0, 0.02),
+    # The catch's limits, estimates all: trained from the nominal (the strict end of the evidence) to the lenient.
+    "catch_sink_speed": (1.5, 2.5), "catch_drift_speed": (1.5, 2), "catch_tilt": (3, 5), "catch_rate": (3, 5),
+    "pin_crush_speed": (4, 6),
+}  # fmt: skip
+
+
 def vector(values: dict[str, float] | None = None, base: str = "nominal") -> np.ndarray:
     """A parameter vector from the `nominal` (or `easy`) column, with overrides."""
     out = np.array([getattr(p, base) for p in PARAMS], dtype=np.float32)
@@ -165,12 +193,14 @@ def vector(values: dict[str, float] | None = None, base: str = "nominal") -> np.
     return out
 
 
-def columns(ranges: dict[str, list[float]] | None = None, fixed: dict[str, float] | None = None) -> np.ndarray:
-    """The training table as an array [COUNT, 3] of (easy, lo, hi).
+def columns(ranges: dict[str, list[float]] | None = None, fixed: dict[str, float] | None = None, full: bool = False) -> np.ndarray:
+    """The training table as an array [COUNT, 3] of (easy, lo, hi): each parameter inside ENVELOPE, or with FULL its
+    whole range.
 
     `ranges` replaces (lo, hi) of a parameter; `fixed` pins it to one value everywhere.
     """
-    table = np.array([[p.easy, p.lo, p.hi] for p in PARAMS], dtype=np.float32)
+    bounds_of = lambda p: (p.lo, p.hi) if full else ENVELOPE.get(p.name, (p.lo, p.hi))
+    table = np.array([[p.easy, *bounds_of(p)] for p in PARAMS], dtype=np.float32)
     for name, bounds in (ranges or {}).items():
         if len(bounds) != 2 or bounds[0] > bounds[1]:
             raise ValueError(f"Range of {name!r} must be [lo, hi], got {bounds}")

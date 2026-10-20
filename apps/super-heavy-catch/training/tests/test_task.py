@@ -14,7 +14,7 @@ from hoverslam_rl import ppo
 
 from app import SCRATCH
 from catch import benchmark, env, exam, physics
-from catch.params import INDEX, PARAMS, columns, vector
+from catch.params import ENVELOPE, INDEX, PARAMS, columns, vector
 from tests.world import QUIET, SETTLED, Flight, action, aligned, over_catch, quiet, tilted_x, yawed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -276,6 +276,18 @@ def test_the_exam_flies_every_scenario_and_records_frames_in_the_simulator_s_lay
         assert f"{field}:" in src, field
     rec = exam.CatchExam().recorder(tmp_path / "run", "run", {})
     assert rec.index["frame_fields"] == list(exam.FRAME_FIELDS) and len(rec.index["scenarios"]) == len(exam.SCENARIOS)
+
+
+def test_training_stays_within_what_a_real_catch_is_flown_in():
+    train, full = columns(), columns(full=True)
+    for p in PARAMS:
+        lo, hi = train[INDEX[p.name], 1:]
+        assert p.lo <= lo <= hi <= p.hi, p.name  # within the full range
+        if p.name in ENVELOPE:  # a narrowed range still holds where the curriculum starts and the nominal world
+            assert lo - 1e-6 <= p.easy <= hi + 1e-6 and lo - 1e-6 <= p.nominal <= hi + 1e-6, p.name
+    for name in ("microburst_chance", "gps_dropout"):
+        assert train[INDEX[name], 2] == 0  # never in training, only in tests
+    assert train[INDEX["wind_speed"], 2] < full[INDEX["wind_speed"], 2]
 
 
 def test_the_benchmark_suite_has_its_four_parts_and_never_changes():

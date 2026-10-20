@@ -69,6 +69,7 @@ def design() -> bench.Design:
         seed=SEED,
         nominal=vector(),
         columns=columns(),
+        sweep_columns=columns(full=True),
         index=INDEX,
         sample_params=E.sample_params,
         realistic=REALISTIC,
