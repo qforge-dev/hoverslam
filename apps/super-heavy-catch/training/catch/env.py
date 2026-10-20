@@ -335,6 +335,13 @@ def roll_error(s: State) -> jax.Array:
     return jnp.arccos(jnp.clip(across, 0.0, 1.0))
 
 
+def upright_relative(s: State) -> jax.Array:
+    """Where the pins' midpoint would be relative to the catch point if the booster stood upright on its base. The
+    shaping measures the approach by this: the pins sit 62.5 m up the booster, and leaning would move them across in
+    an instant; the catch itself is judged by the real pins."""
+    return s.pos + jnp.array([0.0, 0.0, ph.PIN_HEIGHT]) - ph.catch_point(s.carriage)
+
+
 def profile_error(s: State, target_rel: jax.Array, height: jax.Array, go: jax.Array) -> jax.Array:
     """(sideways, vertical) error from the approach the real catches fly: a hover-slam down to 30 m above the rails,
     then a slow final descent (0.8 m/s at the rails, 5.3 m/s at 30 m), closing on the target sideways meanwhile."""
@@ -359,7 +366,7 @@ def potential(s: State) -> jax.Array:
     touchdown on the water offshore instead.
     """
     go = s.go > 0
-    rel = relative(s)
+    rel = upright_relative(s)
     across = rel[0] * ph.TOWER_V[0] + rel[1] * ph.TOWER_V[1]
     along = rel[0] * ph.TOWER_U[0] + rel[1] * ph.TOWER_U[1]
     abort_rel = s.pos[:2] - jnp.array(ABORT_XY)
@@ -393,7 +400,7 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     # ahead prefer an attempt to hovering out the clock. Waiting in the catch zone, below 25 m, is free only until the
     # arms have closed; then the booster must settle onto the rails, as the real ones do.
     go_ = s.go > 0
-    rel_ = relative(s)
+    rel_ = upright_relative(s)
     height_ = jnp.where(go_, jnp.maximum(rel_[2], 0.0), jnp.maximum(s.pos[2] + ph.GROUND_ELEVATION, 0.0))
     target_ = jnp.where(go_, rel_[:2], s.pos[:2] - jnp.array(ABORT_XY))
     err = profile_error(s, target_, height_, go_)
@@ -411,13 +418,14 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     caught = go & (outcome == CAUGHT)
     splashed = ~go & (outcome == SPLASHDOWN)
     # Failures cost more the faster they happen, and losing control or hovering until the clock runs out cost most:
-    # neither may ever look like a cheap way out of an attempt. Every other failure earns some of its cost back the
-    # nearer to the catch point it ended, so failing at the arms beats failing anywhere else and the pilot keeps
-    # coming back to them; the pins reaching the rails gently but out of the catch's limits earns more: it was nearly
-    # a catch.
+    # neither may ever look like a cheap way out of an attempt. A failure right at the catch (onto the rails, or
+    # through the arms onto the mount below them) earns some of its cost back the nearer to the catch point it ended,
+    # so the pilot keeps coming back to the arms, and the tower 30 m away earns nothing; the pins reaching the rails
+    # gently but out of the catch's limits earns more: it was nearly a catch.
     worst = (outcome == TIMEOUT) | (outcome == LOST)
     cost = 10.0 + jnp.minimum(speed, 40.0) / 4 + jnp.where(worst, 10.0, 0.0)
-    near_catch = jnp.where(go & ~worst, 4 * jnp.exp(-jnp.hypot(rel[0], rel[1]) / 10) * jnp.exp(-jnp.maximum(rel[2], 0.0) / 30), 0.0)
+    at_catch = (outcome == SLID) | (outcome == CRUSHED) | (outcome == MOUNT)
+    near_catch = jnp.where(go & at_catch, 4 * jnp.exp(-jnp.hypot(rel[0], rel[1]) / 10) * jnp.exp(-jnp.maximum(rel[2], 0.0) / 30), 0.0)
     nearly = near_catch + jnp.where(outcome == SLID, 3 * jnp.exp(-sink / 1.5), 0.0)
     failed = (outcome != FLYING) & ~caught & ~splashed
     return r + jnp.where(caught, catch_bonus, 0.0) + jnp.where(splashed, splash_bonus, 0.0) + jnp.where(failed, nearly - cost, 0.0)

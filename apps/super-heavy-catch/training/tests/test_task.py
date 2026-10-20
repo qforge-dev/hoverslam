@@ -226,3 +226,18 @@ def test_a_plain_autopilot_catches_a_booster_dropped_above_the_arms():
         if int(e.outcome):
             break
     assert int(e.outcome) == env.CAUGHT, env.OUTCOMES[int(e.outcome)]
+
+
+def test_leaning_the_pins_over_the_catch_point_earns_nothing():
+    """The pins sit 62.5 m up: leaning 9° would put them 10 m across at once. The shaping measures the approach as if
+    the booster stood upright, so only flying there counts."""
+    P = jnp.asarray(vector(QUIET))
+    at = lambda **kw: float(env.place(P, **kw)[0].potential)
+    base = over_catch(60, 0.0, 10.0)
+    lean = math.asin(10 / physics.PIN_HEIGHT)  # tipped towards the tower: the pins come over the catch point
+    u = physics.TOWER_U
+    axis = (u[1], -u[0], 0.0)  # turning about this axis tips the top towards -u
+    q = [math.cos(lean / 2), math.sin(lean / 2) * axis[0], math.sin(lean / 2) * axis[1], 0.0]
+    leaning = env.place(P, pos=base, vel=(0, 0, -5), quat=physics.quat_mul(jnp.array(q), jnp.array(aligned())))[0]
+    assert abs(float(env.relative(leaning.world)[0])) < abs(float(env.upright_relative(leaning.world)[0]))  # pins moved
+    assert at(pos=base, vel=(0, 0, -5), quat=aligned()) > float(leaning.potential)
