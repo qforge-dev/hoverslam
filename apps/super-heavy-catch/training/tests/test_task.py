@@ -241,3 +241,11 @@ def test_leaning_the_pins_over_the_catch_point_earns_nothing():
     leaning = env.place(P, pos=base, vel=(0, 0, -5), quat=physics.quat_mul(jnp.array(q), jnp.array(aligned())))[0]
     assert abs(float(env.relative(leaning.world)[0])) < abs(float(env.upright_relative(leaning.world)[0]))  # pins moved
     assert at(pos=base, vel=(0, 0, -5), quat=aligned()) > float(leaning.potential)
+
+
+def test_closing_on_the_tower_is_discouraged():
+    """The top of a booster drifting or leaning towards the tower meets it first; the shaping keeps it clear."""
+    P = jnp.asarray(vector(QUIET))
+    at = lambda along: float(env.place(P, pos=over_catch(40, 0.0, along), vel=(0, 0, -3), quat=aligned())[0].potential)
+    assert at(0.0) > at(-8.0) > at(-14.0)
+    assert float(env.tower_clearance(env.place(P, pos=over_catch(0), vel=(0, 0, 0), quat=aligned())[0].world)) > 15

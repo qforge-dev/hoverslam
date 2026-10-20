@@ -342,6 +342,14 @@ def upright_relative(s: State) -> jax.Array:
     return s.pos + jnp.array([0.0, 0.0, ph.PIN_HEIGHT]) - ph.catch_point(s.carriage)
 
 
+def tower_clearance(s: State) -> jax.Array:
+    """How far the top of the booster, fins included, is from the tower's steel, sideways: the part of a booster that
+    meets the tower first when it drifts or leans towards it."""
+    top = ph.body_point(s, [0.0, 0.0, ph.LENGTH])
+    a, b, _ = ph.local(top)
+    return jnp.maximum(jnp.abs(a), jnp.abs(b)) - ph.TOWER_HALF_WIDTH - (ph.RADIUS + ph.FIN_SPAN)
+
+
 def profile_error(s: State, target_rel: jax.Array, height: jax.Array, go: jax.Array) -> jax.Array:
     """(sideways, vertical) error from the approach the real catches fly: a hover-slam down to 30 m above the rails,
     then a slow final descent (0.8 m/s at the rails, 5.3 m/s at 30 m), closing on the target sideways meanwhile."""
@@ -381,7 +389,10 @@ def potential(s: State) -> jax.Array:
     # The arms close only around a booster waiting in the catch zone, in 4 to 10 s: holding it there until they have is
     # progress, worth more than the time and propellant it costs.
     embraced = jnp.where(go, 3.0 * (1 - 0.5 * (s.arm_open[0] + s.arm_open[1])), 0.0)
-    return embraced - (dist / 100 + v_err + near * tilt / 0.6 + jnp.linalg.norm(s.omega) * 0.5 + jnp.sqrt(height) / 5 + roll + precise)
+    # Keep clear of the tower: a 69 m booster leaning a few degrees towards it closes metres of clearance at its top.
+    keep_out = 3 * jnp.exp(-jnp.maximum(tower_clearance(s), 0.0) / 5)
+    upright = near * tilt / 0.2
+    return embraced - (dist / 100 + v_err + upright + jnp.linalg.norm(s.omega) * 0.5 + jnp.sqrt(height) / 5 + roll + precise + keep_out)
 
 
 def final_info(s: State) -> jax.Array:
