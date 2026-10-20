@@ -45,7 +45,7 @@ WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full le
 HYPER_DEFAULTS = {
     "learning_rate": 3e-4,
     "entropy": 1e-3,
-    "gamma": 0.995,
+    "gamma": E.GAMMA,  # the shaping in env.step is built for this discount
     "curriculum_threshold": 0.5,
     "curriculum_step": 0.01,
     "lr_decay": 1.0,
@@ -265,8 +265,10 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
             jnp.abs(ratio - 1).mean(),
         )
 
-    def iteration(ts: TrainState, hyper: Hyper, progress: jax.Array):
-        """One rollout and update; `progress` (0..1) is how far through its budget the run is."""
+    def iteration(ts: TrainState, hyper: Hyper, progress: jax.Array, train_actor: jax.Array):
+        """One rollout and update; `progress` (0..1) is how far through its budget the run is. With `train_actor`
+        false only the critic learns: a continued model's critic first re-learns its values under a new reward
+        or discount, so its misjudgements don't knock the pilot off what it can already do."""
         # A cosine from the full learning rate down to lr_decay of it at the end of the run.
         schedule = hyper.lr_decay + (1 - hyper.lr_decay) * 0.5 * (1 + jnp.cos(jnp.pi * jnp.clip(progress, 0.0, 1.0)))
         ts, (tr, (done, outcome, ep_return, info, raw_obs)) = jax.lax.scan(rollout_step, ts, None, cfg.rollout)
@@ -284,6 +286,8 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
                 params, opt_state = carry
                 mb = jax.tree.map(lambda x: x[idx], flat)
                 grads, aux = jax.grad(loss_fn, has_aux=True)(params, mb, hyper.entropy)
+                on = train_actor.astype(jnp.float32)
+                grads = {**grads, "actor": jax.tree.map(lambda g: g * on, grads["actor"]), "log_std": grads["log_std"] * on}
                 updates, opt_state = optimizer.update(grads, opt_state, params)
                 # Ramp the step size up over the first updates: a fresh Adam state takes full-size steps at
                 # once, which knocks a trained network (a continued model) off its peak.
@@ -338,4 +342,4 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
         )
         return ts, metrics
 
-    return jax.jit(jax.vmap(iteration, in_axes=(0, 0, None)))
+    return jax.jit(jax.vmap(iteration, in_axes=(0, 0, None, None)))

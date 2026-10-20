@@ -235,7 +235,7 @@ def test_the_learning_rate_eases_down_over_the_run_when_asked():
     hyper = ppo.hyper_stack([{"learning_rate": 3e-4}, {"learning_rate": 3e-4, "lr_decay": 0.1}])
 
     def rate(progress: float) -> np.ndarray:
-        return np.asarray(iteration(ts, hyper, jnp.float32(progress))[1]["learning_rate"])
+        return np.asarray(iteration(ts, hyper, jnp.float32(progress), jnp.bool_(True))[1]["learning_rate"])
 
     assert rate(0.0) == pytest.approx([3e-4, 3e-4])
     assert rate(0.5) == pytest.approx([3e-4, 3e-4 * 0.55])
