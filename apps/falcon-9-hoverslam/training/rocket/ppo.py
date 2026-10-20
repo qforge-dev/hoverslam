@@ -100,10 +100,11 @@ def policy_mean(params: Params, obs: jax.Array) -> jax.Array:
     return mlp(params["actor"], obs)
 
 
-# The exploration noise is kept between 1% and half of the action range (actions are clipped to ±1). Unbounded, an
-# action the reward barely depends on let the entropy bonus grow its noise without limit: scratch6 reached a mean
+# The exploration noise is kept between 5% and half of the action range (actions are clipped to ±1). Unbounded above,
+# an action the reward barely depends on let the entropy bonus grow its noise without limit: scratch6 reached a mean
 # std of 1e8, the pilot learned to fly on saturated random actions, and its noise-free exams collapsed (74% to 2%).
-LOG_STD_RANGE = (-4.6, -0.69)
+# Below, too little noise lets an update's probability ratios overflow (a Super Heavy pilot's NaN; packages/rl).
+LOG_STD_RANGE = (-3.0, -0.69)
 
 
 def log_std_of(params: Params) -> jax.Array:
