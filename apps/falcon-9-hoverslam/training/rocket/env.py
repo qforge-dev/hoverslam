@@ -336,28 +336,22 @@ def sense(s: State, key: jax.Array) -> jax.Array:
 
 # ---------------------------------------------------------------- reward
 #
-# What counts is how an attempt ends (`ending`) and what it spends on the way: propellant, cold gas and time.
-# On top of that, potential-based shaping guides the pilot every step without changing which behaviour is best:
-# each step adds GAMMA * potential(next) - potential(now), with the potential of a finished attempt taken as 0,
-# so over a whole attempt the shaping sums (discounted) to -potential(start) whatever the pilot does. It can't be
-# farmed by hovering, nor can it make giving up early or dragging an attempt out pay.
+# Only how an attempt ends counts (`ending`), and every step costs nothing: with any cost per step or per kilogram,
+# a pilot that judges a landing unlikely learns to give up early, since a short failure then scores better than a
+# long attempt that nearly made it. Propellant still matters, through what the landing earns for what is left.
+# On top of the ending, potential-based shaping guides the pilot every step without changing which behaviour is
+# best: each step adds potential(next) - potential(now), with the potential of a finished attempt taken as 0, so
+# over a whole attempt the shaping sums to -potential(start) whatever the pilot does. Nothing is discounted within
+# an attempt (GAMMA = 1; attempts end within MAX_TIME, and the pilot sees the clock), so an ending is worth the same
+# whenever it comes: neither waiting out the clock nor giving up early can pay.
 
-# The discount the shaping is built for, and PPO's default gamma (a test keeps the two equal): a horizon of about
-# 2000 steps (100 s), longer than any attempt, so the ending still counts when the pilot commits to a divert 20-30 s
-# before touchdown (0.9995^400 = 0.82).
-GAMMA = 0.9995
+# PPO's default discount (a test keeps the two equal): the shaping above is exact for it.
+GAMMA = 1.0
 
 LANDING_REWARD = 20.0  # a landing, before the extras for precision, softness and propellant left (up to +10)
 FAILURE_REWARD = -10.0  # any failed ending, up to FAILURE_CREDIT better the closer and slower it ended
 FAILURE_CREDIT = 6.0
 WORST_REWARD = -12.0  # losing control, or hovering until the clock runs out: never better than trying to land
-
-FUEL_COST = 0.2 / 1000.0  # per kg of propellant burned
-RCS_COST = 0.002  # per step, per unit of cold gas command
-# Per step (0.16 per second). Discounting makes a later penalty smaller, so putting off a failure saves
-# (1 - GAMMA) * |its penalty| a step; the time cost must outweigh that, or hovering until the clock runs out would
-# beat trying (a test checks TIME_COST > (1 - GAMMA) * |WORST_REWARD|).
-TIME_COST = 0.008
 
 # How fast the booster may still be closing on the deck sideways, m/s, at a given distance: as if braking at
 # DIVERT_ACCEL, so it heads for the ship briskly when far out and arrives with nothing left.
@@ -503,7 +497,6 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     finished = outcome != FLYING
     # Shaping: a finished attempt's potential is 0, so the shaping of a whole attempt is -potential(start).
     reward = GAMMA * jnp.where(finished, 0.0, new_potential) - env.potential
-    reward = reward - FUEL_COST * s.fuel_used - RCS_COST * jnp.sum(jnp.abs(cmd.rcs)) - TIME_COST
     miss = jnp.linalg.norm((s.pos - deck.centre)[:2])
     fuel_left = s.fuel / jnp.maximum(p_(prm, "fuel_mass"), 1.0)
     speed = jnp.maximum(s.impact, jnp.linalg.norm(s.vel - deck.velocity))

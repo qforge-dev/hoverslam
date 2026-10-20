@@ -1,5 +1,5 @@
 """The reward: every landing beats every failure, nearly making it beats never coming close, nothing can be farmed,
-putting off a failure never pays, and the shaping sums to the same whatever the pilot does."""
+neither giving up early nor waiting out the clock pays, and the shaping sums to the same whatever the pilot does."""
 
 import itertools
 
@@ -60,11 +60,20 @@ def test_flying_on_is_no_ending():
     assert worth(env.FLYING, 10, 10, 10, 1) == 0.0
 
 
-def test_putting_off_a_failure_never_pays():
-    # Discounting shrinks a later penalty by (1 - gamma) of it a step; the time cost must outweigh that.
-    assert env.TIME_COST > (1 - env.GAMMA) * abs(env.WORST_REWARD)
-    # And a landing loses more by waiting than it could ever gain.
-    assert (1 - env.GAMMA) * env.LANDING_REWARD + env.TIME_COST > 0
+def test_an_ending_is_worth_the_same_whenever_it_comes():
+    # Nothing is discounted within an attempt, so neither putting off a failure nor ending it early changes its
+    # worth: waiting out the clock can't pay, and a long attempt that nearly made it is never worth less than a
+    # short one that gave up.
+    assert env.GAMMA == 1.0
+
+
+@pytest.mark.parametrize("outcome", FAILURES)
+def test_trying_and_nearly_making_it_always_beats_giving_up(outcome):
+    """Giving up: falling into the sea far off and fast. Trying: ending anywhere nearer or slower. With no cost per
+    step or per kilogram, trying can only score the same or better, whatever the odds of landing."""
+    gave_up = worth(env.SPLASHED, miss=300, speed=165, impact=0)
+    for m, s in itertools.product(GRID_MISS[GRID_MISS <= 300], GRID_SPEED[GRID_SPEED <= 165]):
+        assert worth(outcome, m, s, s) >= gave_up
 
 
 def test_ppo_discounts_with_the_gamma_the_shaping_is_built_for():
@@ -87,40 +96,37 @@ def test_the_potential_is_bounded():
 
 
 def test_the_shaping_adds_up_to_minus_the_starting_potential_whatever_happens():
-    """Free fall with the engine off and no cold gas: each step's reward is shaping - time cost, plus the ending on
-    the last. The shaping is gamma * potential(next) - potential(now), 0 for a finished attempt's potential, so its
-    discounted sum over the attempt is exactly -potential(start)."""
+    """Free fall with the engine off: each step's reward is the shaping alone, plus the ending on the last (no cost
+    per step, per kilogram or per thruster command). The shaping is potential(next) - potential(now), 0 for a
+    finished attempt's potential, so over the attempt it sums to exactly -potential(start)."""
     prm = quiet()
     e, _ = env.place(
         prm, pos=jnp.array([120.0, 0.0, 1500.0]), vel=jnp.array([0.0, 0.0, -150.0]), quat=jnp.array(UPRIGHT)
     )
     start = float(e.potential)
-    act = action(engine=-1, legs=-1)
+    act = action(engine=-1, legs=-1, rcs=(0.5, -0.5, 0.2))
     total, t = 0.0, 0
     while int(e.outcome) == env.FLYING:
         before = float(e.potential)
         e, _, r, _ = env.step(e, act, jax.random.PRNGKey(t))
         s = e.world
         if int(e.outcome) == env.FLYING:
-            assert float(r) + env.TIME_COST == pytest.approx(env.GAMMA * float(e.potential) - before, abs=1e-4)
-            shaping = float(r) + env.TIME_COST
+            assert float(r) == pytest.approx(float(e.potential) - before, abs=1e-4)
+            shaping = float(r)
         else:
             deck = physics.deck_at(s.t, s)
             miss = jnp.linalg.norm((s.pos - deck.centre)[:2])
             speed = jnp.maximum(s.impact, jnp.linalg.norm(s.vel - deck.velocity))
             fuel = s.fuel / s.params[env.INDEX["fuel_mass"]]
-            shaping = float(r) + env.TIME_COST - float(env.ending(e.outcome, miss, speed, s.impact, fuel))
+            shaping = float(r) - float(env.ending(e.outcome, miss, speed, s.impact, fuel))
             assert shaping == pytest.approx(-before, abs=1e-4)
-        total += env.GAMMA**t * shaping
+        total += shaping
         t += 1
         assert t < 2000, "the free fall should end"
     assert total == pytest.approx(-start, abs=1e-2)
 
 
 def test_hovering_never_beats_trying_whatever_the_odds():
-    """Hovering until the clock runs out is worth less, discounted, than failing at once at any distance and speed:
-    so the pilot never learns to wait out the clock when it expects to fail."""
-    steps = round(physics.MAX_TIME / physics.CONTROL_DT)
-    hover = sum(-env.TIME_COST * env.GAMMA**t for t in range(steps)) + env.WORST_REWARD * env.GAMMA**steps
-    fail_now = min(failures())
-    assert hover < fail_now
+    """Hovering until the clock runs out ends as the worst there is, worse than failing at once at any distance and
+    speed: so the pilot never learns to wait out the clock when it expects to fail."""
+    assert worth(env.TIMEOUT) < min(failures())

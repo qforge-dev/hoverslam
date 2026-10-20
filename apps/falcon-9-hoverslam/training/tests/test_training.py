@@ -168,3 +168,37 @@ def test_each_dial_moves_only_on_its_own_probes():
     assert new[1] == pytest.approx(0.49)  # weather: 20 of 500 landed, down half a step
     assert new[2:] == pytest.approx(0.5)  # nobody probed the rest: unchanged
     assert np.asarray(counts)[:2] == pytest.approx(0)  # judged, so counting starts over
+
+
+def test_the_start_dial_leads_the_others():
+    """No other dial may run more than DIAL_LEAD ahead of the start dial, however well its probes do."""
+    groups = len(env.CURRICULUM)
+    start = env.CURRICULUM.index("start")
+    levels = jnp.full(groups, 0.3).at[start].set(0.1)
+    probes = jnp.zeros((groups, 2)).at[:, 0].set(ppo.PROBE_ATTEMPTS)
+    probes = probes.at[:, 1].set(ppo.PROBE_ATTEMPTS)  # every probe landed: every dial would step up
+    new, _ = ppo.update_dials(
+        levels,
+        probes,
+        jnp.zeros(1, bool),
+        jnp.zeros(1, jnp.int32),
+        jnp.full(1, -1),
+        jnp.float32(0.3),
+        jnp.float32(0.02),
+    )
+    new = np.asarray(new)
+    assert new[start] == pytest.approx(0.12)
+    others = np.arange(groups) != start
+    assert np.all(new[others] <= 0.12 + ppo.DIAL_LEAD + 1e-6)
+    assert np.all(new[others] == pytest.approx(0.32))  # 0.3 + a step, still within the lead
+    high = jnp.full(groups, 0.9).at[start].set(0.1)
+    capped, _ = ppo.update_dials(
+        high,
+        jnp.zeros((groups, 2)),
+        jnp.zeros(1, bool),
+        jnp.zeros(1, jnp.int32),
+        jnp.full(1, -1),
+        jnp.float32(0.3),
+        jnp.float32(0.02),
+    )
+    assert np.asarray(capped)[others] == pytest.approx(0.1 + ppo.DIAL_LEAD)

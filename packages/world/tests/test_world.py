@@ -77,7 +77,8 @@ def test_grid_fin_lift_is_linear_up_to_the_stall_then_drops():
 def test_the_slender_body_side_load_is_jorgensens():
     # A 69 m, 9 m booster falling at 80 m/s through 5 m/s of crossflow, not turning, centre of mass on the axis.
     v = jnp.array([5.0, 0.0, -80.0])
-    force, torque = aero.slender_body(v, jnp.zeros(3), 1.2, 340.0, 0.0, 20.0, jnp.zeros(2), 69.0, 9.0, math.pi * 4.5**2, 0.64, 1.2)
+    air, sound, axial, h = (jnp.asarray(x) for x in (1.2, 340.0, 0.0, 20.0))
+    force, torque = aero.slender_body(v, jnp.zeros(3), air, sound, axial, h, jnp.zeros(2), 69.0, 9.0, math.pi * 4.5**2, 0.64, 1.2)
     speed = math.hypot(5, 80)
     alpha = math.asin(5 / speed)
     q = 0.5 * 1.2 * speed**2
