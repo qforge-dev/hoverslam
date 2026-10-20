@@ -34,9 +34,9 @@ class Param:
 # fmt: off
 PARAMS: tuple[Param, ...] = (
     # Planet
-    Param('gravity', 'planet', 'm/s²', 9.81, 9.81, 9.81, 9.81, "Surface gravity"),
-    Param('air_density', 'planet', 'kg/m³', 1.18, 1.18, 1.1, 1.25, "Air density at sea level: warm, humid Gulf coast air (§7)"),
-    Param('scale_height', 'planet', 'm', 8500, 8500, 7500, 9500, "How fast the air thins with altitude"),
+    Param('gravity', 'planet', 'm/s²', 9.81, 9.81, 9.81, 9.81, "Surface gravity: Earth's, fixed (§7)"),
+    Param('air_density', 'planet', 'kg/m³', 1.18, 1.18, 1.13, 1.27, "Air density at the ground: Starbase from a humid 35 °C day to a 5 °C morning (§7)"),
+    Param('scale_height', 'planet', 'm', 8650, 8650, 8100, 9000, "How fast the air thins with altitude: R T / g from 5 to 35 °C (§7)"),
     # Wind
     Param('wind_speed', 'wind', 'm/s', 5, 2, 0, 15, "Mean wind 10 m above the ground: the onshore sea breeze (§7)"),
     Param('wind_direction', 'wind', 'deg', 135, 135, 0, 360, "Where the wind blows towards, from east anticlockwise: 135 is from the south-east (§7)"),

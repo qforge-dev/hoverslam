@@ -7,7 +7,7 @@
   "easy": 9.81,
   "lo": 9.81,
   "hi": 9.81,
-  "help": "Surface gravity"
+  "help": "Surface gravity: Earth's, fixed (§7)"
  },
  {
   "name": "air_density",
@@ -15,19 +15,19 @@
   "unit": "kg/m³",
   "nominal": 1.18,
   "easy": 1.18,
-  "lo": 1.1,
-  "hi": 1.25,
-  "help": "Air density at sea level: warm, humid Gulf coast air (§7)"
+  "lo": 1.13,
+  "hi": 1.27,
+  "help": "Air density at the ground: Starbase from a humid 35 °C day to a 5 °C morning (§7)"
  },
  {
   "name": "scale_height",
   "group": "planet",
   "unit": "m",
-  "nominal": 8500,
-  "easy": 8500,
-  "lo": 7500,
-  "hi": 9500,
-  "help": "How fast the air thins with altitude"
+  "nominal": 8650,
+  "easy": 8650,
+  "lo": 8100,
+  "hi": 9000,
+  "help": "How fast the air thins with altitude: R T / g from 5 to 35 °C (§7)"
  },
  {
   "name": "wind_speed",

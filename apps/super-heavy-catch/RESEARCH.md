@@ -323,7 +323,11 @@ piece reportedly says "four"; every other source says three.
 **How the simulator uses these:**
 - **Wind:** `wind_speed` 5 m/s blowing towards 135° (from the south-east), randomised over 0–15 m/s, about the
   Falcon 9 limit.
-- **Air density:** `air_density` 1.18 kg/m³, which is dry air at 23 °C, less a little for humidity.
+- **Earth only:** gravity is fixed at 9.81 m/s², and the air's ranges are those of Starbase itself, from a 5 °C
+  winter morning to a humid 35 °C summer day at about 1,013 hPa. No other planet's values are trained on.
+- **Air density:** `air_density` 1.18 kg/m³, which is dry air at 23 °C, less a little for humidity; 1.13–1.27
+  across that range (1.15 dry at 35 °C, less about 1.5% for humidity; 1.27 at 5 °C).
+- **Scale height:** `scale_height` 8,650 m, R T / g at 23 °C; 8,100–9,000 m across that range.
 - **Storms:** catches are not flown in storms, so `microburst_chance` is 0 nominally (up to 0.1).
 
 ## 8. The tower and its arms (Pad 1)
