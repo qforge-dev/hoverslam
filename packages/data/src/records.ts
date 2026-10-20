@@ -18,6 +18,11 @@ export interface ExamRecord {
   /** Recorded flights: [scenarios, attempts, frames, fields]. */
   readonly shape: readonly [number, number, number, number];
   readonly stats: Readonly<Record<string, ScenarioStats>>;
+  /**
+   * How all of training's flights up to this checkpoint ended, from the rates training logged as it went:
+   * `flights`, and a count per outcome name. Estimated to within a fraction of a percent; absent on older runs.
+   */
+  readonly totals?: Readonly<Record<string, number>>;
 }
 
 export interface ScenarioRecord {

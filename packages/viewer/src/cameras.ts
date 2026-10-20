@@ -47,6 +47,13 @@ export interface CameraSubject {
   shake(): number;
 }
 
+/**
+ * The auto-cut's shots: the swarm, a chase of the vehicle, a wide long-lens shot from the water that keeps the
+ * vehicle and the site in frame together, an aerial shot from high and far off (a helicopter's view, drifting
+ * slowly around the site), the bird's-eye view, and the camera on the deck.
+ */
+type Shot = "swarm" | "chase" | "wide" | "aerial" | "bird" | "deck";
+
 // The default follow shot: 110 m to the side and slightly below the booster, so it stands against the sky.
 const DEFAULT_OFFSET = new THREE.Spherical(110, THREE.MathUtils.degToRad(97), Math.PI / 4);
 // The default swarm shot: low on the water, about 480 m off the site's quarter.
@@ -70,6 +77,23 @@ export class CameraDirector {
   private readonly aim = new THREE.Vector3();
   private readonly birdSpot = new THREE.Vector3();
   private readonly zoom: Record<"site" | "far" | "bird", number> = { site: 1, far: 1, bird: 1 };
+  /** Auto-cut: the camera cuts between views by itself, like a broadcast; null when off. */
+  private auto: {
+    shot: Shot;
+    since: number;
+    /** Where the auto-cut is in the vehicle's story. */
+    phase: "falling" | "final" | "landed";
+    landedAt: number;
+    still: number;
+    turn: number;
+    /** The user's own settings, given back when the auto-cut ends. */
+    saved: { swarmShot: boolean; orbit: THREE.Vector3 };
+  } | null = null;
+  private readonly lastVehicle = new THREE.Vector3();
+  /** The slow push-in the auto-cut gives its held shots. */
+  private push = 1;
+  /** The aerial shot's bearing around the site, drifting. */
+  private aerialBearing = 0;
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
@@ -104,6 +128,102 @@ export class CameraDirector {
     this.wireFly();
     this.wireSwarm();
     this.wireSite();
+  }
+
+  /**
+   * Cut between the views by itself (while recording a video), like a broadcast director following the vehicle's
+   * story in wide shots, so the other attempts stay in the background: the swarm falling, one chase into the
+   * landing burn, then a wide long lens on the vehicle and the site together through the touchdown (never cut
+   * away from), a bird's-eye reveal, and slow wide shots of the vehicle standing there.
+   */
+  setAutoCut(on: boolean): void {
+    if (on) {
+      this.auto = {
+        shot: "swarm",
+        since: performance.now(),
+        phase: "falling",
+        landedAt: 0,
+        still: 0,
+        turn: 0,
+        saved: { swarmShot: this.swarmShot, orbit: this.orbitOffset.clone() },
+      };
+      this.subject.vehicle(this.lastVehicle);
+      this.cut("swarm");
+    } else if (this.auto) {
+      const { saved } = this.auto;
+      this.auto = null;
+      this.push = 1;
+      this.swarmShot = saved.swarmShot;
+      this.orbitOffset.copy(saved.orbit);
+      this.set(this.mode === "free" ? "free" : "drone", true);
+    }
+  }
+
+  private cut(shot: Shot): void {
+    const auto = this.auto;
+    if (!auto) return;
+    auto.shot = shot;
+    auto.since = performance.now();
+    auto.turn += 1;
+    if (shot === "swarm" || shot === "chase") {
+      this.swarmShot = shot === "swarm";
+      if (shot === "chase") {
+        // In flight, a little below the vehicle at a distance, so it stands against the sky with its plume; once
+        // it stands on the deck, a drone circling it from a little above. Orbiting slowly from the first frame.
+        const landed = auto.phase === "landed";
+        this.orbitOffset.setFromSpherical(
+          new THREE.Spherical(landed ? 120 : 160, THREE.MathUtils.degToRad(landed ? 78 : 97), Math.PI / 4 + auto.turn * 1.9),
+        );
+        this.lastUserMove = 0;
+      }
+      this.set("drone", true);
+    } else {
+      if (shot === "aerial") this.aerialBearing = Math.atan2(260, -320) + (auto.turn % 2 ? 0.9 : -0.6);
+      this.set(shot === "wide" ? "far" : shot === "aerial" ? "bird" : shot === "deck" ? "site" : shot);
+    }
+  }
+
+  private updateAutoCut(dt: number): void {
+    const auto = this.auto;
+    if (!auto) return;
+    const now = performance.now();
+    const held = now - auto.since;
+    const vehicle = this.subject.vehicle(this.tmp);
+    const speed = dt > 0 ? vehicle.distanceTo(this.lastVehicle) / dt : 0;
+    this.lastVehicle.copy(vehicle);
+    const height = vehicle.y - this.subject.site(new THREE.Vector3()).y;
+    // A slow push-in over each held shot.
+    this.push = 1.1 - 0.18 * Math.min(held / 7000, 1);
+
+    auto.still = speed < 0.8 && height < 120 ? auto.still + dt : 0;
+    if (auto.phase !== "landed" && auto.still > 0.6) {
+      auto.phase = "landed";
+      auto.landedAt = now;
+    }
+    if (auto.phase === "falling") {
+      // The swarm while everything is high, one chase into the landing burn, the wide shot from the water as it
+      // comes down, then the aerial for the final approach.
+      if (height < 260) {
+        auto.phase = "final";
+        return this.cut("aerial");
+      }
+      if (auto.shot === "swarm" && ((height < 1150 && held > 2500) || held > 6000)) return this.cut("chase");
+      if (auto.shot === "chase" && held > 3800 && height < 700) this.cut("wide");
+      return;
+    }
+    if (auto.phase === "final") {
+      // Held through the touchdown; a vehicle that never lands lets the story move on after a while.
+      if (held > 14000) auto.phase = "landed";
+      return;
+    }
+    // Landed: let it sink in, then the deck camera and a drone on it standing there, between slow wide shots.
+    if (auto.landedAt && now - auto.landedAt < 3500) return;
+    const next: Shot[] = ["deck", "chase", "wide", "aerial", "bird"];
+    if (auto.shot === "aerial" && auto.turn <= 5) return this.cut("deck");
+    if (held > (auto.shot === "deck" || auto.shot === "chase" ? 4500 : 5500)) {
+      const at = next.indexOf(auto.shot);
+      this.cut(next[(at + 1) % next.length] ?? "wide");
+    }
   }
 
   /** The label a view goes by, for the help card and the buttons. */
@@ -304,10 +424,16 @@ export class CameraDirector {
   private updateSite(dt: number, spot: SiteCamera, zoom: number): void {
     const { camera } = this;
     camera.position.copy(this.subject.site(this.tmp)).add(new THREE.Vector3(...spot.offset));
-    this.aim.lerp(this.subject.vehicle(this.tmp), 1 - Math.exp(-dt * 2.5));
+    // The auto-cut's wide shot keeps the vehicle and the site in frame together, aiming between them.
+    const wide = this.auto?.shot === "wide";
+    const vehicle = this.subject.vehicle(new THREE.Vector3());
+    const site = this.subject.site(new THREE.Vector3());
+    const target = wide ? vehicle.clone().lerp(site, 0.35) : vehicle;
+    this.aim.lerp(target, 1 - Math.exp(-dt * 2.5));
     camera.lookAt(this.aim);
     const distance = Math.max(camera.position.distanceTo(this.aim), 1);
-    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan((spot.frame * zoom) / 2 / distance)), 4, 70);
+    const frame = (wide ? Math.max(vehicle.distanceTo(site) * 1.5 + 160, 280) : spot.frame) * zoom * this.push;
+    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(frame / 2 / distance)), 4, 70);
     this.addShake();
   }
 
@@ -316,6 +442,7 @@ export class CameraDirector {
    * final approach and the touchdown fill the frame. A slight tilt keeps "up" on screen steady.
    */
   private updateBird(dt: number): void {
+    if (this.auto?.shot === "aerial") return this.updateAerial(dt);
     const { camera } = this;
     const site = this.subject.site(new THREE.Vector3());
     const vehicle = this.subject.vehicle(this.tmp);
@@ -327,9 +454,23 @@ export class CameraDirector {
     camera.position.copy(this.birdSpot);
     camera.lookAt(this.aim);
     const spread = Math.hypot(vehicle.x - site.x, vehicle.z - site.z);
-    const radius = Math.max(spread, 70) + 60;
+    const radius = (Math.max(spread, 70) + 60) * this.push * (this.auto ? 1.8 : 1);
     camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(radius / camera.position.distanceTo(this.aim))), 10, 75);
     this.addShake();
+  }
+
+  /** High and far off, looking down across the water at the site and the vehicle, drifting slowly around them. */
+  private updateAerial(dt: number): void {
+    const { camera } = this;
+    const site = this.subject.site(new THREE.Vector3());
+    const vehicle = this.subject.vehicle(new THREE.Vector3());
+    this.aerialBearing += 0.025 * dt;
+    const look = site.clone().lerp(vehicle, 0.4);
+    this.aim.lerp(look, 1 - Math.exp(-dt * 2));
+    camera.position.set(site.x + Math.cos(this.aerialBearing) * 760, site.y + 430, site.z + Math.sin(this.aerialBearing) * 760);
+    camera.lookAt(this.aim);
+    const radius = Math.max(vehicle.distanceTo(site) * 1.3, 240) * this.push;
+    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(radius / camera.position.distanceTo(this.aim))), 8, 60);
   }
 
   private addShake(): void {
@@ -371,6 +512,7 @@ export class CameraDirector {
   }
 
   update(dt: number): void {
+    this.updateAutoCut(dt);
     if (this.mode === "drone" && this.swarmShot) this.updateSwarm(dt);
     else if (this.mode === "free") this.updateFly(dt);
     else if (this.mode === "drone") this.updateDrone(dt);
