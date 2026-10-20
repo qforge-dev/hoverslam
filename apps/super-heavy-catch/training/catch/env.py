@@ -45,11 +45,14 @@ class Env(NamedTuple):
     """One environment: physics state plus what both computers have seen."""
 
     world: State
-    obs_buffer: jax.Array  # (BUFFER_SLOTS, FRAME_SIZE) frames as measured, newest first
+    # The frames as measured, kept in a ring: the frame of control step `tick` sits in row tick % BUFFER_SLOTS. Each
+    # step writes one row (shifting the whole history every step made training 2-3x slower on the GPU).
+    obs_buffer: jax.Array  # (BUFFER_SLOTS, FRAME_SIZE)
     tower_buffer: jax.Array  # (BUFFER_SLOTS, TOWER_FRAME_SIZE)
     potential: jax.Array
     outcome: jax.Array
-    steps: jax.Array
+    steps: jax.Array  # control steps since this attempt began
+    tick: jax.Array  # control steps since the ring began, carried over from one attempt to the next
 
 
 def sample_params(key: jax.Array, table: jax.Array, difficulty: jax.Array) -> jax.Array:
@@ -203,25 +206,45 @@ def place(
     )
     world = world._replace(gps_hold=relative(world))
     k1, k2 = jax.random.split(jax.random.PRNGKey(0) if key is None else key)
-    buffer = jnp.tile(sense(world, k1), (BUFFER_SLOTS, 1))
-    obs = observe(buffer, jnp.zeros((), jnp.int32))
+    frame, tower_frame = sense(world, k1), tower_sense(world, k2)
+    zero = jnp.zeros((), jnp.int32)
     env = Env(
         world=world,
-        obs_buffer=buffer,
-        tower_buffer=jnp.tile(tower_sense(world, k2), (BUFFER_SLOTS, 1)),
+        obs_buffer=jnp.zeros((BUFFER_SLOTS, FRAME_SIZE), frame.dtype).at[0].set(frame),
+        tower_buffer=jnp.zeros((BUFFER_SLOTS, TOWER_FRAME_SIZE), tower_frame.dtype).at[0].set(tower_frame),
         potential=potential(world),
-        outcome=jnp.zeros((), jnp.int32),
-        steps=jnp.zeros((), jnp.int32),
+        outcome=zero,
+        steps=zero,
+        tick=zero,
     )
-    return env, obs
+    return env, observe(env.obs_buffer, zero, zero, zero)
+
+
+def restart(done: jax.Array, fresh: Env, env: Env) -> Env:
+    """The environment to go on with after a step (hoverslam_rl Task.restart): FRESH where the attempt ended, else ENV.
+    The fresh attempt's first frames go into the ring's next row; the rest of the ring is left as it is, as the new
+    attempt never looks further back than its own start."""
+    tick = env.tick + done.astype(env.tick.dtype)
+    row = tick % BUFFER_SLOTS
+    keep = lambda a, b: jnp.where(done, a, b)
+    return Env(
+        world=jax.tree.map(keep, fresh.world, env.world),
+        obs_buffer=env.obs_buffer.at[row].set(keep(fresh.obs_buffer[0], env.obs_buffer[row])),
+        tower_buffer=env.tower_buffer.at[row].set(keep(fresh.tower_buffer[0], env.tower_buffer[row])),
+        potential=keep(fresh.potential, env.potential),
+        outcome=keep(fresh.outcome, env.outcome),
+        steps=keep(fresh.steps, env.steps),
+        tick=tick,
+    )
 
 
 # ---------------------------------------------------------------- what the two computers see
 
 
-def observe(buffer: jax.Array, delay: jax.Array) -> jax.Array:
-    """What a pilot sees: the frames HISTORY steps apart, each `delay` steps late, newest first (catch.ts observe)."""
-    return jnp.concatenate([buffer[delay + lag] for lag in HISTORY])
+def observe(buffer: jax.Array, tick: jax.Array, steps: jax.Array, delay: jax.Array) -> jax.Array:
+    """What a pilot sees: the frames HISTORY steps apart, each `delay` steps late, newest first (catch.ts observe),
+    from the ring whose latest frame is `tick`'s, `steps` into the attempt: before its start, its first frame."""
+    return jnp.concatenate([buffer[(tick - jnp.minimum(delay + lag, steps)) % BUFFER_SLOTS] for lag in HISTORY])
 
 
 def relative(s: State) -> jax.Array:
@@ -547,7 +570,7 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     """One control step (50 ms) of a single environment, the scripted tower flying the tower. (env, obs, reward, info)"""
     s = env.world
     delay = jnp.clip(jnp.round(p_(s.params, "tower_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
-    return step_with_tower(env, action, scripted_tower(observe(env.tower_buffer, delay)), key)
+    return step_with_tower(env, action, scripted_tower(observe(env.tower_buffer, env.tick, env.steps, delay)), key)
 
 
 def step_with_tower(env: Env, action: jax.Array, tower_action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, jax.Array, jax.Array]:
@@ -572,17 +595,19 @@ def step_with_tower(env: Env, action: jax.Array, tower_action: jax.Array, key: j
     starts = jnp.sum(env.world.ignitions_left - s.ignitions_left)
     r = reward(s, outcome, new_potential, env.potential, starts)
 
-    buffer = jnp.concatenate([sense(s, k_sense)[None], env.obs_buffer[:-1]])
-    tower_buffer = jnp.concatenate([tower_sense(s, k_tsense)[None], env.tower_buffer[:-1]])
+    tick, steps = env.tick + 1, env.steps + 1
+    row = tick % BUFFER_SLOTS
+    buffer = env.obs_buffer.at[row].set(sense(s, k_sense))
+    tower_buffer = env.tower_buffer.at[row].set(tower_sense(s, k_tsense))
     delay = jnp.clip(jnp.round(p_(prm, "sensor_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
-    new_env = Env(world=s, obs_buffer=buffer, tower_buffer=tower_buffer, potential=new_potential, outcome=outcome, steps=env.steps + 1)
-    return new_env, observe(buffer, delay), r, final_info(s)
+    new_env = Env(world=s, obs_buffer=buffer, tower_buffer=tower_buffer, potential=new_potential, outcome=outcome, steps=steps, tick=tick)
+    return new_env, observe(buffer, tick, steps, delay), r, final_info(s)
 
 
 def tower_observation(env: Env) -> jax.Array:
     """What the tower's computer sees now, after its latency."""
     delay = jnp.clip(jnp.round(p_(env.world.params, "tower_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
-    return observe(env.tower_buffer, delay)
+    return observe(env.tower_buffer, env.tick, env.steps, delay)
 
 
 TASK = Task(
@@ -596,6 +621,7 @@ TASK = Task(
     outcome=lambda env: env.outcome,
     succeeded=succeeded,
     sample_params=sample_params,
+    restart=restart,
     groups=SLIDERS,
     group_names=CURRICULUM,
     paces=PACES,

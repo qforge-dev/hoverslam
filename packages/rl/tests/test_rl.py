@@ -64,6 +64,13 @@ def test_an_ended_episode_restarts_and_reports_its_ending():
     assert int(out.env.outcome) == 0  # a fresh one
 
 
+def test_a_task_may_restart_its_environments_its_own_way():
+    marked = dataclasses.replace(TOY, restart=lambda done, fresh, env: jax.tree.map(lambda a, b: jnp.where(done, a + 100, b), fresh, env))
+    env, _ = reset(jax.random.PRNGKey(0), jnp.array([0.0]))
+    out = step_autoreset(marked, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), Mix(), jnp.float32(0))
+    assert bool(out.done) and int(out.env.outcome) == 100  # the task's restart, not the default
+
+
 def train_toy(curriculum_step: float, iterations: int = 60, table=TABLE, evidence: int = 16):
     cfg = ppo.Config(num_envs=64, rollout=32, hidden=32, curriculum_evidence=evidence)
     iteration = ppo.make_iteration(cfg, table, TOY)

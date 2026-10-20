@@ -35,6 +35,10 @@ class Task:
     # The curriculum's sliders: each parameter's slider index, and the sliders' names. One slider moves every
     # parameter together; several let each part of the world (where attempts start, the weather, faults...) grow
     # harder on its own, as the pilot masters it.
+    # (done, fresh env, env) -> the env to go on with: FRESH where the attempt ended. None: every leaf selected
+    # whole, which copies all of an env's state every step; a task with a long observation history can write just
+    # what changed.
+    restart: Callable[[jax.Array, Any, Any], Any] | None = None
     groups: tuple[int, ...] = ()
     group_names: tuple[str, ...] = ("all",)
     # How far each slider's probe and step reach, as a share of the trainer's (1 each when empty). A slider whose
@@ -119,7 +123,7 @@ def step_autoreset(
     chosen, fresh_tag = draw_levels(k_levels, levels, mix, full, slider_paces(task))
     per_param = chosen[group_index(task, table.shape[0])]
     fresh, fresh_obs = task.reset(k_reset, task.sample_params(k_params, table, per_param))
-    out_env = jax.tree.map(lambda a, b: jnp.where(done, a, b), fresh, env)
+    out_env = task.restart(done, fresh, env) if task.restart else jax.tree.map(lambda a, b: jnp.where(done, a, b), fresh, env)
     out_obs = jnp.where(done, fresh_obs, obs)
     return Step(
         env=out_env,

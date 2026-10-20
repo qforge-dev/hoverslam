@@ -408,3 +408,25 @@ def test_each_pilot_sees_the_latest_frame_and_those_up_to_three_seconds_before_i
         assert np.array_equal(seen[-1][k * n : (k + 1) * n], seen[-1 - lag][:n])
         assert np.array_equal(tower[-1][k * m : (k + 1) * m], tower[-1 - lag][:m])
     assert not np.array_equal(seen[-1][:n], seen[-61][:n])
+
+
+def test_an_attempt_restarted_in_the_ring_sees_exactly_what_a_fresh_one_does():
+    P = quiet(sensor_latency=0.1, tower_latency=0.05)
+    a = action(fins=(0.3, 0.0, 0.0))
+    old = Flight(P, pos=(3000, 0, 5000), vel=(5, 0, -200), quat=aligned()).fly(4.0, fins=(0.5, 0.0, 0.0)).env  # 80 steps in
+    fresh, fresh_obs = env.place(P, pos=(2000, 100, 4000), vel=(0, 0, -150), quat=aligned())
+    restarted = env.restart(jnp.asarray(True), fresh, old)
+    assert int(restarted.tick) == int(old.tick) + 1
+    np.testing.assert_array_equal(env.observe(restarted.obs_buffer, restarted.tick, restarted.steps, jnp.asarray(2)), fresh_obs)
+    a_env, b_env = restarted, fresh
+    for k in range(70):  # well past the 3 s of memory
+        key = jax.random.PRNGKey(k)
+        a_env, a_obs, a_r, _ = env.step(a_env, a, key)
+        b_env, b_obs, b_r, _ = env.step(b_env, a, key)
+        np.testing.assert_array_equal(a_obs, b_obs)
+        np.testing.assert_array_equal(env.tower_observation(a_env), env.tower_observation(b_env))
+        assert float(a_r) == float(b_r)
+    # Not ended: nothing changes.
+    kept = env.restart(jnp.asarray(False), fresh, old)
+    for x, y in zip(jax.tree.leaves(kept), jax.tree.leaves(old)):
+        np.testing.assert_array_equal(x, y)
