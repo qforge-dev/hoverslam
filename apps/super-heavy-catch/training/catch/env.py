@@ -384,10 +384,23 @@ def tower_clearance(s: State) -> jax.Array:
     return jnp.maximum(jnp.abs(a), jnp.abs(b)) - ph.TOWER_HALF_WIDTH - (ph.RADIUS + ph.FIN_SPAN)
 
 
+# The booster's body is between the arms for the last 62.5 m of its descent (the pins sit that high up it), where even
+# open arms leave only about 6 m either side of the catch line. It lines up above that slot before descending into it.
+SLOT_TOP = ph.PIN_HEIGHT + 10.0
+
+
 def profile_error(s: State, target_rel: jax.Array, height: jax.Array, go: jax.Array) -> jax.Array:
     """(sideways, vertical) error from the approach the real catches fly: a hover-slam down to 30 m above the rails,
-    then a slow final descent (0.8 m/s at the rails, 5.3 m/s at 30 m), closing on the target sideways meanwhile."""
-    v_target_z = -jnp.minimum(jnp.where(go, 0.8, 1.5) + 0.15 * jnp.minimum(height, 30.0) + jnp.sqrt(2 * 10.0 * jnp.maximum(height - 30.0, 0.0)), 350.0)
+    then a slow final descent (0.8 m/s at the rails, 5.3 m/s at 30 m), closing on the target sideways meanwhile.
+
+    For a catch it lines up first: off the catch line (1 m, fully from 4 m) the descent aims to stop at the top of the
+    slot between the arms (SLOT_TOP) and hold there; only lined up does it go on down between them. Coming down into
+    the slot 2 to 13 m off the line is how a Super Heavy pilot struck the arms in most of its attempts."""
+    across = jnp.abs(target_rel[0] * ph.TOWER_V[0] + target_rel[1] * ph.TOWER_V[1])
+    off_line = jnp.where(go, jnp.clip((across - 1.0) / 3.0, 0.0, 1.0), 0.0)
+    to_go = jnp.maximum(height - SLOT_TOP * off_line, 0.0)
+    final = (1 - off_line) * jnp.where(go, 0.8, 1.5)
+    v_target_z = -jnp.minimum(final + 0.15 * jnp.minimum(to_go, 30.0) + jnp.sqrt(2 * 10.0 * jnp.maximum(to_go - 30.0, 0.0)), 350.0)
     v_target_h = -target_rel * 0.12
     v_target_h = v_target_h * jnp.minimum(1.0, 80.0 / (jnp.linalg.norm(v_target_h) + 1e-6))
     # Right at the rails a metre per second too fast decides between a catch and a crushed pin: the vertical error
@@ -401,8 +414,9 @@ def potential(s: State) -> jax.Array:
 
     The vertical target follows a constant-deceleration profile down to 30 m above the rails, then slows to a gentle
     0.8 m/s at the rails, so falling fast high up is fine and the reward teaches a late, hard landing burn, then a
-    slow, precise descent onto the arms, as the real catches fly.
-    Near the arms the pins must lie across them and be centred between them; the catch box is tight across the arms
+    slow, precise descent onto the arms, as the real catches fly; off the catch line, it holds above the arms until
+    lined up (profile_error).
+    Down the slot between the arms the pins must lie across them and be centred between them; the catch box is tight across the arms
     (the pins overhang the rails by 0.4 m) and loose along them. Arms closed around the booster count as progress:
     they only close around a booster waiting in the catch zone. With the catch called off, the target is a soft
     touchdown on the water offshore instead.
@@ -419,7 +433,9 @@ def potential(s: State) -> jax.Array:
     near = 1 + 3 * jnp.exp(-height / 50)
     tilt = ph.tilt_of(s.quat)
     roll = jnp.where(go, (0.3 + 2 * jnp.exp(-height / 150)) * roll_error(s) / 0.5, 0.0)
-    precise = jnp.where(go, jnp.exp(-height / 30) * (jnp.minimum(jnp.abs(across), 5.0) + jnp.minimum(jnp.abs(along), 10.0) / 5), 0.0)
+    # Precision counts fully all the way down the slot between the arms, and fades above it.
+    in_slot = jnp.exp(-jnp.maximum(height - SLOT_TOP, 0.0) / 30)
+    precise = jnp.where(go, in_slot * (jnp.minimum(jnp.abs(across), 5.0) + jnp.minimum(jnp.abs(along), 10.0) / 5), 0.0)
     # The arms close only around a booster waiting in the catch zone, in 4 to 10 s: holding it there until they have is
     # progress, worth more than the time and propellant it costs.
     embraced = jnp.where(go, 3.0 * (1 - 0.5 * (s.arm_open[0] + s.arm_open[1])), 0.0)

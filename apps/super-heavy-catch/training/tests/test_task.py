@@ -154,6 +154,30 @@ def test_the_shaping_prefers_the_pins_across_the_arms_and_centred_near_the_catch
     assert at(pos=high, vel=(0, 0, -150), quat=aligned()) > at(pos=high, vel=(0, 0, -10), quat=aligned())
 
 
+def test_off_the_catch_line_the_profile_holds_above_the_arms_and_lined_up_it_descends():
+    P = jnp.asarray(vector(QUIET))
+
+    def vertical_error(gap: float, across: float, sink: float) -> float:
+        s = env.place(P, pos=over_catch(gap, across), vel=(0, 0, -sink), quat=aligned())[0].world
+        rel = env.upright_relative(s)
+        return float(env.profile_error(s, rel[:2], rel[2], jnp.asarray(True))[1])
+
+    top = env.SLOT_TOP
+    # 5 m off the line at the top of the slot: hold (the open arms leave about 6 m), never sink into it.
+    assert vertical_error(top, 5.0, 0.0) == pytest.approx(0.0, abs=1e-6)
+    assert vertical_error(top, 5.0, 3.0) > vertical_error(top, 5.0, 0.0)
+    # Lined up, go on down.
+    assert vertical_error(top, 0.0, 5.0) < vertical_error(top, 0.0, 0.0)
+    # Well above the slot, falling fast is right whether lined up or not.
+    assert vertical_error(600.0, 5.0, 90.0) < vertical_error(600.0, 5.0, 10.0)
+
+
+def test_coming_down_beside_the_catch_line_strikes_even_open_arms():
+    f = Flight(quiet(**SETTLED), pos=over_catch(30.0, 8.0), vel=(0, 0, -3), quat=aligned()).fly(15)
+    assert f.outcome == env.STRUCK
+    assert float(f.s.arm_open.min()) > 0.99  # the arms never closed: it struck them open
+
+
 def test_a_hovering_booster_pays_for_propellant_and_time():
     f = Flight(quiet(**SETTLED), pos=(3000, 0, 5000), vel=(0, 0, 0), quat=yawed(0)).fly(3, centre=1, throttle=1)
     assert float(f.s.propellant) < float(vector()[INDEX["propellant"]])
