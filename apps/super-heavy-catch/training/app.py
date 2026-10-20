@@ -44,6 +44,11 @@ _CURRICULUM = {"curriculum_threshold": 0.3, "curriculum_step": 0.02, "gamma": 1.
 SCRATCH: dict[str, tuple[dict[str, float], int]] = {
     "base": (_CURRICULUM | {"learning_rate": 2e-4, "lr_decay": 0.1}, 256),
     "wide": (_CURRICULUM | {"learning_rate": 2e-4, "lr_decay": 0.1}, 512),
+    # Pilots still unlearned 30-45 minutes in, with the sliders as a band and the noise bounded (catch17): two
+    # candidates against it, run side by side with `base`. `slow` takes smaller steps; `near` discounts slightly
+    # (gamma 0.999 looks about 50 s ahead) for steadier value targets over 90 s attempts.
+    "slow": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1}, 256),
+    "near": (_CURRICULUM | {"learning_rate": 2e-4, "lr_decay": 0.1, "gamma": 0.999}, 256),
 }
 
 
@@ -193,7 +198,7 @@ async def scratch(
     """Train SCRATCH pilots from scratch (or ONLY some of them), each on its own GPU for MINUTES, side by side. Their
     flight logs land in the volume as PREFIX-LABEL; benchmark them afterwards with benchmark_runs."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
-    labels = only or list(SCRATCH)
+    labels = only or ["base", "wide"]
 
     async def one(i: int, label: str) -> Trained:
         agent, hidden = SCRATCH[label]

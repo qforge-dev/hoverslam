@@ -310,7 +310,7 @@ def test_a_tiny_benchmark_flies_and_scores_a_pilot():
 
 
 def test_the_scratch_lineup_uses_known_settings():
-    assert list(SCRATCH) == ["base", "wide"]
+    assert list(SCRATCH)[:2] == ["base", "wide"]  # the lineup scratch trains by default
     for agent, hidden in SCRATCH.values():
         assert set(agent) <= set(ppo.HYPER_DEFAULTS) and hidden in (256, 512)
 
