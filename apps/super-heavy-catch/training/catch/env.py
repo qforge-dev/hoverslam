@@ -409,14 +409,16 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     go = s.go > 0
     r = new_potential - old_potential - 0.3 * s.propellant_used / 10000 - 0.01
     # Every step spent off the approach profile costs: potential shaping alone cannot make a pilot that looks ~25 s
-    # ahead prefer an attempt to hovering out the clock. Waiting in the catch zone, below 25 m, is free only until the
-    # arms have closed; then the booster must settle onto the rails, as the real ones do.
+    # ahead prefer an attempt to hovering out the clock. Waiting in the catch zone, below 25 m and within the 4 m where
+    # the arms close around it, is free only until they have; then the booster must settle onto the rails, as the
+    # real ones do.
     go_ = s.go > 0
     rel_ = upright_relative(s)
     height_ = jnp.where(go_, jnp.maximum(rel_[2], 0.0), jnp.maximum(s.pos[2] + ph.GROUND_ELEVATION, 0.0))
     target_ = jnp.where(go_, rel_[:2], s.pos[:2] - jnp.array(ABORT_XY))
     err = profile_error(s, target_, height_, go_)
-    waiting = go_ & (height_ <= 25.0) & (s.arm_open[0] + s.arm_open[1] > 0.2)
+    closing = jnp.hypot(rel_[0], rel_[1]) < 4.0  # where the arms close around it (the scripted tower's rule)
+    waiting = go_ & (height_ <= 25.0) & closing & (s.arm_open[0] + s.arm_open[1] > 0.2)
     r = r - jnp.where(waiting, 0.0, 0.01 * jnp.minimum(err[1], 1.0) + 0.005 * jnp.minimum(err[0], 1.0))
     rel = relative(s)
     across = jnp.abs(rel[0] * ph.TOWER_V[0] + rel[1] * ph.TOWER_V[1])
