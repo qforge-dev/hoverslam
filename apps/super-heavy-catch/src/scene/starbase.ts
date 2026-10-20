@@ -1,7 +1,7 @@
 // Starbase Pad 1, drawn in the simulator frame (origin at the foot of the tower, x east, y north, z up) at the real
 // layout and orientation (tower.ts, RESEARCH.md §8-§10): the 143 m lattice tower with its carriage and two arms
-// moving as the frames say, the launch mount, the tank farm to the north, the pad's concrete, the dunes and beach,
-// and the Gulf beyond the waterline 420 m east (the viewer's ocean, 2.5 m below the pad).
+// moving as the frames say, the launch mount, the tank farm to the north, the pad's concrete and the beach. The site
+// is drawn as land only: no sea (the simulator still ends attempts that come down offshore in the Gulf).
 
 import * as THREE from "three";
 import type { Environment, LandingSite, ParamValues, Particles, Surface } from "@hoverslam/viewer";
@@ -130,26 +130,23 @@ export class StarbaseSite implements LandingSite<CatchFrame> {
     const sand = new THREE.MeshStandardMaterial({ map: canvasTexture(512, (g) => speckle(g, 512, "#cbb68e", 12000, [190, 172, 135], 50), 60), roughness: 1 });
     const scrub = new THREE.MeshStandardMaterial({ map: canvasTexture(512, (g) => speckle(g, 512, "#8a8a5c", 12000, [110, 112, 70], 60), 60), roughness: 1 });
 
-    // The ground west of the waterline out to the horizon: scrub and tidal flats, the pad's concrete, then dunes and
-    // the beach sloping into the Gulf. The viewer's sea is drawn only east of the waterline.
+    // Land out to the horizon in every direction, with a strip of beach sand where the coast runs. No water is drawn
+    // at all: the viewer's sea is hidden for this site.
     const u = this.tower.u;
     const shoreX = G.shoreDistance;
     const far = 40000;
     const land = new THREE.Mesh(new THREE.PlaneGeometry(far, far), scrub);
-    land.position.set(shoreX - 120 - far / 2, 0, -0.05);
+    land.position.set(0, 0, -0.05);
     land.receiveShadow = true;
-    const beach = new THREE.Mesh(new THREE.PlaneGeometry(140, far), sand);
-    beach.position.set(shoreX - 70, 0, -0.02);
+    const beach = new THREE.Mesh(new THREE.PlaneGeometry(200, far), sand);
+    beach.position.set(shoreX - 40, 0, -0.02);
     beach.receiveShadow = true;
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(30, far), sand);
-    apron.position.set(shoreX + 12, 0, -1.6);
-    apron.rotation.y = Math.atan2(G.groundElevation + 0.5, 30);
-    environment.ocean.setShore(Math.cos(G.shoreHeading), Math.sin(G.shoreHeading), G.shoreDistance + 4);
+    environment.ocean.mesh.visible = false;
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(260, 220), concrete);
     pad.position.set(u[0] * 20, u[1] * 20 + 40, 0.01);
     pad.rotation.z = G.heading;
     pad.receiveShadow = true;
-    this.site.add(land, beach, apron, pad);
+    this.site.add(land, beach, pad);
 
     // The tower, square to its own frame: its arms reach towards the launch mount along u.
     const towerGroup = new THREE.Group();
@@ -238,14 +235,12 @@ export class StarbaseSite implements LandingSite<CatchFrame> {
     return G.groundElevation + 2;
   }
 
-  /** The ground west of the waterline, the mount's deck over it, else the sea. */
+  /** The mount's deck over it, else the ground: there is no water to fall into here. */
   surfaceAt(p: THREE.Vector3): Surface {
     const local = this.environment.root.worldToLocal(this.probe.copy(p));
     const [a, b] = this.tower.local([local.x, local.y, local.z]);
     if (Math.abs(a - G.mountDistance) < G.mountHalfWidth && Math.abs(b) < G.mountHalfWidth) return { deck: true, y: G.groundElevation + G.mountTop };
-    const offshore = local.x * Math.cos(G.shoreHeading) + local.y * Math.sin(G.shoreHeading) > G.shoreDistance;
-    if (!offshore) return { deck: true, y: G.groundElevation };
-    return { deck: false, y: this.environment.waterLevel(p.x, -p.z) };
+    return { deck: true, y: G.groundElevation };
   }
 
   resetEffects(): void {}
