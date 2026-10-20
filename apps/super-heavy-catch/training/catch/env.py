@@ -378,8 +378,9 @@ def potential(s: State) -> jax.Array:
     tilt = ph.tilt_of(s.quat)
     roll = jnp.where(go, (0.3 + 2 * jnp.exp(-height / 150)) * roll_error(s) / 0.5, 0.0)
     precise = jnp.where(go, jnp.exp(-height / 30) * (jnp.minimum(jnp.abs(across), 5.0) + jnp.minimum(jnp.abs(along), 10.0) / 5), 0.0)
-    # The arms close only around a booster waiting in the catch zone: holding it there until they have is progress.
-    embraced = jnp.where(go, 1.5 * (1 - 0.5 * (s.arm_open[0] + s.arm_open[1])), 0.0)
+    # The arms close only around a booster waiting in the catch zone, in 4 to 10 s: holding it there until they have is
+    # progress, worth more than the time and propellant it costs.
+    embraced = jnp.where(go, 3.0 * (1 - 0.5 * (s.arm_open[0] + s.arm_open[1])), 0.0)
     return embraced - (dist / 100 + v_err + near * tilt / 0.6 + jnp.linalg.norm(s.omega) * 0.5 + jnp.sqrt(height) / 5 + roll + precise)
 
 
@@ -418,13 +419,13 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     caught = go & (outcome == CAUGHT)
     splashed = ~go & (outcome == SPLASHDOWN)
     # Failures cost more the faster they happen, and losing control or hovering until the clock runs out cost most:
-    # neither may ever look like a cheap way out of an attempt. A failure right at the catch (onto the rails, or
-    # through the arms onto the mount below them) earns some of its cost back the nearer to the catch point it ended,
-    # so the pilot keeps coming back to the arms, and the tower 30 m away earns nothing; the pins reaching the rails
-    # gently but out of the catch's limits earns more: it was nearly a catch.
+    # neither may ever look like a cheap way out of an attempt. A failure on the rails earns some of its cost back the
+    # nearer to the catch point it ended, so the pilot keeps coming back to the arms; falling through arms that had no
+    # time to close, or striking the tower 30 m away, earns nothing. The pins reaching the rails gently but out of the
+    # catch's limits earns more: it was nearly a catch.
     worst = (outcome == TIMEOUT) | (outcome == LOST)
     cost = 10.0 + jnp.minimum(speed, 40.0) / 4 + jnp.where(worst, 10.0, 0.0)
-    at_catch = (outcome == SLID) | (outcome == CRUSHED) | (outcome == MOUNT)
+    at_catch = (outcome == SLID) | (outcome == CRUSHED)
     near_catch = jnp.where(go & at_catch, 4 * jnp.exp(-jnp.hypot(rel[0], rel[1]) / 10) * jnp.exp(-jnp.maximum(rel[2], 0.0) / 30), 0.0)
     nearly = near_catch + jnp.where(outcome == SLID, 3 * jnp.exp(-sink / 1.5), 0.0)
     failed = (outcome != FLYING) & ~caught & ~splashed
