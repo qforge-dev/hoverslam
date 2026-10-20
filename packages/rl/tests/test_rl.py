@@ -179,6 +179,17 @@ def test_sliders_move_their_own_parameters():
     assert np.allclose(drawn, [0.0, 1.0])
 
 
+def test_sliders_move_as_a_band_none_far_ahead_of_the_slowest():
+    from hoverslam_rl.ppo import CURRICULUM_BAND, keep_in_band
+
+    difficulty, peak = keep_in_band(jnp.array([0.17, 1.0, 0.6, 1.0, 0.3]), jnp.array([0.17, 1.0, 0.6, 1.0, 0.3]))
+    assert np.allclose(difficulty, [0.17, 0.17 + CURRICULUM_BAND, 0.17 + CURRICULUM_BAND, 0.17 + CURRICULUM_BAND, 0.3])
+    assert float(jnp.max(peak)) <= 0.17 + CURRICULUM_BAND + 1e-6
+    # A single slider is its own slowest: nothing changes.
+    one, _ = keep_in_band(jnp.array([0.9]), jnp.array([0.9]))
+    assert float(one[0]) == pytest.approx(0.9)
+
+
 def test_a_slider_never_falls_below_most_of_its_peak():
     from hoverslam_rl.ppo import CURRICULUM_FLOOR
 

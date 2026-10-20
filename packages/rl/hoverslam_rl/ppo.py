@@ -49,6 +49,17 @@ LOG_STD_RANGE = (-3.0, 0.5)
 # Sliders never fall below this share of the highest level they reached: a bad stretch slows the curriculum instead
 # of sending the pilot back to the start, where it would unlearn what it had mastered.
 CURRICULUM_FLOOR = 0.8
+# No slider may run more than this above the slowest: they move as a band. From short, easy starts the weather, the
+# vehicle and the catch's limits barely matter, so their sliders raced to 1 while the start lagged; every attempt then
+# met everything at full strength at once and pilots collapsed, unlearning what they had mastered (three Super Heavy
+# pilots, 20-35 minutes in). A slider left behind now holds the others back (as Falcon 9's dials).
+CURRICULUM_BAND = 0.25
+
+
+def keep_in_band(difficulty: jax.Array, peak: jax.Array) -> tuple[jax.Array, jax.Array]:
+    """(difficulty, peak) per slider, each held within CURRICULUM_BAND of the slowest slider."""
+    cap = jnp.min(difficulty) + CURRICULUM_BAND
+    return jnp.minimum(difficulty, cap), jnp.minimum(peak, cap)
 DEFAULT_MIX = Mix()
 # Probe attempts a slider pools, over as many iterations as it takes, before its level may move. With the few dozen
 # an iteration brings, chance alone cleared the bar many times a minute (a few iterations run every second): sliders
@@ -327,7 +338,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         step = hyper.curriculum_step * slider_paces(task)
         difficulty = jnp.where(up, jnp.minimum(ts.difficulty + step, 1.0), ts.difficulty)
         difficulty = jnp.where(down, jnp.maximum(ts.difficulty - 0.5 * step, CURRICULUM_FLOOR * ts.peak), difficulty)
-        peak = jnp.maximum(ts.peak, difficulty)
+        difficulty, peak = keep_in_band(difficulty, jnp.maximum(ts.peak, difficulty))
         pooled_won, pooled_flown = jnp.where(judged, 0.0, pooled_won), jnp.where(judged, 0.0, pooled_flown)
         full_rate, full_count = rate_of(sliders)
         outcomes = jnp.stack([(outcome == code).sum() for code in range(1, len(task.outcomes))]) / jnp.maximum(finished, 1)
