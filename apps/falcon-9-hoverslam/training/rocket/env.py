@@ -392,7 +392,41 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     return new_env, obs, reward, info
 
 
-def step_autoreset(env: Env, action: jax.Array, key: jax.Array, table: jax.Array, difficulty: jax.Array) -> Step:
+class Focus(NamedTuple):
+    """Practice on weak spots: with probability `share`, a new attempt has one of `factors` (parameter indices,
+    picked at random) drawn from its hard range [lo, hi], instead of the curriculum's value."""
+
+    factors: jax.Array  # (F,) parameter indices
+    lo: jax.Array  # (F,)
+    hi: jax.Array  # (F,)
+    share: jax.Array  # ()
+
+
+def make_focus(ranges: dict[str, list[float]], share: float) -> Focus:
+    for name, (lo, hi) in ranges.items():
+        if name not in INDEX:
+            raise KeyError(f"Unknown environment parameter {name!r}")
+        if lo > hi:
+            raise ValueError(f"Focus range of {name!r} must be [lo, hi], got {[lo, hi]}")
+    return Focus(
+        factors=jnp.array([INDEX[n] for n in ranges], jnp.int32),
+        lo=jnp.array([r[0] for r in ranges.values()], jnp.float32),
+        hi=jnp.array([r[1] for r in ranges.values()], jnp.float32),
+        share=jnp.float32(share),
+    )
+
+
+def focus_params(key: jax.Array, params: jax.Array, focus: Focus) -> jax.Array:
+    k_on, k_pick, k_value = jax.random.split(key, 3)
+    on = jax.random.uniform(k_on) < focus.share
+    i = jax.random.randint(k_pick, (), 0, focus.factors.shape[0])
+    value = focus.lo[i] + (focus.hi[i] - focus.lo[i]) * jax.random.uniform(k_value)
+    return jnp.where(on, params.at[focus.factors[i]].set(value.astype(params.dtype)), params)
+
+
+def step_autoreset(
+    env: Env, action: jax.Array, key: jax.Array, table: jax.Array, difficulty: jax.Array, focus: Focus | None = None
+) -> Step:
     """Step, and start a fresh episode with newly drawn parameters when this one ended.
 
     Each new episode draws its own difficulty: mostly spread from easy up to the curriculum level, so
@@ -404,7 +438,10 @@ def step_autoreset(env: Env, action: jax.Array, key: jax.Array, table: jax.Array
     stretch = jax.random.uniform(k_mix) < 0.15
     spread = difficulty * jnp.sqrt(jax.random.uniform(k_level))
     episode_difficulty = jnp.where(stretch, jnp.minimum(difficulty + 0.25, 1.0), spread)
-    fresh, fresh_obs = reset(k_reset, sample_params(k_params, table, episode_difficulty))
+    params = sample_params(k_params, table, episode_difficulty)
+    if focus is not None:
+        params = focus_params(jax.random.fold_in(k_params, 1), params, focus)
+    fresh, fresh_obs = reset(k_reset, params)
     out_env = jax.tree.map(lambda a, b: jnp.where(done, a, b), fresh, env)
     out_obs = jnp.where(done, fresh_obs, obs)
     return Step(

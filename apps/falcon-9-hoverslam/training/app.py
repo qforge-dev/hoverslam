@@ -113,6 +113,8 @@ def train(
     warm_exam: str = "",
     warm_checkpoint: str = "",
     exam_growth: float = 1.12,
+    focus: dict[str, list[float]] | None = None,
+    focus_share: float = 0.0,
 ) -> Trained:
     """Train a population of agents with PPO on one GPU, recording every agent's exam flights."""
     import logging
@@ -138,6 +140,8 @@ def train(
         ranges=ranges or {},
         fixed=fixed or {},
         exam_growth=exam_growth,
+        focus=focus or {},
+        focus_share=focus_share,
     )
     state_path = context.scratch / "state.pkl"
 
@@ -384,8 +388,8 @@ def benchmark(
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
 async def benchmark_runs(
     context: RunContext, runs: list[str], gpu_model: str = "a10g", top: int = 8, scale: float = 1.0
-) -> dict[str, dict[str, float | str]]:
-    """One benchmark run per training run, side by side; returns each run's winner and its score."""
+) -> dict[str, Benchmarked]:
+    """One benchmark run per training run, side by side; returns each run's result (winner, score, every score)."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=16000, gpu_model=gpu_model)
 
     async def one(i: int, run: str) -> Benchmarked:
@@ -395,7 +399,7 @@ async def benchmark_runs(
         return await handle.result_async()
 
     done = await asyncio.gather(*(one(i, run) for i, run in enumerate(runs)), return_exceptions=True)
-    results = {r.run: {"best": r.best, "score": r.score} for r in done if not isinstance(r, BaseException)}
+    results = {r.run: r for r in done if not isinstance(r, BaseException)}
     errors = [r for r in done if isinstance(r, BaseException)]
     if errors and not results:
         raise errors[0]
@@ -481,6 +485,61 @@ async def resume_scratch(
             warm_run=f"{source}-{label}",
             warm_exam=exam_name,
             warm_checkpoint=checkpoint,
+        )
+        return await handle.result_async()
+
+    done = await asyncio.gather(*(one(i, label) for i, label in enumerate(labels)), return_exceptions=True)
+    results = {
+        f"{prefix}-{label}": r.landing_rates[label]
+        for label, r in zip(labels, done)
+        if not isinstance(r, BaseException)
+    }
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results
+
+
+# Continue the site's pilot (scratch1r-base exam_0002) gently, with and without practice on the weak spots its
+# benchmark sweeps found: far starts, wind and big waves (each 0% landings at the hard end).
+WEAK_SPOTS: dict[str, list[float]] = {
+    "start_offset": [300.0, 700.0],
+    "wind_speed": [6.0, 20.0],
+    "wave_height": [3.0, 5.0],
+}
+GENTLE = {"learning_rate": 1e-4, "lr_decay": 0.1, "curriculum_threshold": 0.3, "curriculum_step": 0.01}
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def continue_targeted(
+    context: RunContext,
+    prefix: str = "target1",
+    gpu_model: str = "a10g",
+    minutes: float = 240.0,
+    warm_run: str = "scratch1r-base",
+    warm_exam: str = "exam_0002",
+    share: float = 0.25,
+    only: list[str] | None = None,
+) -> dict[str, float]:
+    """Continue one pilot twice side by side, each on its own GPU: `plain` as before, `focus` with SHARE of its
+    practice attempts on WEAK_SPOTS. Benchmark both afterwards to see whether the targeted practice helped."""
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
+    variants = {"plain": ({}, 0.0), "focus": (WEAK_SPOTS, share)}
+    labels = only or list(variants)
+
+    async def one(i: int, label: str) -> Trained:
+        focus, focus_share = variants[label]
+        handle = await context.runs.with_options(
+            key=f"{prefix}/{label}", seed=int(context.seed) + 1000 * i, resources=gpu
+        ).submit_async(
+            train,
+            name=f"{prefix}-{label}",
+            minutes=minutes,
+            agents={label: GENTLE},
+            warm_run=warm_run,
+            warm_exam=warm_exam,
+            focus=focus,
+            focus_share=focus_share,
         )
         return await handle.result_async()
 

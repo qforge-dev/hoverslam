@@ -181,13 +181,16 @@ class Transition(NamedTuple):
     landed: jax.Array
 
 
-def make_iteration(cfg: Config, table: jax.Array):
+def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
     """One PPO iteration for a whole population: each agent collects a rollout, then updates.
 
     The returned function takes (TrainState, Hyper) with a leading population axis on both.
     """
     optimizer = make_optimizer(cfg)
-    step_all = jax.vmap(E.step_autoreset, in_axes=(0, 0, 0, None, None))
+    step_all = jax.vmap(
+        lambda env, action, key, table, difficulty: E.step_autoreset(env, action, key, table, difficulty, focus),
+        in_axes=(0, 0, 0, None, None),
+    )
 
     def rollout_step(carry, _):
         ts: TrainState = carry
