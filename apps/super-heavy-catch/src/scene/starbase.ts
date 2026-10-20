@@ -1,6 +1,6 @@
 // Starbase Pad 1, drawn in the simulator frame (origin at the foot of the tower, x east, y north, z up) at the real
 // layout and orientation (tower.ts, RESEARCH.md §8-§10): the 143 m lattice tower with its carriage and two arms
-// moving as the frames say, the launch mount, the tank farm to the north, the pad's concrete and the beach. The site
+// moving as the frames say, the launch mount, the tank farm to the north and the pad's concrete. The site
 // is drawn as land only: no sea (the simulator still ends attempts that come down offshore in the Gulf).
 
 import * as THREE from "three";
@@ -127,26 +127,30 @@ export class StarbaseSite implements LandingSite<CatchFrame> {
       map: canvasTexture(512, (g) => speckle(g, 512, "#8d8a83", 9000, [130, 126, 118], 40), 30),
       roughness: 0.95,
     });
-    const sand = new THREE.MeshStandardMaterial({ map: canvasTexture(512, (g) => speckle(g, 512, "#cbb68e", 12000, [190, 172, 135], 50), 60), roughness: 1 });
     const scrub = new THREE.MeshStandardMaterial({ map: canvasTexture(512, (g) => speckle(g, 512, "#8a8a5c", 12000, [110, 112, 70], 60), 60), roughness: 1 });
 
-    // Land out to the horizon in every direction, with a strip of beach sand where the coast runs. No water is drawn
-    // at all: the viewer's sea is hidden for this site.
+    // Land out to the horizon in every direction. No water is drawn at all (the viewer's sea is hidden for this site),
+    // so no shoreline either. The pad and the plate lie centimetres above the land, too close for the depth buffer
+    // from a camera kilometres up (they flickered through it): each is drawn pulled towards the camera by a polygon
+    // offset, so it always wins.
+    const above = (material: THREE.MeshStandardMaterial, layer: number) => {
+      const m = material.clone();
+      m.polygonOffset = true;
+      m.polygonOffsetFactor = -layer;
+      m.polygonOffsetUnits = -4 * layer;
+      return m;
+    };
     const u = this.tower.u;
-    const shoreX = G.shoreDistance;
     const far = 40000;
     const land = new THREE.Mesh(new THREE.PlaneGeometry(far, far), scrub);
     land.position.set(0, 0, -0.05);
     land.receiveShadow = true;
-    const beach = new THREE.Mesh(new THREE.PlaneGeometry(200, far), sand);
-    beach.position.set(shoreX - 40, 0, -0.02);
-    beach.receiveShadow = true;
     environment.ocean.mesh.visible = false;
-    const pad = new THREE.Mesh(new THREE.PlaneGeometry(260, 220), concrete);
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(260, 220), above(concrete, 2));
     pad.position.set(u[0] * 20, u[1] * 20 + 40, 0.01);
     pad.rotation.z = G.heading;
     pad.receiveShadow = true;
-    this.site.add(land, beach, pad);
+    this.site.add(land, pad);
 
     // The tower, square to its own frame: its arms reach towards the launch mount along u.
     const towerGroup = new THREE.Group();
@@ -186,7 +190,7 @@ export class StarbaseSite implements LandingSite<CatchFrame> {
       mount.add(leg);
     }
     // The water-cooled steel plate under the mount.
-    const plate = new THREE.Mesh(new THREE.CircleGeometry(9, 32), steel);
+    const plate = new THREE.Mesh(new THREE.CircleGeometry(9, 32), above(steel, 3));
     plate.position.z = 0.05;
     mount.add(plate);
     this.site.add(mount);
