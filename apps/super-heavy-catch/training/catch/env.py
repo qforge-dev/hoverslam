@@ -391,7 +391,8 @@ SLOT_TOP = ph.PIN_HEIGHT + 10.0
 
 def profile_error(s: State, target_rel: jax.Array, height: jax.Array, go: jax.Array) -> jax.Array:
     """(sideways, vertical) error from the approach the real catches fly: a hover-slam down to 30 m above the rails,
-    then a slow final descent (0.8 m/s at the rails, 5.3 m/s at 30 m), closing on the target sideways meanwhile.
+    then a slow final descent (half the catch's sink limit at the rails, 4.5 m/s faster at 30 m), closing on the target
+    sideways meanwhile.
 
     For a catch it lines up first: off the catch line (1 m, fully from 4 m) the descent aims to stop at the top of the
     slot between the arms (SLOT_TOP) and hold there; only lined up does it go on down between them. Coming down into
@@ -399,7 +400,8 @@ def profile_error(s: State, target_rel: jax.Array, height: jax.Array, go: jax.Ar
     across = jnp.abs(target_rel[0] * ph.TOWER_V[0] + target_rel[1] * ph.TOWER_V[1])
     off_line = jnp.where(go, jnp.clip((across - 1.0) / 3.0, 0.0, 1.0), 0.0)
     to_go = jnp.maximum(height - SLOT_TOP * off_line, 0.0)
-    final = (1 - off_line) * jnp.where(go, 0.8, 1.5)
+    # The last metres aim for half the sink the arms' dampers (or, offshore, the water) take, whatever this world's limit.
+    final = (1 - off_line) * jnp.where(go, 0.5 * p_(s.params, "catch_sink_speed"), 0.3 * p_(s.params, "splashdown_speed"))
     v_target_z = -jnp.minimum(final + 0.15 * jnp.minimum(to_go, 30.0) + jnp.sqrt(2 * 10.0 * jnp.maximum(to_go - 30.0, 0.0)), 350.0)
     v_target_h = -target_rel * 0.12
     v_target_h = v_target_h * jnp.minimum(1.0, 80.0 / (jnp.linalg.norm(v_target_h) + 1e-6))
@@ -452,12 +454,21 @@ def final_info(s: State) -> jax.Array:
     return jnp.stack([across, -s.vel[2], s.propellant / jnp.maximum(p_(s.params, "propellant"), 1.0), s.t])
 
 
-def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential: jax.Array) -> jax.Array:
-    """Potential improvement, a small cost for propellant and time, and at the end, as Falcon 9's: a bonus for a clean
-    catch growing with precision, gentleness, steadiness and propellant left, or graded costs for every failure."""
+# How far the pins may be off the middle across the arms and still both rest on their rails: they reach 5.0 m from
+# the axis, the closed arms' faces stand 4.6 m from the catch line.
+ACROSS_TOLERANCE = ph.PIN_REACH - ph.CLOSED_FACE
+# What starting a ring costs: every start uses up one of its few relights and may fail to light (relight_failure).
+START_COST = 0.3
+
+
+def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential: jax.Array, starts: jax.Array) -> jax.Array:
+    """Potential improvement, small costs for propellant, time and every engine start (STARTS this step), and at the
+    end, as Falcon 9's: a bonus for a clean catch growing with precision, gentleness, steadiness and propellant left, or
+    graded costs for every failure. The catch is judged against this world's own limits (catch_sink_speed,
+    catch_drift_speed, catch_tilt, catch_rate, splashdown_speed), so the reward means the same at every difficulty."""
     prm = s.params
     go = s.go > 0
-    r = new_potential - old_potential - 0.3 * s.propellant_used / 10000 - 0.01
+    r = new_potential - old_potential - 0.3 * s.propellant_used / 10000 - 0.01 - START_COST * starts
     # Every step spent off the approach profile costs: potential shaping alone cannot make a pilot that looks ~25 s
     # ahead prefer an attempt to hovering out the clock. Waiting in the catch zone, below 25 m and within the 4 m where
     # the arms close around it, is free only until they have; then the booster must settle onto the rails, as the
@@ -474,11 +485,24 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     across = jnp.abs(rel[0] * ph.TOWER_V[0] + rel[1] * ph.TOWER_V[1])
     along = jnp.abs(rel[0] * ph.TOWER_U[0] + rel[1] * ph.TOWER_U[1])
     sink = jnp.maximum(-s.vel[2], 0.0)
+    drift = jnp.hypot(s.vel[0], s.vel[1])
     left = s.propellant / jnp.maximum(p_(prm, "propellant"), 1.0)
     tilt_deg = jnp.rad2deg(ph.tilt_of(s.quat))
+    rate_deg = jnp.rad2deg(jnp.linalg.norm(s.omega))
     speed = jnp.linalg.norm(s.vel)
-    catch_bonus = 10 + 5 * jnp.exp(-across / 0.15) + 2 * jnp.exp(-along / 1.0) + 3 * jnp.exp(-sink / 0.5) + 2 * jnp.exp(-tilt_deg) + 3 * left
-    splash_bonus = 10 + 3 * jnp.exp(-speed / 2) + 3 * left
+    # Each part of the catch earns most well inside its limit (e^-3 at the limit itself).
+    within = lambda x, limit: jnp.exp(-3 * x / limit)
+    catch_bonus = (
+        10
+        + 5 * within(across, ACROSS_TOLERANCE)
+        + 2 * jnp.exp(-along / 1.0)
+        + 3 * within(sink, p_(prm, "catch_sink_speed"))
+        + 2 * within(drift, p_(prm, "catch_drift_speed"))
+        + 2 * within(tilt_deg, p_(prm, "catch_tilt"))
+        + 1 * within(rate_deg, p_(prm, "catch_rate"))
+        + 3 * left
+    )
+    splash_bonus = 10 + 3 * within(speed, p_(prm, "splashdown_speed")) + 3 * left
     caught = go & (outcome == CAUGHT)
     splashed = ~go & (outcome == SPLASHDOWN)
     # Failures cost more the faster they happen, and losing control or hovering until the clock runs out cost most:
@@ -490,7 +514,7 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     cost = 10.0 + jnp.minimum(speed, 40.0) / 4 + jnp.where(worst, 10.0, 0.0)
     at_catch = (outcome == SLID) | (outcome == CRUSHED)
     near_catch = jnp.where(go & at_catch, 4 * jnp.exp(-jnp.hypot(rel[0], rel[1]) / 10) * jnp.exp(-jnp.maximum(rel[2], 0.0) / 30), 0.0)
-    nearly = near_catch + jnp.where(outcome == SLID, 3 * jnp.exp(-sink / 1.5), 0.0)
+    nearly = near_catch + jnp.where(outcome == SLID, 3 * jnp.exp(-sink / p_(prm, "catch_sink_speed")), 0.0)
     failed = (outcome != FLYING) & ~caught & ~splashed
     return r + jnp.where(caught, catch_bonus, 0.0) + jnp.where(splashed, splash_bonus, 0.0) + jnp.where(failed, nearly - cost, 0.0)
 
@@ -524,7 +548,8 @@ def step_with_tower(env: Env, action: jax.Array, tower_action: jax.Array, key: j
 
     outcome, s = judge(s)
     new_potential = potential(s)
-    r = reward(s, outcome, new_potential, env.potential)
+    starts = jnp.sum(env.world.ignitions_left - s.ignitions_left)
+    r = reward(s, outcome, new_potential, env.potential, starts)
 
     buffer = jnp.concatenate([sense(s, k_sense)[None], env.obs_buffer[:-1]])
     tower_buffer = jnp.concatenate([tower_sense(s, k_tsense)[None], env.tower_buffer[:-1]])

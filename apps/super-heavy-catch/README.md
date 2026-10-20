@@ -27,8 +27,8 @@ training code in [packages/rl](../../packages/rl).
 ```bash
 cd training
 PYTHONPATH=.:../../../packages/rl uv run python -m catch.train --minutes 5      # a local run, CPU
-lab run --detach app.py::scratch --prefix catch1 --minutes 480                  # two pilots, one L40S each
-lab run --detach app.py::benchmark_runs --runs '["catch1-base", "catch1-wide"]' # the final check
+lab run --detach app.py::scratch --prefix catch6 --minutes 480                  # two pilots, one L40S each
+lab run --detach app.py::benchmark_runs --runs '["catch6-base", "catch6-wide"]' # the final check
 ```
 
 **Two pilots train side by side.** `base` has a 256-wide network; `wide` has a 512-wide network and smaller steps.
@@ -37,10 +37,13 @@ lab run --detach app.py::benchmark_runs --runs '["catch1-base", "catch1-wide"]' 
 from 3 to 8 km up, kilometres offshore, with weather, engine faults, a catch called off, and sensor noise.
 
 **Rewards** follow Falcon 9's design:
-- Potential shaping along the approach the real catches fly: a hover-slam to 30 m above the rails, then a slow final
-  descent with the pins across and centred between the arms.
-- A per-step cost for leaving that profile, except while waiting in the catch zone for the arms to close.
-- A catch bonus that grows with precision, gentleness, steadiness and propellant left.
+- Potential shaping along the approach the real catches fly: a hover-slam to 30 m above the rails, lining up above
+  the arms (the booster's body is between them for its last 62.5 m), then a slow final descent with the pins across
+  and centred between the arms.
+- A per-step cost for leaving that profile, except while waiting in the catch zone for the arms to close; small costs
+  for propellant, time and every engine start.
+- A catch bonus that grows with precision, gentleness (sink and drift), steadiness (lean and turning) and propellant
+  left, each judged against that world's own catch limits.
 - Graded costs for every failure, by speed, earned partly back the nearer to the catch point it ended.
 - Losing control and hovering out the clock cost the most, so neither is ever a cheap way out.
 

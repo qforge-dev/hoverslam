@@ -105,6 +105,42 @@ def test_a_clean_catch_succeeds_and_earns_the_catch_bonus():
     assert worse.outcome == env.CAUGHT and worse.rewards[-1] < f.rewards[-1]
 
 
+def test_a_catch_earns_less_for_drifting_or_turning_at_contact_even_within_the_limits():
+    def bonus(vel=(0, 0, -0.5), omega=(0, 0, 0)):
+        f = Flight(quiet(), pos=over_catch(0.05), vel=vel, quat=aligned(), omega=omega, arm_open=(0.0, 0.0)).fly(1)
+        assert f.outcome == env.CAUGHT
+        return f.rewards[-1]
+
+    still = bonus()
+    assert bonus(vel=(0.6, 0, -0.5)) < still - 0.5
+    assert bonus(omega=(0.02, 0, 0)) < still - 0.3
+
+
+def test_the_catch_is_judged_against_this_world_s_own_limits():
+    def bonus(**limits):
+        return Flight(quiet(**limits), pos=over_catch(0.05), vel=(0, 0, -0.9), quat=aligned(), arm_open=(0.0, 0.0)).fly(1).rewards[-1]
+
+    # The same 0.9 m/s sink is a gentler catch where the arms' dampers take 2.5 m/s than where they take 1.
+    assert bonus(catch_sink_speed=2.5) > bonus(catch_sink_speed=1.0) + 0.5
+
+
+def test_every_engine_start_costs_a_little():
+    def first_reward(centre: float) -> float:
+        return Flight(quiet(**SETTLED), pos=(3000, 0, 5000), vel=(0, 0, -100), quat=aligned()).fly(physics.CONTROL_DT, centre=centre).rewards[0]
+
+    assert first_reward(0.0) - first_reward(1.0) == pytest.approx(env.START_COST, abs=0.05)
+
+
+def test_the_final_descent_aims_for_half_the_sink_the_arms_take():
+    def vertical_error(sink: float, limit: float) -> float:
+        s = env.place(jnp.asarray(vector(QUIET | {"catch_sink_speed": limit})), pos=over_catch(0.0), vel=(0, 0, -sink), quat=aligned())[0].world
+        rel = env.upright_relative(s)
+        return float(env.profile_error(s, rel[:2], rel[2], jnp.asarray(True))[1])
+
+    assert vertical_error(0.5, 1.0) == pytest.approx(0.0, abs=1e-6)
+    assert vertical_error(1.25, 2.5) == pytest.approx(0.0, abs=1e-6)
+
+
 def test_a_catch_earns_more_with_more_propellant_left():
     def bonus(propellant):
         return Flight(quiet(), pos=over_catch(0.05), vel=(0, 0, -0.5), quat=aligned(), arm_open=(0.0, 0.0), propellant=propellant).fly(1).rewards[-1]
