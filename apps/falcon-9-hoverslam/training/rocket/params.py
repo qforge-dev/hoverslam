@@ -73,6 +73,9 @@ PARAMS: tuple[Param, ...] = (
     Param('leg_deploy_time', 'booster', 's', 2.5, 1.5, 1.5, 4, 'Time for the landing legs to swing down and lock'),
     Param('leg_max_q', 'booster', 'kPa', 10, 40, 7, 14, 'Dynamic pressure the deployed legs survive'),
     Param('leg_crush_speed', 'booster', 'm/s', 6, 8, 4.5, 7, 'Touchdown speed that crushes the legs'),
+    # Falcon 9's leg limits sideways are not published: estimated for a stage designed to touch down near vertical.
+    Param('leg_side_speed', 'booster', 'm/s', 2, 3, 1.5, 2.5, 'Sideways foot speed at touchdown the legs survive (estimated)'),
+    Param('leg_touch_tilt', 'booster', 'deg', 10, 15, 7, 12, 'Lean against the deck at touchdown the legs survive (estimated)'),
     # Engine
     Param('max_thrust', 'engine', 'N', 854000, 854000, 800000, 935000, 'Full thrust of the centre engine'),
     Param('min_throttle', 'engine', '-', 0.4, 0.4, 0.35, 0.57, 'Lowest throttle: the booster cannot hover'),

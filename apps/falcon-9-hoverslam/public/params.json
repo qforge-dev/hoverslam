@@ -390,6 +390,26 @@
   "help": "Touchdown speed that crushes the legs"
  },
  {
+  "name": "leg_side_speed",
+  "group": "booster",
+  "unit": "m/s",
+  "nominal": 2,
+  "easy": 3,
+  "lo": 1.5,
+  "hi": 2.5,
+  "help": "Sideways foot speed at touchdown the legs survive (estimated)"
+ },
+ {
+  "name": "leg_touch_tilt",
+  "group": "booster",
+  "unit": "deg",
+  "nominal": 10,
+  "easy": 15,
+  "lo": 7,
+  "hi": 12,
+  "help": "Lean against the deck at touchdown the legs survive (estimated)"
+ },
+ {
   "name": "max_thrust",
   "group": "engine",
   "unit": "N",

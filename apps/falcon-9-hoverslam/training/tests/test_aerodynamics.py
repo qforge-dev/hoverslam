@@ -89,10 +89,41 @@ def test_drag_rises_through_the_transonic_range():
     assert supersonic / subsonic == pytest.approx(1.6, rel=1e-4)
 
 
+# The slender-body side load (Allen & Perkins, NACA TR 1048; Jorgensen, NASA TR R-474): normal force coefficient
+# C_N = (A_base / A_ref) sin 2a cos(a/2) + eta Cdc (A_plan / A_ref) sin^2 a.
+PLAN = physics.LENGTH * 2 * physics.RADIUS
+
+
+def normal_force(deg: float, speed: float = 100.0) -> float:
+    a = math.radians(deg)
+    pot = physics.BASE_AREA * math.sin(2 * a) * math.cos(a / 2)
+    cross = physics.CROSSFLOW_FACTOR * physics.CROSSFLOW_DRAG * PLAN * math.sin(a) ** 2
+    return q(speed) * (pot + cross)
+
+
 def test_side_on_it_is_a_cylinder_in_crossflow_acting_halfway_up():
     side = loads((100, 0, 0))
-    assert side.drag[0] == pytest.approx(-q(100) * physics.CROSSFLOW_DRAG * physics.LATERAL_AREA, rel=1e-5)
-    assert side.drag_torque[1] == pytest.approx((physics.CP_BROADSIDE * physics.LENGTH - H) * side.drag[0], rel=1e-4)
+    assert side.drag[0] == pytest.approx(-q(100) * physics.CROSSFLOW_FACTOR * physics.CROSSFLOW_DRAG * PLAN, rel=1e-5)
+    assert side.drag_torque[1] == pytest.approx((physics.LENGTH / 2 - H) * side.drag[0], rel=1e-4)
+
+
+@pytest.mark.parametrize("deg", [1, 2, 5, 10, 20, 45, 70])
+def test_the_side_force_at_any_angle_is_the_slender_body_normal_force(deg):
+    assert -loads(angled(deg)).drag[0] == pytest.approx(normal_force(deg), rel=1e-4)
+
+
+def test_at_small_angles_it_pushes_several_times_less_than_the_whole_side_area_broadside_would():
+    # The earlier model took the drag coefficient times the whole side area times speed times sideways speed.
+    a = math.radians(4)
+    whole_side = q(100) * float(P[INDEX["drag_coefficient"]]) * PLAN * math.sin(a)
+    assert -loads(angled(4)).drag[0] < whole_side / 3
+
+
+def test_a_crosswind_at_fall_speed_pushes_the_stage_about_as_much_as_the_published_model_says():
+    # Falling at 150 m/s through an 11 m/s crosswind at sea level, the airflow is 4.2 degrees off the axis: about
+    # 31 kN sideways on the body, about 1 m/s² on a 27 t stage, before the grid fins.
+    side = -loads((11.0, 0.0, -150.0)).drag[0]
+    assert side == pytest.approx(31e3, rel=0.1)
 
 
 def test_drag_along_the_body_twists_a_stage_with_its_centre_of_mass_off_the_axis():
@@ -100,9 +131,14 @@ def test_drag_along_the_body_twists_a_stage_with_its_centre_of_mass_off_the_axis
     assert out.drag_torque == pytest.approx([0.1 * out.drag[2], 0.2 * out.drag[2], 0.0], rel=1e-5)
 
 
-def test_side_drag_turns_the_nose_against_the_motion():
-    assert loads((20, 0, -100)).drag_torque[1] < 0
-    assert loads((20, 0, -100), h=40.0).drag_torque[1] > 0
+def test_a_bare_body_falling_flat_end_first_is_unstable_and_the_grid_fins_make_it_stable():
+    """At small angles the potential-flow lift acts at the leading end, below the centre of mass, so the body alone
+    turns further from the airflow; the grid fins at the top, far above the centre of mass, turn it back."""
+    out = loads(angled(5))
+    assert out.drag_torque[1] > 0  # the body alone: away from the flow
+    assert out.drag_torque[1] + out.fins_torque[1] < 0  # with the fins: back into it
+    # Broadside, the crossflow acts halfway up, above the centre of mass: it turns the top downwind.
+    assert loads((100, 0, 0)).drag_torque[1] < 0
 
 
 # ---------------------------------------------------------------- grid fins
@@ -206,9 +242,9 @@ def test_turning_through_the_air_is_damped():
     still, turning = loads((0, 0, -150)), loads((0, 0, -150), omega=spin)
     damping = turning.drag_torque - still.drag_torque
     assert damping[0] < 0 < damping[1]  # against the turn
-    cd = float(P[INDEX["drag_coefficient"]])
-    sweep = ((physics.LENGTH - H) ** 3 + H**3) / 3
-    expected = -0.5 * RHO * cd * (physics.LATERAL_AREA / physics.LENGTH) * 150 * sweep
-    assert damping[:2] == pytest.approx([expected * 0.1, expected * -0.05], rel=1e-3)
+    # At least the potential-flow lift at the leading end, linear in the turn: -rho A_base |w| h² omega.
+    linear = -RHO * physics.BASE_AREA * 150 * H**2
+    assert damping[0] < linear * 0.1 * 0.999
+    assert damping[1] > linear * -0.05 * 0.999
     # The fins sweeping through the air resist the turn too.
     assert (turning.fins_torque - still.fins_torque)[0] < 0

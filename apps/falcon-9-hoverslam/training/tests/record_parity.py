@@ -28,7 +28,7 @@ from tests.world import QUIET
 OUT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "python-parity.json"
 STATE_FIELDS = (
     *("t", "pos", "vel", "quat", "omega", "fuel", "rcs_gas", "throttle", "engine_on", "ignite_timer"),
-    *("ignitions_left", "gimbal", "fins", "slosh", "ship", "specific_force", "contacts", "touched", "impact", "settle"),
+    *("ignitions_left", "gimbal", "fins", "slosh", "ship", "specific_force", "contacts", "touched", "impact", "side_impact", "touch_tilt", "settle"),
     *("legs", "legs_cmd", "legs_broken"),
 )
 WEATHER = {
@@ -141,6 +141,29 @@ CASES = {
         },
         legs_after=0.0,
         seconds=8.0,
+    ),
+    # Rough seas: a firm touchdown on a rolling, heaving deck, judged relative to the deck where the booster is.
+    "rough_touchdown": Case(
+        overrides={**WEATHER, "wave_height": 4.3, "swell_height": 0.8},
+        at={
+            "pos": [-3.0, 2.0, None],
+            "vel": [-0.5, 0.4, -2.5],
+            "quat": tilt(4, 0.8),
+            "omega": [0.0, 0.0, 0.0],
+            "fuel": 500.0,
+            "phases": PHASES,
+            "drift_dir": 0.4,
+            "legs": 1.0,
+        },
+        legs_after=0.0,
+        seconds=12.0,
+    ),
+    # Leaning past the line between two feet: over it goes.
+    "tipping": Case(
+        overrides={"leg_touch_tilt": 60},  # legs that take the lean, to see the tipping alone
+        at={"pos": [0.0, 0.0, None], "vel": [0.0, 0.0, -0.5], "quat": tilt(26, 0.785), "fuel": 500.0, "legs": 1.0},
+        legs_after=0.0,
+        seconds=4.0,
     ),
 }
 

@@ -22,10 +22,20 @@ from rocket.physics import (
 )
 
 ACTION_SIZE = 10
-OBS_SIZE = 43
+# What the flight computer measures at one moment (`sense`)...
+FRAME_SIZE = 45
+# ...and what the pilot sees: the latest frame and those 0.25, 0.5 and 1 s before it, each as late as the sensors
+# deliver it. A short memory, as a real flight computer's estimator has, from which trends show: drift in the wind,
+# the deck's swing, a sensor's bias.
+HISTORY = (0, 5, 10, 20)  # control steps back
+OBS_SIZE = FRAME_SIZE * len(HISTORY)
+BUFFER_SLOTS = LATENCY_SLOTS + max(HISTORY)
 
 # Spinning faster than this (rad/s, about 570 deg/s) a real stage breaks up: the attempt is lost.
 MAX_SPIN = 10.0
+
+# The feet in order around the stage (anticlockwise seen from above): physics.FEET's indices.
+FOOT_RING = (0, 2, 1, 3)
 
 # How an episode ended. 0 means it is still flying.
 FLYING, LANDED, CRASHED, TIPPED, SPLASHED, LOST, TIMEOUT = range(7)
@@ -36,7 +46,7 @@ class Env(NamedTuple):
     """One environment: physics state plus what the flight computer has seen."""
 
     world: State
-    obs_buffer: jax.Array  # (LATENCY_SLOTS, OBS_SIZE), newest first
+    obs_buffer: jax.Array  # (BUFFER_SLOTS, FRAME_SIZE) frames as measured, newest first
     potential: jax.Array
     outcome: jax.Array  # one of the outcome codes
     steps: jax.Array
@@ -186,6 +196,8 @@ def place(
         contacts=jnp.zeros(()),
         touched=jnp.zeros(()),
         impact=jnp.zeros(()),
+        side_impact=jnp.zeros(()),
+        touch_tilt=jnp.zeros(()),
         settle=jnp.zeros(()),
         fuel_used=jnp.zeros(()),
         slosh=jnp.zeros(4),
@@ -199,10 +211,12 @@ def place(
     world = world._replace(ship=physics.ship_at_rest(world.t, world))
     deck = physics.deck_at(world.t, world)
     world = world._replace(gps_hold=world.pos - deck.centre)
-    obs = sense(world, jax.random.PRNGKey(0) if key is None else key)
+    frame = sense(world, jax.random.PRNGKey(0) if key is None else key)
+    buffer = jnp.tile(frame, (BUFFER_SLOTS, 1))
+    obs = observe(buffer, jnp.zeros((), jnp.int32))
     env = Env(
         world=world,
-        obs_buffer=jnp.tile(obs, (LATENCY_SLOTS, 1)),
+        obs_buffer=buffer,
         potential=potential(world),
         outcome=jnp.zeros((), jnp.int32),
         steps=jnp.zeros((), jnp.int32),
@@ -211,6 +225,11 @@ def place(
 
 
 # ---------------------------------------------------------------- sensing
+
+
+def observe(buffer: jax.Array, delay: jax.Array) -> jax.Array:
+    """What the pilot sees: the frames HISTORY steps apart, each `delay` steps late."""
+    return jnp.concatenate([buffer[delay + lag] for lag in HISTORY])
 
 
 def sense(s: State, key: jax.Array) -> jax.Array:
@@ -260,6 +279,9 @@ def sense(s: State, key: jax.Array) -> jax.Array:
                     p_(prm, "max_thrust") / (mass * g) / 3.0,
                     g / 10.0,
                     physics.legs_seen(s),
+                    # The ship reports how its deck is turning: roll and pitch rates.
+                    deck.angular[0] * 10,
+                    deck.angular[1] * 10,
                 ]
             ),
         ]
@@ -350,12 +372,25 @@ def judge(s: State) -> tuple[jax.Array, jax.Array]:
     rel = s.pos - deck.centre
     rot = physics.quat_to_mat(s.quat)
     up = rot[:, 2]
-    tilt_to_deck = jnp.arccos(jnp.clip(jnp.dot(up, deck.rotation[:, 2]), -1.0, 1.0))
     tilt = jnp.arccos(jnp.clip(up[2], -1.0, 1.0))
-    vrel = s.vel - deck.velocity
-    resting = (s.contacts >= 3) & (jnp.linalg.norm(vrel) < 0.5) & (jnp.linalg.norm(s.omega) < 0.1)
+    # Resting means still relative to the deck where the booster stands: on a rolling deck the deck under its centre
+    # of mass moves with the roll too, and the booster turns with the deck.
+    vrel = s.vel - (deck.velocity + jnp.cross(deck.angular, rel))
+    omega_rel = rot @ s.omega - deck.angular
+    resting = (s.contacts >= 3) & (jnp.linalg.norm(vrel) < 0.5) & (jnp.linalg.norm(omega_rel) < 0.1)
     resting = resting & (s.engine_on == 0) & (s.ignite_timer == 0)
     settle = jnp.where(resting, s.settle + CONTROL_DT, 0.0)
+    # Tipping over: seen square to the deck, the centre of mass has passed beyond the line between two neighbouring
+    # feet, so gravity can only take the stage further over.
+    cx, cy = s.com_xy
+    h = physics.com_height_of(s)
+    feet_b = jnp.stack([physics.FEET[:, 0] - cx, physics.FEET[:, 1] - cy, jnp.full(4, -h - FOOT_DROP)], axis=1)
+    feet = ((s.pos + feet_b @ rot.T) - deck.centre) @ deck.rotation  # deck frame
+    centre = rel @ deck.rotation
+    ring = feet[jnp.array(FOOT_RING)][:, :2]
+    edge = jnp.roll(ring, -1, axis=0) - ring
+    to_com = centre[:2] - ring
+    beyond = jnp.any(edge[:, 0] * to_com[:, 1] - edge[:, 1] * to_com[:, 0] < 0)
 
     bottom = s.pos + rot @ jnp.array([0.0, 0.0, -physics.com_height_of(s)])
     local = deck.rotation.T @ (bottom - deck.centre)
@@ -370,8 +405,14 @@ def judge(s: State) -> tuple[jax.Array, jax.Array]:
     )
     sea = physics.sea_level(bottom[0], bottom[1], s.t, s)
     outcome = jnp.where((bottom[2] < sea + 0.3) & ~over_deck, SPLASHED, outcome)
-    outcome = jnp.where((s.touched > 0) & (tilt_to_deck > jnp.deg2rad(14.0)), TIPPED, outcome)
-    outcome = jnp.where(s.impact > p_(prm, "leg_crush_speed"), CRASHED, outcome)
+    outcome = jnp.where((s.touched > 0) & beyond, TIPPED, outcome)
+    # The legs give way: touching down too fast, sliding sideways, or leaning against the deck.
+    broke = (
+        (s.impact > p_(prm, "leg_crush_speed"))
+        | (s.side_impact > p_(prm, "leg_side_speed"))
+        | (s.touch_tilt > jnp.deg2rad(p_(prm, "leg_touch_tilt")))
+    )
+    outcome = jnp.where(broke, CRASHED, outcome)
     outcome = jnp.where((local[2] < 0.5) & over_deck & (s.contacts == 0), CRASHED, outcome)
     outcome = jnp.where(settle >= 1.5, LANDED, outcome)
     # A state the numbers can no longer describe ends the attempt as lost, whatever else it looked like.
@@ -427,7 +468,7 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     obs_now = jnp.where(jnp.isfinite(obs_now), obs_now, 0.0)
     buffer = jnp.concatenate([obs_now[None], env.obs_buffer[:-1]])
     delay = jnp.clip(jnp.round(p_(prm, "sensor_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
-    obs = buffer[delay]
+    obs = observe(buffer, delay)
     info = jnp.nan_to_num(jnp.array([miss, s.impact, fuel_left, s.t]), nan=0.0, posinf=0.0, neginf=0.0)
     new_env = Env(
         world=s,
