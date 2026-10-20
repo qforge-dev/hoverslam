@@ -252,9 +252,11 @@ body.supercut .mission, body.supercut .track, body.supercut .toggles, body.super
 body.supercut #timeline { justify-content: center; }
 #sc-count { font-size: 64px; font-weight: 400; letter-spacing: -0.03em; margin-top: 6px; }
 #sc-sub { font-family: var(--mono); font-size: 12px; color: var(--green); margin-top: 2px; }
-#sc-tallies { display: flex; gap: 22px; margin-top: 14px; }
+#sc-tallies { display: grid; grid-template-columns: repeat(4, 112px); gap: 8px 22px; margin-top: 14px; }
+@media (max-width: 560px) { #sc-tallies { grid-template-columns: repeat(2, 112px); } }
 #sc-tallies span { display: flex; flex-direction: column; font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
-#sc-tallies b { font-family: Geist, sans-serif; font-size: 34px; font-weight: 400; letter-spacing: -0.02em; }
+/* Equal-width digits and a fixed column: counters rolling up (8.3M to 34.7M) never shift their neighbours. */
+#sc-tallies b { font-family: Geist, sans-serif; font-size: 34px; font-weight: 400; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #sc-tallies .bad b { color: var(--bad); }
 #sc-tallies .sea b { color: #8fb8d8; }
 #sc-tallies .warn b { color: var(--warn); }
