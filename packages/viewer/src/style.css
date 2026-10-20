@@ -293,3 +293,51 @@ body.recording { background: #000; }
 #stage canvas { cursor: grab; }
 body.recording #cam-help { display: none; }
 #run { margin-left: 8px; }
+
+/* ---------------------------------------------------------------- phones */
+/* The header wraps onto rows (brand, modes, cameras); the Supercut's titles sit under it (--top-h, set by
+   the viewer), its record panel above the play controls, and the banner and callouts in between. */
+@media (max-width: 560px) {
+  #top { flex-wrap: wrap; gap: 8px 2px; padding: 10px 12px 10px; }
+  .brand { flex: 1 1 100%; min-width: 0; }
+  .wordmark { font-size: 18px; }
+  .brand .eyebrow { font-size: 10px; letter-spacing: 0.08em; flex-wrap: wrap; }
+  .brand .eyebrow select { max-width: 160px; font-size: 10px; }
+  .modes, .cams { flex: 1 1 100%; max-width: none; flex-wrap: nowrap; justify-content: stretch; }
+  .modes button, .cams button { flex: 1 1 auto; padding: 7px 4px; font-size: 10px; letter-spacing: 0.04em; white-space: nowrap; }
+  .cams button .key { display: none; }
+  #sound { margin-left: 4px; }
+  #mix { flex: 0 0 28px; }
+  /* Keyboard and mouse controls: nothing to do with a touch screen. */
+  #cam-help { display: none; }
+  #callouts { top: calc(var(--top-h, 140px) + 200px); width: max-content; max-width: calc(100vw - 32px); }
+  .callout { font-size: 10px; padding: 6px 10px; }
+  /* Halfway down the room the header leaves. */
+  #banner { top: calc(50% + var(--top-h, 140px) / 2 - 6px); width: calc(100vw - 32px); font-size: 26px; text-align: center; white-space: normal; }
+  #banner small { font-size: 10px; line-height: 1.4; letter-spacing: 0.06em; }
+
+  body.supercut .brand .eyebrow.facts { display: none; }
+  body.supercut #supercut-hud { left: 12px; right: 12px; top: calc(var(--top-h, 140px) + 10px); max-width: none; }
+  #supercut-hud .eyebrow { font-size: 10px; }
+  #sc-count { font-size: 32px; line-height: 1.1; margin-top: 2px; white-space: nowrap; }
+  #sc-sub { font-size: 10px; line-height: 1.4; }
+  #sc-tallies { gap: 4px 22px; margin-top: 8px; }
+  #sc-tallies span { font-size: 9px; }
+  #sc-tallies b { font-size: 24px; }
+  body.supercut #supercut-panel { left: 8px; right: 8px; bottom: 58px; transform: none; max-width: none; padding: 8px; }
+  #supercut-panel .sb-field { flex-basis: 100%; margin: 0 0 4px; grid-template-columns: auto 1fr; }
+  #supercut-panel > button { flex: 1 1 0; padding: 7px 2px; font-size: 10px; letter-spacing: 0.02em; white-space: nowrap; }
+  #rec-options { margin-top: 6px; gap: 6px 10px; font-size: 10px; }
+  #rec-options select { max-width: 112px; font-size: 10px; padding: 5px 6px; }
+  /* One row: the camera and quality choices name themselves ("Auto-cut", "1080p"), so their labels go. */
+  #rec-options label:has(select) { font-size: 0; gap: 0; }
+  #sc-status { flex-basis: 100%; max-width: none; margin: 6px 0 0; font-size: 10px; }
+  #timeline { padding: 8px 12px; }
+  .mission { top: calc(var(--top-h, 140px) + 8px); width: calc(100vw - 24px); }
+}
+/* Short phones: the Supercut's titles keep only the headline and the counters. */
+@media (max-width: 560px) and (max-height: 700px) {
+  #supercut-hud .eyebrow, #sc-sub { display: none; }
+  #callouts { top: calc(var(--top-h, 140px) + 150px); }
+  #banner { top: calc(50% + var(--top-h, 140px) / 2 - 44px); font-size: 22px; }
+}

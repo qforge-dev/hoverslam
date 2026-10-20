@@ -557,6 +557,9 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     };
     play.onclick = togglePlay;
     byId("restart").onclick = () => this.restart();
+    // The header's height as --top-h, for what sits under it on phones, where it wraps onto several rows.
+    const top = byId("top");
+    new ResizeObserver(() => document.body.style.setProperty("--top-h", `${top.offsetHeight}px`)).observe(top);
     const scenario = byId("scenario", HTMLSelectElement);
     scenario.onchange = () => {
       void this.setScenario(Number(scenario.value));
