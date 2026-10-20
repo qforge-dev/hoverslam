@@ -617,7 +617,7 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
   /** The booster's flight computer: its navigation, its engines and fins, and what the tower tells it. */
   private sense(s: CatchState, P: CatchParams): number[] {
     const rng = this.rng;
-    const rain = Math.max(P.rain, P.storm);
+    const rain = P.rain;
     const rot = quatToMat(s.quat);
     const held = s.gpsOut > 0 ? s.gpsHold : this.relative(s);
     const rel = held.map((x) => x + P.gps_noise * (1 + 2 * rain) * rng.gaussian()) as Vec3;

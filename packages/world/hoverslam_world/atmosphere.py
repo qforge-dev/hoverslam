@@ -34,8 +34,7 @@ def speed_of_sound(z: jax.Array) -> jax.Array:
 def wind_at(z: jax.Array, t: jax.Array, w: Any, param: Param) -> jax.Array:
     """Wind velocity at height z and time t: sheared, veering mean wind plus gusts, turbulence, updraft and a
     microburst (windAt, term for term)."""
-    storm = param("storm")
-    speed = (param("wind_speed") + 8 * storm) * jnp.minimum((jnp.maximum(z, 1.0) / 10) ** param("wind_shear"), 3.0)
+    speed = param("wind_speed") * jnp.minimum((jnp.maximum(z, 1.0) / 10) ** param("wind_shear"), 3.0)
     heading = jnp.deg2rad(param("wind_direction") + param("wind_veer") * z / 1000)
     active, start, direction = w.micro
     phase = jnp.clip((t - start) / 8, 0.0, 1.0)
@@ -51,14 +50,13 @@ def wind_at(z: jax.Array, t: jax.Array, w: Any, param: Param) -> jax.Array:
 
 def advance_weather(w: Any, param: Param, key: jax.Array, dt: float) -> tuple[jax.Array, jax.Array, jax.Array]:
     """(gust, turb, updraft) after dt: exact Ornstein-Uhlenbeck updates (advanceWeather)."""
-    storm = param("storm")
     k1, k2, k3 = jax.random.split(key, 3)
 
     def ou(x, tau, sigma, k):
         a = jnp.exp(-dt / tau)
         return x * a + sigma * jnp.sqrt(1 - a * a) * jax.random.normal(k, jnp.shape(x))
 
-    gust = ou(w.gust, param("gust_timescale"), param("gust_strength") * (1 + 2 * storm), k1)
-    turb = ou(w.turb, 0.4, param("turbulence") * (1 + 2 * storm), k2)
-    updraft = ou(w.updraft, 6.0, param("updraft") * (1 + storm), k3)
+    gust = ou(w.gust, param("gust_timescale"), param("gust_strength"), k1)
+    turb = ou(w.turb, 0.4, param("turbulence"), k2)
+    updraft = ou(w.updraft, 6.0, param("updraft"), k3)
     return gust, turb, updraft

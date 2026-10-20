@@ -44,7 +44,7 @@ SWEEP_LEVELS = 8
 SWEEP_ATTEMPTS = 100
 SCENARIO_ATTEMPTS = 500
 
-# One factor at a time, from the low to the high end of its training range.
+# One factor at a time, across the whole range the world can take (past the training envelope).
 SWEEPS = (
     "wind_speed",
     "gust_strength",
@@ -148,9 +148,9 @@ def build_suite(scale: float = 1.0) -> Suite:
         )
         add("ladder", f"{difficulty:g}", block, difficulty)
 
-    # Sweeps: one factor across its training range, edge to edge.
+    # Sweeps: one factor across the world's whole range, edge to edge.
     for name in SWEEPS:
-        lo, hi = float(train[INDEX[name], 1]), float(train[INDEX[name], 2])
+        lo, hi = BY_NAME[name].lo, BY_NAME[name].hi
         for i, value in enumerate(np.linspace(lo, hi, SWEEP_LEVELS)):
             block = np.repeat(vector({name: float(value)})[None], _count(SWEEP_ATTEMPTS, scale), axis=0)
             add("sweep", f"{name}@{i}", block, float(value))

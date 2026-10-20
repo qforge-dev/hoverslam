@@ -1,6 +1,6 @@
 // The test-mode world controls. Each parameter gets the control that fits it: a compass that turns with
 // the camera for directions, buttons for planets and counts, sliders that also say what a value means
-// (Beaufort wind, sea state, storm and rain words) for the rest, every value in its natural unit. What a
+// (Beaufort wind, sea state and rain words) for the rest, every value in its natural unit. What a
 // mission's parameters are called and how they read comes in a ControlsVocabulary.
 
 import type { ParamSpec } from "@hoverslam/sim";

@@ -588,11 +588,10 @@ def test_after_an_attempt_ends_the_next_one_sees_only_its_own_history():
             break
     assert bool(out.done)
     # What reset gives for that key, then stepped by hand alongside.
-    _, k_params, k_reset, k_level, k_mission = jax.random.split(k, 5)
+    _, k_params, k_reset, k_level = jax.random.split(k, 4)
     levels = jnp.full(len(env.CURRICULUM), difficulty)
-    level, _, mission = env.curriculum_levels(k_level, levels)
+    level, _ = env.curriculum_levels(k_level, levels)
     params = env.sample_params(k_params, table, level)
-    params = jnp.where(mission, env.mission_start(k_mission, params), params)
     fresh, fresh_obs = env.reset(k_reset, params)
     assert np.asarray(out.obs) == pytest.approx(np.asarray(fresh_obs))
     reference = fresh

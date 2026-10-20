@@ -55,7 +55,6 @@ PARAMS: tuple[Param, ...] = (
     Param('microburst_chance', 'wind', '-', 0, 0, 0, 0.1, "Chance of a violent downdraft: catches are not attempted in storms (§7)"),
     Param('microburst_strength', 'wind', 'm/s', 12, 12, 6, 20, "Downdraft speed at the core of a microburst"),
     # Weather
-    Param('storm', 'weather', '0-1', 0, 0, 0, 0.5, "Master knob: scales gusts, turbulence and rain"),
     Param('rain', 'weather', '0-1', 0, 0, 0, 1, "Noisier sensors"),
     # Booster
     Param('dry_mass', 'booster', 'kg', 266000, 266000, 245000, 285000, "Empty booster after the hot-stage ring is jettisoned (§2)"),
@@ -168,7 +167,7 @@ PACES: tuple[float, ...] = tuple({"start": 0.4}.get(name, 1.0) for name in CURRI
 ENVELOPE: dict[str, tuple[float, float]] = {
     # Weather: no catch is flown in a storm or a microburst; wind and gusts up to about Falcon 9's 30 kt limit.
     "wind_speed": (0, 12), "gust_strength": (0, 3), "turbulence": (0, 1), "updraft": (0, 1),
-    "microburst_chance": (0, 0), "storm": (0, 0.2),
+    "microburst_chance": (0, 0),
     # Faults: a few percent of engines failing, not half.
     "engine_out_chance": (0, 0.1), "relight_failure": (0, 0.1), "thrust_misalignment": (0, 0.25),
     # Hardware: its slow tails left for testing.

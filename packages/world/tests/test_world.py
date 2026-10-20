@@ -12,7 +12,7 @@ from hoverslam_world import atmosphere
 from hoverslam_world.rotation import axis_angle, quat_mul, quat_to_mat, tilt_of
 
 AIR = {
-    "air_density": 1.2, "scale_height": 8500.0, "storm": 0.0, "wind_speed": 6.0, "wind_shear": 0.14,
+    "air_density": 1.2, "scale_height": 8500.0, "wind_speed": 6.0, "wind_shear": 0.14,
     "wind_direction": 90.0, "wind_veer": 0.0, "microburst_strength": 10.0, "gust_timescale": 3.0,
     "gust_strength": 2.0, "turbulence": 0.5, "updraft": 0.3,
 }  # fmt: skip

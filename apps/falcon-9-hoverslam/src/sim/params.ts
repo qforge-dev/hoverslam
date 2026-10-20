@@ -7,7 +7,7 @@ export const DRONESHIP_PARAMS = [
   "gravity", "air_density", "scale_height",
   "wind_speed", "wind_direction", "wind_shear", "wind_veer", "gust_strength", "gust_timescale", "turbulence", "updraft",
   "microburst_chance", "microburst_strength",
-  "storm", "rain",
+  "rain",
   "wave_height", "wave_period", "wave_direction", "swell_height", "swell_period",
   "ship_roll_period", "ship_heave_period", "ship_damping", "ship_drift", "ship_station_error", "deck_half_width", "deck_friction",
   "dry_mass", "fuel_mass", "com_height", "com_offset", "slosh_fraction", "slosh_damping", "drag_coefficient",

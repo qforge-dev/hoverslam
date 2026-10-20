@@ -12,7 +12,7 @@ export const DRONESHIP_VOCABULARY: ControlsVocabulary = {
   groups: ["wind", "weather", "sea", "booster", "engine", "controls", "sensors", "start"],
   openGroups: ["wind", "weather", "sea"],
   titles: {
-    storm: "Storm", rain: "Rain", air_density: "Air density", scale_height: "Atmosphere height",
+    rain: "Rain", air_density: "Air density", scale_height: "Atmosphere height",
     wind_shear: "Wind shear", wind_veer: "Wind turning with height",
     gust_strength: "Gusts", gust_timescale: "Gust length", turbulence: "Turbulence", updraft: "Updrafts",
     microburst_chance: "Microburst chance", microburst_strength: "Microburst strength",
@@ -40,7 +40,6 @@ export const DRONESHIP_VOCABULARY: ControlsVocabulary = {
     wind_speed: BEAUFORT,
     wave_height: SEA_STATE,
     swell_height: [[0.05, "None"], [1, "Low"], [2, "Moderate"], [Infinity, "Heavy"]],
-    storm: [[0.05, "Off"], [0.3, "Squally"], [0.6, "Stormy"], [0.85, "Severe"], [Infinity, "Violent"]],
     rain: [[0.05, "Dry"], [0.3, "Drizzle"], [0.65, "Rain"], [Infinity, "Downpour"]],
     turbulence: [[0.05, "Smooth"], [1, "Light"], [2, "Moderate"], [Infinity, "Severe"]],
     gust_strength: [[0.05, "None"], [3, "Light"], [6, "Strong"], [Infinity, "Violent"]],

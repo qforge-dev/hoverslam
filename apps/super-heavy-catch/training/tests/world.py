@@ -12,7 +12,7 @@ from catch.params import vector
 
 # Still air, perfect sensors and actuators, every engine healthy, the catch on: nothing random is left.
 QUIET: dict[str, float] = {
-    "wind_speed": 0, "gust_strength": 0, "turbulence": 0, "updraft": 0, "microburst_chance": 0, "storm": 0, "rain": 0,
+    "wind_speed": 0, "gust_strength": 0, "turbulence": 0, "updraft": 0, "microburst_chance": 0, "rain": 0,
     "com_offset": 0, "thrust_misalignment": 0, "thrust_noise": 0, "actuator_noise": 0,
     "relight_failure": 0, "engine_out_chance": 0, "catch_abort_chance": 0, "tower_actuator_noise": 0,
     "tower_sensor_noise": 0, "tower_latency": 0, "gps_noise": 0, "velocity_noise": 0, "attitude_noise": 0,

@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from rocket import benchmark, env, exam, ppo
-from rocket.params import INDEX, INTEGERS, columns, vector
+from rocket.params import BY_NAME, ENVELOPE, INDEX, INTEGERS, columns, vector
 
 TRAIN = columns()  # (easy, lo, hi) per parameter
 
@@ -31,8 +31,9 @@ def rows(suite: benchmark.Suite, part: str, key: str | None = None) -> np.ndarra
 
 def test_the_suite_has_its_four_parts_at_full_size(suite):
     parts = {p: len(rows(suite, p)) for p in ("realistic", "ladder", "sweep", "scenario")}
-    assert parts == {"realistic": 4000, "ladder": 20000, "sweep": 14 * 8 * 100, "scenario": 9 * 500}
-    assert suite.attempts == sum(parts.values()) == 39_700
+    trained = sum(s.in_training for s in exam.SCENARIOS)
+    assert parts == {"realistic": 4000, "ladder": 20000, "sweep": 14 * 8 * 100, "scenario": trained * 500}
+    assert suite.attempts == sum(parts.values())
     assert [g.key for g in suite.groups if g.part == "scenario"] == [s.key for s in exam.SCENARIOS if s.in_training]
 
 
@@ -63,13 +64,21 @@ def test_sweeps_run_each_factor_edge_to_edge_with_everything_else_nominal(suite)
     for name in benchmark.SWEEPS:
         levels = [g for g in suite.groups if g.part == "sweep" and g.key.startswith(f"{name}@")]
         assert len(levels) == benchmark.SWEEP_LEVELS
-        assert levels[0].level == pytest.approx(TRAIN[INDEX[name], 1])
-        assert levels[-1].level == pytest.approx(TRAIN[INDEX[name], 2])
+        assert levels[0].level == pytest.approx(BY_NAME[name].lo)
+        assert levels[-1].level == pytest.approx(BY_NAME[name].hi)
         for g in levels:
             block = suite.table[g.start : g.stop]
             assert block[:, INDEX[name]] == pytest.approx(g.level)
             others = np.delete(block, INDEX[name], axis=1)
             assert (others == np.delete(nominal, INDEX[name])).all()
+
+
+def test_sweeps_reach_past_the_training_envelope_to_measure_its_edges(suite):
+    past = [name for name in benchmark.SWEEPS if name in ENVELOPE and BY_NAME[name].hi > ENVELOPE[name][1]]
+    assert {"wind_speed", "wave_height", "start_offset"} <= set(past)
+    for name in past:
+        top = max(g.level for g in suite.groups if g.part == "sweep" and g.key.startswith(f"{name}@"))
+        assert top > ENVELOPE[name][1]
 
 
 def test_realistic_worlds_stay_in_their_bands(suite):

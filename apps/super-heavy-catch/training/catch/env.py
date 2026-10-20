@@ -102,11 +102,10 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
     lean = jnp.concatenate([jnp.cos(tilt / 2)[None], jnp.sin(tilt / 2) * tilt_axis])
     yaw = jnp.array([jnp.cos(roll / 2), 0.0, 0.0, jnp.sin(roll / 2)])
     target = ph.catch_point(jnp.zeros(()))
-    storm = p_(prm, "storm")
     gusts = jax.random.normal(ks[7], (6,))
     mis_angle = jax.random.uniform(ks[8]) * 6.283
     com_angle = jax.random.uniform(ks[9]) * 6.283
-    micro_on = (jax.random.uniform(ks[10]) < p_(prm, "microburst_chance") * (1 + storm)).astype(prm.dtype)
+    micro_on = (jax.random.uniform(ks[10]) < p_(prm, "microburst_chance")).astype(prm.dtype)
     micro_k = jax.random.split(ks[11])
     micro = jnp.array([micro_on, 3 + jax.random.uniform(micro_k[0]) * 22, jax.random.uniform(micro_k[1]) * 6.283])
     out_k = jax.random.split(ks[13])
@@ -123,9 +122,9 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
         ),
         quat=ph.quat_mul(lean, yaw),
         omega=jnp.deg2rad(p_(prm, "start_spin")) * spin_dir / (jnp.linalg.norm(spin_dir) + 1e-9),
-        gust=gusts[:2] * p_(prm, "gust_strength") * (1 + 2 * storm),
-        turb=gusts[2:5] * p_(prm, "turbulence") * (1 + 2 * storm),
-        updraft=gusts[5] * p_(prm, "updraft") * (1 + storm),
+        gust=gusts[:2] * p_(prm, "gust_strength"),
+        turb=gusts[2:5] * p_(prm, "turbulence"),
+        updraft=gusts[5] * p_(prm, "updraft"),
         micro=micro,
         misalign=jnp.deg2rad(p_(prm, "thrust_misalignment")) * jnp.array([jnp.cos(mis_angle), jnp.sin(mis_angle)]),
         com_xy=p_(prm, "com_offset") * jnp.array([jnp.cos(com_angle), jnp.sin(com_angle)]),
@@ -263,7 +262,7 @@ def sense(s: State, key: jax.Array) -> jax.Array:
     """BOOSTER_OBSERVATION: the booster's navigation, its engines and fins, and what the tower tells it."""
     prm = s.params
     k1, k2, k3 = jax.random.split(key, 3)
-    rain = jnp.maximum(p_(prm, "rain"), p_(prm, "storm"))
+    rain = p_(prm, "rain")
     rot = ph.quat_to_mat(s.quat)
     held = jnp.where(s.gps_out > 0, s.gps_hold, relative(s))
     rel = held + p_(prm, "gps_noise") * (1 + 2 * rain) * jax.random.normal(k1, (3,))

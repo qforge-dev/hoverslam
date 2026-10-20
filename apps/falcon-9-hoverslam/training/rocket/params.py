@@ -4,10 +4,11 @@ Each parameter has four values:
 
 - `nominal`: the value a scenario starts from (what the viewer shows by default),
 - `easy`: where the training curriculum starts,
-- `lo`, `hi`: the range training samples from once the curriculum is complete.
+- `lo`, `hi`: the range the world can take (the viewer's sliders, the benchmark's sweeps).
 
+Training samples inside ENVELOPE where it narrows (lo, hi): the conditions a real recovery would fly in.
 During training a parameter is drawn as `easy + difficulty * (U(lo, hi) - easy)`, so
-difficulty 0 is a calm, short, forgiving drop and difficulty 1 is the full range.
+difficulty 0 is a calm, short, forgiving drop and difficulty 1 is the whole envelope.
 """
 
 from dataclasses import dataclass
@@ -46,7 +47,6 @@ PARAMS: tuple[Param, ...] = (
     Param('microburst_chance', 'wind', '-', 0, 0, 0, 0.3, 'Chance of a violent downdraft during the descent'),
     Param('microburst_strength', 'wind', 'm/s', 12, 12, 6, 25, 'Downdraft speed at the core of a microburst'),
     # Weather
-    Param('storm', 'weather', '0-1', 0, 0, 0, 1, 'Master knob: scales gusts, turbulence, waves and rain'),
     Param('rain', 'weather', '0-1', 0, 0, 0, 1, 'Wet deck (less friction) and noisier sensors'),
     # Sea and droneship
     Param('wave_height', 'sea', 'm', 0.5, 0, 0, 5, 'Significant height of wind waves'),
@@ -113,6 +113,30 @@ PARAMS: tuple[Param, ...] = (
 )
 # fmt: on
 
+# The landing envelope Falcon 9 trains in. SpaceX does not publish its recovery limits: these are estimates,
+# checked by flying the CEM autopilot at difficulty 1. Past them (gales, 5 m seas, 700 m misses) a recovery
+# would be called off; the benchmark still sweeps there to measure the edges.
+ENVELOPE: dict[str, tuple[float, float]] = {
+    "wind_speed": (0, 12),
+    "wind_shear": (0.08, 0.16),  # open sea: the wind aloft is ~2x the 10 m wind at 1 km, not 3x
+    "gust_strength": (0, 5),
+    "turbulence": (0, 2),
+    "updraft": (0, 2),
+    "microburst_chance": (0, 0.05),
+    "microburst_strength": (6, 12),
+    "wave_height": (0, 3.5),
+    "swell_height": (0, 2),
+    "ship_drift": (0, 1),
+    "ship_station_error": (0, 3),
+    "deck_half_width": (24, 28),  # the real deck is about 52 m wide
+    "start_altitude": (1200, 3500),  # lower and fast cannot stop: ~2 km to brake from 250 m/s
+    "start_speed": (60, 240),
+    "start_offset": (0, 300),
+    "start_lateral_speed": (0, 25),
+    "start_tilt": (0, 6),
+    "start_spin": (0, 2),
+}
+
 NAMES: tuple[str, ...] = tuple(p.name for p in PARAMS)
 INDEX: dict[str, int] = {name: i for i, name in enumerate(NAMES)}
 COUNT = len(PARAMS)
@@ -135,9 +159,9 @@ def vector(values: dict[str, float] | None = None, base: str = "nominal") -> np.
 def columns(ranges: dict[str, list[float]] | None = None, fixed: dict[str, float] | None = None) -> np.ndarray:
     """The training table as an array [COUNT, 3] of (easy, lo, hi).
 
-    `ranges` replaces (lo, hi) of a parameter; `fixed` pins it to one value everywhere.
+    Ranges start from ENVELOPE; `ranges` replaces (lo, hi) of a parameter; `fixed` pins it to one value everywhere.
     """
-    table = np.array([[p.easy, p.lo, p.hi] for p in PARAMS], dtype=np.float32)
+    table = np.array([[p.easy, *ENVELOPE.get(p.name, (p.lo, p.hi))] for p in PARAMS], dtype=np.float32)
     for name, bounds in (ranges or {}).items():
         if len(bounds) != 2 or bounds[0] > bounds[1]:
             raise ValueError(f"Range of {name!r} must be [lo, hi], got {bounds}")

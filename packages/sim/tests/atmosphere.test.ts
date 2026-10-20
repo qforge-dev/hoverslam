@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { advanceWeather, airDensity, speedOfSound, mulberry32, norm, StandardRandom, startMicroburst, windAt, type AtmosphereParam, type Params, type WeatherState } from "../src";
 
 const CALM: Params<AtmosphereParam> = {
-  air_density: 1.225, scale_height: 8500, storm: 0, wind_speed: 0, wind_shear: 0.14, wind_direction: 0, wind_veer: 0,
+  air_density: 1.225, scale_height: 8500, wind_speed: 0, wind_shear: 0.14, wind_direction: 0, wind_veer: 0,
   microburst_strength: 12, microburst_chance: 0, gust_timescale: 3, gust_strength: 0, turbulence: 0, updraft: 0,
 };
 const still = (): WeatherState => ({ gust: [0, 0], turb: [0, 0, 0], updraft: 0, micro: [0, 0, 0] });

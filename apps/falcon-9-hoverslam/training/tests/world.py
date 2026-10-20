@@ -17,7 +17,6 @@ QUIET: dict[str, float] = {
     "turbulence": 0,
     "updraft": 0,
     "microburst_chance": 0,
-    "storm": 0,
     "rain": 0,
     "wave_height": 0,
     "swell_height": 0,

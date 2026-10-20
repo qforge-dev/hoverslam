@@ -1,6 +1,6 @@
 // The Super Heavy tower catch, as a Mission for the shared viewer: what it simulates, draws, calls out and measures.
 
-import type { Mission, ParamValues, WorldLook } from "@hoverslam/viewer";
+import { stormLook, type Mission, type ParamValues, type WorldLook } from "@hoverslam/viewer";
 import { MILESTONE_KINDS, catchMilestones } from "./milestones";
 import { StarbaseSite } from "./scene/starbase";
 import { SuperHeavyModel } from "./scene/superheavy";
@@ -83,10 +83,9 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
   createSite: (environment) => new StarbaseSite(environment),
 
   look(p): WorldLook {
-    const storm = num(p, "storm", 0);
     return {
-      storm,
-      rain: Math.max(num(p, "rain", 0), storm),
+      storm: stormLook(num(p, "wind_speed", 0), num(p, "gust_strength", 0), 0),
+      rain: num(p, "rain", 0),
       wind: num(p, "wind_speed", 0),
       // No sea is simulated, drawn or heard here.
       waveHeight: 0,

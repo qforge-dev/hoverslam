@@ -131,9 +131,8 @@ def wave_trains(s: State) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
     deep-water wave: omega² = g k.
     """
     prm = s.params
-    storm = p_(prm, "storm")
-    wave_h = p_(prm, "wave_height") * (1 + storm)
-    swell_h = p_(prm, "swell_height") * (1 + 0.5 * storm)
+    wave_h = p_(prm, "wave_height")
+    swell_h = p_(prm, "swell_height")
     period = p_(prm, "wave_period")
     amp = jnp.array([0.35 * wave_h, 0.2 * wave_h, 0.15 * wave_h, 0.4 * swell_h])
     periods = jnp.array([period, 0.77 * period, 1.25 * period, p_(prm, "swell_period")])
@@ -507,7 +506,7 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
 
     # Landing legs against the moving, tilting deck.
     deck = deck_at(s.t, s)
-    rain = jnp.maximum(p_(prm, "rain"), p_(prm, "storm"))
+    rain = p_(prm, "rain")
     friction = p_(prm, "deck_friction") * (1 - 0.4 * rain)
     k, c = p_(prm, "leg_stiffness"), p_(prm, "leg_damping")
     normal = deck.rotation[:, 2]

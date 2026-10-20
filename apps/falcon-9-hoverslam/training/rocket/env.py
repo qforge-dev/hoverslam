@@ -89,32 +89,47 @@ _CURRICULUM_OF = {
     "sensors": "sensors",
 }
 GROUP = jnp.array([CURRICULUM.index(_CURRICULUM_OF[p.group]) for p in PARAMS], jnp.int32)  # each parameter's group
-PROBE_SHARE = 0.5  # of new attempts
+PROBE_SHARE = 0.5  # of the attempts that are not previews or whole-range draws
+# Variety in both curricula: a share of attempts with every group a notch (0.25) ahead of its level, and a share drawn
+# from the whole training range, so the hardest worlds and the full real profile are never out of sight. Without
+# them a pilot practising one group's notch at a time never met a long divert from 2 km and landed none of the real
+# scenarios, while landing three quarters of half-difficulty worlds.
+PREVIEW_SHARE = 0.15
+WHOLE_RANGE_SHARE = 0.10
 PROBE_AHEAD = 0.25  # how far above its level a probed group is drawn
-# Real missions: once the start dial is up, a share of attempts start as the real thing does (about 2 km up,
-# falling at about 180 m/s, a couple of hundred metres off), in whatever weather and sea the pilot practises.
-MISSION_AFTER = 0.6
-MISSION_SHARE = 0.10
-MISSION_START = {
-    "start_altitude": (1700.0, 2400.0),
-    "start_speed": (160.0, 200.0),
-    "start_offset": (100.0, 300.0),
-    "start_lateral_speed": (5.0, 25.0),
-    "start_tilt": (1.0, 5.0),
-    "start_spin": (0.0, 2.0),
-}
+
+
+# A real landing burn starts where the booster can still stop and still reach the ship, so a drawn start keeps
+# its speed and offset within what its altitude allows. Braking: about 15 m/s² net from one engine (a heavy,
+# low-thrust booster manages ~13, drag adds some), 1.5 s to light and spool up, the last 100 m for the final
+# approach. Aim: the ship within about 8.5° of straight below (offset ≤ 0.15 × altitude).
+BRAKE_ACCEL = 15.0
+BRAKE_REACTION = 1.5
+BRAKE_FLARE = 100.0
+AIM_SLOPE = 0.15
+
+
+def feasible_start(params: jax.Array) -> jax.Array:
+    """Cap the start speed and offset at what the start altitude leaves room to brake and steer."""
+    altitude = params[INDEX["start_altitude"]]
+    a, t = BRAKE_ACCEL, BRAKE_REACTION
+    room = jnp.maximum(altitude - BRAKE_FLARE, 0.0)
+    top_speed = -a * t + jnp.sqrt((a * t) ** 2 + 2 * a * room)  # v·t + v²/2a = room
+    speed = jnp.minimum(params[INDEX["start_speed"]], top_speed)
+    offset = jnp.minimum(params[INDEX["start_offset"]], AIM_SLOPE * altitude)
+    return params.at[INDEX["start_speed"]].set(speed).at[INDEX["start_offset"]].set(offset)
 
 
 def sample_params(key: jax.Array, table: jax.Array, difficulty: jax.Array) -> jax.Array:
     """Draw one parameter vector: easy + difficulty * (U(lo, hi) - easy), with one difficulty for every parameter
-    or one per curriculum group (CURRICULUM)."""
+    or one per curriculum group (CURRICULUM), its start kept feasible (feasible_start)."""
     easy, lo, hi = table[:, 0], table[:, 1], table[:, 2]
     u = lo + (hi - lo) * jax.random.uniform(key, (COUNT,))
     level = difficulty[GROUP] if jnp.ndim(difficulty) == 1 else difficulty
     value = easy + level * (u - easy)
     for name in INTEGERS:
         value = value.at[INDEX[name]].set(jnp.round(value[INDEX[name]]))
-    return value
+    return feasible_start(value)
 
 
 def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
@@ -148,8 +163,7 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
     spin_dir = jax.random.normal(ks[3], (3,))
     omega = jnp.deg2rad(p_(prm, "start_spin")) * spin_dir / (jnp.linalg.norm(spin_dir) + 1e-9)
 
-    storm = p_(prm, "storm")
-    micro_on = (jax.random.uniform(ks[4]) < p_(prm, "microburst_chance") * (1 + storm)).astype(prm.dtype)
+    micro_on = (jax.random.uniform(ks[4]) < p_(prm, "microburst_chance")).astype(prm.dtype)
     micro = jnp.array(
         [
             micro_on,
@@ -174,9 +188,9 @@ def reset(key: jax.Array, params: jax.Array) -> tuple[Env, jax.Array]:
         omega=omega,
         phases=jax.random.uniform(ks[10], (6,)) * 6.283,
         drift_dir=jax.random.uniform(ks[11]) * 6.283,
-        gust=gusts[:2] * p_(prm, "gust_strength") * (1 + 2 * storm),
-        turb=gusts[2:5] * p_(prm, "turbulence") * (1 + 2 * storm),
-        updraft=gusts[5] * p_(prm, "updraft") * (1 + storm),
+        gust=gusts[:2] * p_(prm, "gust_strength"),
+        turb=gusts[2:5] * p_(prm, "turbulence"),
+        updraft=gusts[5] * p_(prm, "updraft"),
         micro=micro,
         misalign=mis,
         com_xy=com,
@@ -282,7 +296,7 @@ def sense(s: State, key: jax.Array) -> jax.Array:
     """What the flight computer measures, with noise, before latency."""
     prm = s.params
     k1, k2, k3 = jax.random.split(key, 3)
-    rain = jnp.maximum(p_(prm, "rain"), p_(prm, "storm"))
+    rain = p_(prm, "rain")
     deck = physics.deck_at(s.t, s)
     rot = physics.quat_to_mat(s.quat)
 
@@ -525,45 +539,33 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
 
 def curriculum_levels(
     key: jax.Array, levels: jax.Array, dials: jax.Array | float = 1.0
-) -> tuple[jax.Array, jax.Array, jax.Array]:
-    """A new attempt's difficulty per group from the dials' levels: (difficulties, probed group or -1, mission?).
+) -> tuple[jax.Array, jax.Array]:
+    """A new attempt's difficulty per group from the dials' levels: (difficulties, probed group or -1).
 
     With `dials` (a dial per group): practice draws each group anywhere up to its level, more often near it; a probe
     raises one group, picked at random, PROBE_AHEAD above its level. Without (one dial for the whole world, all
-    levels equal): every group at one difficulty, spread up to the level, 15% of attempts a notch (0.25) ahead and
-    10% from the whole training range, so the hardest worlds are never out of sight. Either way, once the start is
-    up, a share of attempts start as a real mission does."""
-    k_probe, k_which, k_spread, k_mission, k_mix, k_one = jax.random.split(key, 6)
+    levels equal): every group at one difficulty, spread up to the level. Either way PREVIEW_SHARE of attempts have
+    every group a notch (0.25) ahead and WHOLE_RANGE_SHARE draw from the whole training range. Every world is drawn
+    from the training ranges: no hand-picked presets."""
+    k_probe, k_which, k_spread, k_mix, k_one = jax.random.split(key, 5)
     groups = levels.shape[0]
-    mission = (levels[CURRICULUM.index("start")] >= MISSION_AFTER) & (jax.random.uniform(k_mission) < MISSION_SHARE)
     # A dial per group.
     spread = levels * jnp.sqrt(jax.random.uniform(k_spread, levels.shape))
-    probing = (jax.random.uniform(k_probe) < PROBE_SHARE) & ~mission
+    probing = jax.random.uniform(k_probe) < PROBE_SHARE
     probed = jnp.where(probing, jax.random.randint(k_which, (), 0, groups), -1)
     ahead = jnp.minimum(levels + PROBE_AHEAD, 1.0)
     per_group = jnp.where(jnp.arange(groups) == probed, ahead, spread)
     # One dial for the whole world.
     level = levels.mean()
-    mix = jax.random.uniform(k_mix)
-    one = jnp.where(
-        mix < 0.10,
-        1.0,
-        jnp.where(mix < 0.25, jnp.minimum(level + 0.25, 1.0), level * jnp.sqrt(jax.random.uniform(k_one))),
-    )
+    one = jnp.full(groups, level * jnp.sqrt(jax.random.uniform(k_one)))
     use_dials = jnp.asarray(dials) > 0.5
-    return (
-        jnp.where(use_dials, per_group, jnp.full(groups, one)),
-        jnp.where(use_dials, probed, -1),
-        mission,
-    )
-
-
-def mission_start(key: jax.Array, params: jax.Array) -> jax.Array:
-    """The start of a real mission, the rest of the world as given."""
-    u = jax.random.uniform(key, (len(MISSION_START),))
-    for (name, (lo, hi)), x in zip(MISSION_START.items(), u):
-        params = params.at[INDEX[name]].set((lo + (hi - lo) * x).astype(params.dtype))
-    return params
+    chosen = jnp.where(use_dials, per_group, one)
+    # Variety, in both: previews of every group a notch ahead, and whole-range draws.
+    mix = jax.random.uniform(k_mix)
+    whole = mix < WHOLE_RANGE_SHARE
+    preview = ~whole & (mix < WHOLE_RANGE_SHARE + PREVIEW_SHARE)
+    chosen = jnp.where(whole, 1.0, jnp.where(preview, jnp.minimum(levels + 0.25, 1.0), chosen))
+    return chosen, jnp.where(use_dials & ~whole & ~preview, probed, -1)
 
 
 class Focus(NamedTuple):
@@ -608,14 +610,12 @@ def step_autoreset(
     dials: jax.Array | float = 1.0,
 ) -> Step:
     """Step, and start a fresh episode with newly drawn parameters when this one ended, its difficulty per
-    curriculum group drawn from the dials' `levels` (curriculum_levels): practice, a probe of one group, or a
-    real mission's start."""
-    k_step, k_params, k_reset, k_level, k_mission = jax.random.split(key, 5)
+    curriculum group drawn from the dials' `levels` (curriculum_levels): practice or a probe of one group."""
+    k_step, k_params, k_reset, k_level = jax.random.split(key, 4)
     env, obs, reward, info = step(env, action, k_step)
     done = env.outcome != FLYING
-    difficulty, probed, mission = curriculum_levels(k_level, levels, dials)
+    difficulty, probed = curriculum_levels(k_level, levels, dials)
     params = sample_params(k_params, table, difficulty)
-    params = jnp.where(mission, mission_start(k_mission, params), params)
     if focus is not None:
         params = focus_params(jax.random.fold_in(k_params, 1), params, focus)
     fresh, fresh_obs = reset(k_reset, params)

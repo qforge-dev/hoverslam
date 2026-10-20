@@ -517,9 +517,9 @@ async def resume_scratch(
 # Continue the site's pilot (scratch1r-base exam_0002) gently, with and without practice on the weak spots its
 # benchmark sweeps found: far starts, wind and big waves (each 0% landings at the hard end).
 WEAK_SPOTS: dict[str, list[float]] = {
-    "start_offset": [300.0, 700.0],
-    "wind_speed": [6.0, 20.0],
-    "wave_height": [3.0, 5.0],
+    "start_offset": [200.0, 300.0],
+    "wind_speed": [8.0, 12.0],
+    "wave_height": [2.5, 3.5],
 }
 GENTLE = {"learning_rate": 1e-4, "lr_decay": 0.1, "curriculum_threshold": 0.3, "curriculum_step": 0.01}
 

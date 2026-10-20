@@ -7,9 +7,9 @@ import { Ocean, type WaveTrainSpec } from "./ocean";
 
 /** How a scenario looks, worked out by the mission from its parameters. */
 export interface WorldLook {
-  /** 0..1 */
+  /** 0..1: how stormy the sky, sea and sound look, from the weather (stormLook). */
   storm: number;
-  /** 0..1, at least the storm. */
+  /** 0..1 */
   rain: number;
   /** Mean wind speed, m/s, for choppier water. */
   wind: number;
@@ -22,6 +22,12 @@ export interface WorldLook {
   /** 0..1 across the day; 0.5 is noon. */
   timeOfDay: number;
   waves: { trains: readonly WaveTrainSpec[]; direction: number; crest: number };
+}
+
+/** How stormy a world looks, 0..1, from its real weather: a fresh breeze starts to darken it, a gale, 9 m/s
+ * gusts or 5 m seas make it a full storm. Storm is a look and a preset, not a parameter of the physics. */
+export function stormLook(wind: number, gusts: number, waveHeight: number): number {
+  return Math.min(Math.max((wind - 10) / 8, (gusts - 3) / 6, (waveHeight - 2) / 3, 0), 1);
 }
 
 const CALM: WorldLook = { storm: 0, rain: 0, wind: 0, waveHeight: 0, mars: false, timeOfDay: 0.38, waves: { trains: [], direction: 0, crest: 0 } };
@@ -201,7 +207,7 @@ export class Environment {
     const fog = mars ? new THREE.Color(0.78, 0.55, 0.38) : new THREE.Color(0.68, 0.76, 0.84).lerp(new THREE.Color(0.28, 0.31, 0.35), storm);
     this.scene.fog = new THREE.FogExp2(fog, 0.00006 + 0.0006 * storm + 0.0002 * rain);
     // Rougher, choppier small-scale water in wind and storms; whitecaps from about 6 m/s.
-    const wind = look.wind + 8 * storm;
+    const wind = look.wind;
     this.ocean.look({
       sun: this.sun,
       sunColor: mars ? 0xffd2a8 : 0xfff0d8,

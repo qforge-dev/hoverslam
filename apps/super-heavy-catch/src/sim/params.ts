@@ -11,7 +11,7 @@ export const CATCH_SPECS: readonly ParamSpec[] = specs as ParamSpec[];
 export const CATCH_PARAMS = [
   "gravity", "air_density", "scale_height",
   "wind_speed", "wind_direction", "wind_shear", "wind_veer", "gust_strength", "gust_timescale", "turbulence", "updraft",
-  "microburst_chance", "microburst_strength", "storm", "rain",
+  "microburst_chance", "microburst_strength", "rain",
   "dry_mass", "propellant", "com_offset", "slosh_damping", "drag_coefficient",
   "max_thrust", "isp", "min_throttle", "throttle_lag", "gimbal_range", "gimbal_rate", "thrust_misalignment", "ignition_delay",
   "max_ignitions", "relight_failure", "engine_out_chance", "thrust_noise", "ullage_min",

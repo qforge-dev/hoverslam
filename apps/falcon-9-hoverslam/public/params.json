@@ -130,16 +130,6 @@
   "help": "Downdraft speed at the core of a microburst"
  },
  {
-  "name": "storm",
-  "group": "weather",
-  "unit": "0-1",
-  "nominal": 0,
-  "easy": 0,
-  "lo": 0,
-  "hi": 1,
-  "help": "Master knob: scales gusts, turbulence, waves and rain"
- },
- {
   "name": "rain",
   "group": "weather",
   "unit": "0-1",

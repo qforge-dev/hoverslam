@@ -9,7 +9,7 @@ export const CATCH_VOCABULARY: ControlsVocabulary = {
   groups: ["wind", "weather", "booster", "engine", "controls", "tower", "sensors", "start"],
   openGroups: ["wind", "weather", "tower"],
   titles: {
-    storm: "Storm", rain: "Rain", air_density: "Air density", scale_height: "Atmosphere height", wind_shear: "Wind shear",
+    rain: "Rain", air_density: "Air density", scale_height: "Atmosphere height", wind_shear: "Wind shear",
     wind_veer: "Wind turning with height", gust_strength: "Gusts", gust_timescale: "Gust length", turbulence: "Turbulence",
     updraft: "Updrafts", microburst_chance: "Microburst chance", microburst_strength: "Microburst strength",
     dry_mass: "Empty mass", propellant: "Propellant at start", com_offset: "Centre of mass offset", slosh_damping: "Slosh baffles",
@@ -35,7 +35,6 @@ export const CATCH_VOCABULARY: ControlsVocabulary = {
   },
   words: {
     wind_speed: BEAUFORT,
-    storm: [[0.05, "Off"], [0.3, "Squally"], [Infinity, "Stormy"]],
     rain: [[0.05, "Dry"], [0.3, "Drizzle"], [0.65, "Rain"], [Infinity, "Downpour"]],
     turbulence: [[0.05, "Smooth"], [1, "Light"], [Infinity, "Moderate"]],
     gust_strength: [[0.05, "None"], [3, "Light"], [Infinity, "Strong"]],

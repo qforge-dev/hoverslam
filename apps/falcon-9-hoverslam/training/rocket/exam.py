@@ -5,7 +5,7 @@ so differences between checkpoints come from the model alone.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ import numpy as np
 
 from rocket import env as E
 from rocket import physics, ppo
-from rocket.params import COUNT, NAMES, PARAMS, columns, vector
+from rocket.params import COUNT, INDEX, NAMES, PARAMS, columns, vector
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,7 @@ class Scenario:
     key: str
     title: str
     overrides: dict[str, float]
-    in_training: bool = True  # False: conditions the model never trained on
+    in_training: bool = True  # set from the training ranges below: False for conditions it never trains on
 
 
 SCENARIOS: tuple[Scenario, ...] = (
@@ -58,12 +58,13 @@ SCENARIOS: tuple[Scenario, ...] = (
         "storm",
         "Storm",
         {
-            "storm": 0.8,
             "rain": 0.9,
-            "wind_speed": 12,
-            "gust_strength": 6,
-            "turbulence": 2,
-            "wave_height": 3.5,
+            "wind_speed": 18,
+            "gust_strength": 9,
+            "turbulence": 3,
+            "updraft": 2,
+            "wave_height": 5,
+            "swell_height": 1,
         },
     ),
     Scenario(
@@ -106,9 +107,18 @@ SCENARIOS: tuple[Scenario, ...] = (
             "start_speed": 120,
             "wave_height": 0,
         },
-        in_training=False,
     ),
 )
+
+
+def inside_training(overrides: dict[str, float]) -> bool:
+    """Whether a preset lies inside the training ranges (rocket.params.columns): training samples ranges only,
+    so presets past them (gales, 4.5 m seas, a storm) are user and stress tests, not what the model trains for."""
+    table = columns()
+    return all(table[INDEX[n], 1] - 1e-6 <= v <= table[INDEX[n], 2] + 1e-6 for n, v in overrides.items())
+
+
+SCENARIOS = tuple(replace(s, in_training=inside_training(s.overrides)) for s in SCENARIOS)
 
 SEEDS = 24  # attempts per scenario for the statistics
 # Besides the named scenarios, random worlds from the training range at fixed difficulties (statistics only,

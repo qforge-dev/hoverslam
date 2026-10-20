@@ -1,7 +1,7 @@
 // The Falcon 9 droneship landing, as a Mission for the shared viewer: what it simulates, draws, calls out
 // and measures.
 
-import type { Mission, ParamValues, WaveTrainSpec, WorldLook } from "@hoverslam/viewer";
+import { stormLook, type Mission, type ParamValues, type WaveTrainSpec, type WorldLook } from "@hoverslam/viewer";
 import { MILESTONE_KINDS, droneshipMilestones } from "./milestones";
 import { DroneshipSite } from "./scene/droneship";
 import { Falcon9Model } from "./scene/falcon9";
@@ -13,9 +13,8 @@ const num = (p: ParamValues, name: string, fallback: number) => p[name] ?? fallb
 
 /** The four simulated wave trains of rocket/physics.py wave_trains, plus two short decorative ones. */
 function waveTrains(p: ParamValues, mars: boolean): { trains: WaveTrainSpec[]; waveHeight: number } {
-  const storm = num(p, "storm", 0);
-  const waveH = mars ? 0 : num(p, "wave_height", 0) * (1 + storm);
-  const swellH = mars ? 0 : num(p, "swell_height", 0) * (1 + 0.5 * storm);
+  const waveH = mars ? 0 : num(p, "wave_height", 0);
+  const swellH = mars ? 0 : num(p, "swell_height", 0);
   const T = num(p, "wave_period", 8);
   return {
     waveHeight: waveH,
@@ -99,12 +98,11 @@ export const droneshipMission: Mission<DroneshipFrame, DroneshipState, Droneship
   createSite: (environment) => new DroneshipSite(environment),
 
   look(p): WorldLook {
-    const storm = num(p, "storm", 0);
     const mars = num(p, "gravity", 9.81) < 5;
     const { trains, waveHeight } = waveTrains(p, mars);
     return {
-      storm,
-      rain: Math.max(num(p, "rain", 0), storm),
+      storm: mars ? 0 : stormLook(num(p, "wind_speed", 0), num(p, "gust_strength", 0), num(p, "wave_height", 0)),
+      rain: num(p, "rain", 0),
       wind: num(p, "wind_speed", 0),
       waveHeight,
       mars,

@@ -206,9 +206,8 @@ export function inertiaOf(s: Pick<DroneshipState, "fuel">, P: DroneshipParams): 
 
 /** Four deep-water wave trains (omega² = g k): three of wind sea around the wave direction, one swell. */
 export function waveTrains(P: DroneshipParams): WaveTrain[] {
-  const storm = P.storm;
-  const waveH = P.wave_height * (1 + storm);
-  const swellH = P.swell_height * (1 + 0.5 * storm);
+  const waveH = P.wave_height;
+  const swellH = P.swell_height;
   const T = P.wave_period;
   const amp = [0.35 * waveH, 0.2 * waveH, 0.15 * waveH, 0.4 * swellH];
   const periods = [T, 0.77 * T, 1.25 * T, P.swell_period];
@@ -562,7 +561,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
 
     // Four feet against the moving deck: a spring-damper normal force and regularised friction.
     const deck = deckAt(s.t, s, P);
-    const rain = Math.max(P.rain, P.storm);
+    const rain = P.rain;
     const friction = P.deck_friction * (1 - 0.4 * rain);
     const normal = col(deck.rotation, 2);
     const omegaW = mv(rot, [s.omega[0], s.omega[1], 0]);
@@ -628,7 +627,7 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
 
   private sense(s: DroneshipState, P: DroneshipParams): number[] {
     const rng = this.rng;
-    const rain = Math.max(P.rain, P.storm);
+    const rain = P.rain;
     const deck = deckAt(s.t, s, P);
     const rot = quatToMat(s.quat);
     const held = s.gpsOut > 0 ? s.gpsHold : sub(s.pos, deck.centre);

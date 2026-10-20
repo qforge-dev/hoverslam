@@ -9,7 +9,6 @@ import type { Random } from "./random";
 export type AtmosphereParam =
   | "air_density"
   | "scale_height"
-  | "storm"
   | "wind_speed"
   | "wind_shear"
   | "wind_direction"
@@ -41,8 +40,7 @@ export function speedOfSound(z: number): number {
 
 /** The wind at height z (m) and time t (s), in the simulator frame. */
 export function windAt(z: number, t: number, w: WeatherState, P: Params<AtmosphereParam>): Vec3 {
-  const storm = P.storm;
-  const speed = (P.wind_speed + 8 * storm) * Math.min(Math.pow(Math.max(z, 1) / 10, P.wind_shear), 3);
+  const speed = P.wind_speed * Math.min(Math.pow(Math.max(z, 1) / 10, P.wind_shear), 3);
   const heading = rad(P.wind_direction + (P.wind_veer * z) / 1000);
   const [active, start, direction] = w.micro;
   const phase = clamp((t - start) / 8, 0, 1);
@@ -56,26 +54,24 @@ export function windAt(z: number, t: number, w: WeatherState, P: Params<Atmosphe
 
 /** Gusts, turbulence and updrafts as Ornstein-Uhlenbeck processes. */
 export function advanceWeather(w: WeatherState, P: Params<AtmosphereParam>, dt: number, rng: Random): void {
-  const storm = P.storm;
   const ou = (x: number, tau: number, sigma: number) => {
     const a = Math.exp(-dt / tau);
     return x * a + sigma * Math.sqrt(1 - a * a) * rng.gaussian();
   };
-  w.gust = [ou(w.gust[0], P.gust_timescale, P.gust_strength * (1 + 2 * storm)), ou(w.gust[1], P.gust_timescale, P.gust_strength * (1 + 2 * storm))];
-  w.turb = [ou(w.turb[0], 0.4, P.turbulence * (1 + 2 * storm)), ou(w.turb[1], 0.4, P.turbulence * (1 + 2 * storm)), ou(w.turb[2], 0.4, P.turbulence * (1 + 2 * storm))];
-  w.updraft = ou(w.updraft, 6, P.updraft * (1 + storm));
+  w.gust = [ou(w.gust[0], P.gust_timescale, P.gust_strength), ou(w.gust[1], P.gust_timescale, P.gust_strength)];
+  w.turb = [ou(w.turb[0], 0.4, P.turbulence), ou(w.turb[1], 0.4, P.turbulence), ou(w.turb[2], 0.4, P.turbulence)];
+  w.updraft = ou(w.updraft, 6, P.updraft);
 }
 
 /** A fresh attempt's gusts, turbulence and updraft, already blowing. */
 export function startAir(P: Params<AtmosphereParam>, rng: Random): Pick<WeatherState, "gust" | "turb" | "updraft"> {
-  const storm = P.storm;
-  const gust: Vec2 = [rng.gaussian() * P.gust_strength * (1 + 2 * storm), rng.gaussian() * P.gust_strength * (1 + 2 * storm)];
-  const turb: Vec3 = [rng.gaussian() * P.turbulence * (1 + 2 * storm), rng.gaussian() * P.turbulence * (1 + 2 * storm), rng.gaussian() * P.turbulence * (1 + 2 * storm)];
-  const updraft = rng.gaussian() * P.updraft * (1 + storm);
+  const gust: Vec2 = [rng.gaussian() * P.gust_strength, rng.gaussian() * P.gust_strength];
+  const turb: Vec3 = [rng.gaussian() * P.turbulence, rng.gaussian() * P.turbulence, rng.gaussian() * P.turbulence];
+  const updraft = rng.gaussian() * P.updraft;
   return { gust, turb, updraft };
 }
 
 /** Whether this attempt meets a microburst, when it starts and where it pushes: (active, start, direction). */
 export function startMicroburst(P: Params<AtmosphereParam>, rng: Random): Vec3 {
-  return [rng.uniform() < P.microburst_chance * (1 + P.storm) ? 1 : 0, 3 + rng.uniform() * 22, rng.uniform() * 6.283];
+  return [rng.uniform() < P.microburst_chance ? 1 : 0, 3 + rng.uniform() * 22, rng.uniform() * 6.283];
 }

@@ -15,7 +15,7 @@ export const table = new ParamTable(
 
 /** Still air, a flat sea, a ship holding station, perfect sensors and actuators: nothing random is left. */
 export const QUIET: Readonly<Record<string, number>> = {
-  wind_speed: 0, gust_strength: 0, turbulence: 0, updraft: 0, microburst_chance: 0, storm: 0, rain: 0,
+  wind_speed: 0, gust_strength: 0, turbulence: 0, updraft: 0, microburst_chance: 0, rain: 0,
   wave_height: 0, swell_height: 0, ship_drift: 0, ship_station_error: 0,
   com_offset: 0, thrust_misalignment: 0, thrust_noise: 0, actuator_noise: 0,
   gps_noise: 0, velocity_noise: 0, attitude_noise: 0, sensor_latency: 0, gps_dropout: 0,

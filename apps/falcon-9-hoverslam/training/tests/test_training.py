@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from rocket import env, exam, ppo
-from rocket.params import INDEX, columns
+from rocket.params import BY_NAME, ENVELOPE, INDEX, columns
 from rocket.train import load_warm_start
 
 
@@ -78,6 +78,38 @@ def test_without_a_focus_episodes_start_exactly_as_before():
         assert (np.asarray(x) == np.asarray(y)).all()
 
 
+def test_training_stays_inside_the_landing_envelope_which_lies_inside_the_world():
+    train = columns()
+    for name, (lo, hi) in ENVELOPE.items():
+        p = BY_NAME[name]
+        assert p.lo <= lo < hi <= p.hi, name
+        assert tuple(train[INDEX[name], 1:]) == pytest.approx((lo, hi)), name
+    draws = jax.vmap(lambda k: env.sample_params(k, jnp.asarray(train), jnp.float32(1.0)))(jax.random.split(jax.random.PRNGKey(3), 2000))
+    assert float(draws[:, INDEX["wind_speed"]].max()) <= 12.0 + 1e-4
+    assert float(draws[:, INDEX["wave_height"]].max()) <= 3.5 + 1e-4
+    assert float(draws[:, INDEX["start_offset"]].max()) <= 300.0 + 1e-3
+
+
+def test_drawn_starts_leave_room_to_brake_and_reach_the_ship():
+    draws = np.asarray(
+        jax.vmap(lambda k: env.sample_params(k, jnp.asarray(columns()), jnp.float32(1.0)))(jax.random.split(jax.random.PRNGKey(4), 4000))
+    )
+    alt, speed, offset = (draws[:, INDEX[n]] for n in ("start_altitude", "start_speed", "start_offset"))
+    room = alt - env.BRAKE_FLARE
+    assert (speed * env.BRAKE_REACTION + speed**2 / (2 * env.BRAKE_ACCEL) <= room + 1e-2).all()
+    assert (offset <= env.AIM_SLOPE * alt + 1e-3).all()
+    # Low starts are slowed and kept close; high ones keep the whole range.
+    assert speed[alt < 1300].max() < 170 and offset[alt < 1300].max() <= 195
+    assert speed[alt > 2600].max() > 230 and offset[alt > 2600].max() > 290
+
+
+def test_presets_count_as_trained_only_inside_the_training_ranges():
+    trained = {s.key for s in exam.SCENARIOS if s.in_training}
+    assert {"calm", "breezy", "low_fuel", "degraded"} <= trained
+    assert not trained & {"storm", "rough_sea", "hot_approach", "mars"}
+    assert all(exam.inside_training(s.overrides) == s.in_training for s in exam.SCENARIOS)
+
+
 def test_the_weak_spots_lie_inside_the_training_ranges():
     from app import GENTLE, WEAK_SPOTS
 
@@ -108,16 +140,32 @@ def test_every_parameter_belongs_to_one_curriculum_group():
     assert groups[INDEX["gyro_bias"]] == env.CURRICULUM.index("sensors")
 
 
+def variety(level):
+    """Attempts with every group a notch ahead (previews) or from the whole range."""
+    preview = np.all(np.isclose(level, np.minimum(np.asarray(LEVELS) + 0.25, 1.0)), axis=1)
+    return preview | np.all(level == 1.0, axis=1), preview
+
+
 def test_practice_keeps_every_group_at_or_below_its_level():
-    level, probed, mission = draws(LEVELS)
-    practice = (probed < 0) & ~mission
-    # Missions first, then half of the rest probe.
-    assert practice.mean() == pytest.approx((1 - env.MISSION_SHARE) * (1 - env.PROBE_SHARE), abs=0.03)
+    level, probed = draws(LEVELS)
+    varied, _ = variety(level)
+    practice = (probed < 0) & ~varied
+    # Previews and whole-range draws first, then half of what is left probe.
+    share = (1 - env.PREVIEW_SHARE - env.WHOLE_RANGE_SHARE) * (1 - env.PROBE_SHARE)
+    assert practice.mean() == pytest.approx(share, abs=0.03)
     assert np.all(level[practice] <= np.asarray(LEVELS) + 1e-6)
 
 
+def test_previews_and_whole_range_draws_keep_the_hardest_worlds_in_sight():
+    level, probed = draws(LEVELS)
+    varied, preview = variety(level)
+    assert preview.mean() == pytest.approx(env.PREVIEW_SHARE, abs=0.02)
+    assert (varied & ~preview).mean() == pytest.approx(env.WHOLE_RANGE_SHARE, abs=0.02)
+    assert np.all(probed[varied] < 0)  # they are not probes
+
+
 def test_a_probe_raises_exactly_one_group_a_notch_and_leaves_the_others_where_they_are():
-    level, probed, _ = draws(LEVELS)
+    level, probed = draws(LEVELS)
     ahead = np.minimum(np.asarray(LEVELS) + env.PROBE_AHEAD, 1.0)
     for i in np.flatnonzero(probed >= 0):
         g = probed[i]
@@ -138,20 +186,6 @@ def test_a_groups_difficulty_moves_only_its_own_parameters():
     others = groups != env.CURRICULUM.index("start")
     assert params[others] == pytest.approx(easy[others])
     assert not np.allclose(params[~others], easy[~others])
-
-
-def test_real_missions_come_only_once_the_start_dial_is_up_and_start_as_the_real_thing():
-    low = LEVELS.at[env.CURRICULUM.index("start")].set(env.MISSION_AFTER - 0.05)
-    assert not draws(low)[2].any()
-    _, probed, mission = draws(LEVELS)
-    assert mission.mean() == pytest.approx(env.MISSION_SHARE, abs=0.02)
-    assert np.all(probed[mission] < 0)  # a mission is not a probe
-    table = jnp.asarray(columns())
-    params = np.asarray(
-        env.mission_start(jax.random.PRNGKey(2), env.sample_params(jax.random.PRNGKey(3), table, LEVELS))
-    )
-    for name, (lo, hi) in env.MISSION_START.items():
-        assert lo <= params[INDEX[name]] <= hi
 
 
 def test_each_dial_moves_only_on_its_own_probes():
