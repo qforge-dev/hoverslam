@@ -46,7 +46,9 @@ class Env(NamedTuple):
     """One environment: physics state plus what the flight computer has seen."""
 
     world: State
-    obs_buffer: jax.Array  # (BUFFER_SLOTS, FRAME_SIZE) frames as measured, newest first
+    obs_buffer: (
+        jax.Array
+    )  # (BUFFER_SLOTS, FRAME_SIZE) frames as measured: a ring, step n's frame in slot n mod BUFFER_SLOTS
     potential: jax.Array
     outcome: jax.Array  # one of the outcome codes
     steps: jax.Array
@@ -212,8 +214,8 @@ def place(
     deck = physics.deck_at(world.t, world)
     world = world._replace(gps_hold=world.pos - deck.centre)
     frame = sense(world, jax.random.PRNGKey(0) if key is None else key)
-    buffer = jnp.tile(frame, (BUFFER_SLOTS, 1))
-    obs = observe(buffer, jnp.zeros((), jnp.int32))
+    buffer = jnp.zeros((BUFFER_SLOTS, FRAME_SIZE), frame.dtype).at[0].set(frame)
+    obs = observe(buffer, jnp.zeros((), jnp.int32), jnp.zeros((), jnp.int32))
     env = Env(
         world=world,
         obs_buffer=buffer,
@@ -227,9 +229,12 @@ def place(
 # ---------------------------------------------------------------- sensing
 
 
-def observe(buffer: jax.Array, delay: jax.Array) -> jax.Array:
-    """What the pilot sees: the frames HISTORY steps apart, each `delay` steps late."""
-    return jnp.concatenate([buffer[delay + lag] for lag in HISTORY])
+def observe(buffer: jax.Array, steps: jax.Array, delay: jax.Array) -> jax.Array:
+    """What the pilot sees after `steps` steps of an attempt: the frames HISTORY steps apart, each `delay` steps late,
+    and the attempt's first frame for any moment before it began. The buffer is a ring (step n's frame in slot
+    n mod BUFFER_SLOTS), so a step writes one frame instead of shifting them all."""
+    ages = jnp.minimum(delay + jnp.array(HISTORY), steps)
+    return buffer[(steps - ages) % BUFFER_SLOTS].reshape(-1)
 
 
 def sense(s: State, key: jax.Array) -> jax.Array:
@@ -357,7 +362,9 @@ def ending(outcome: jax.Array, miss: jax.Array, speed: jax.Array, impact: jax.Ar
     nearer and slower the better, so an attempt that nearly made it teaches more than one that never came close;
     losing control or running out the clock is worst of all.
     """
-    landed = LANDING_REWARD + 5.0 * jnp.exp(-miss / 5.0) + 3.0 * jnp.exp(-impact / 1.5) + 2.0 * jnp.clip(fuel_left, 0, 1)
+    landed = (
+        LANDING_REWARD + 5.0 * jnp.exp(-miss / 5.0) + 3.0 * jnp.exp(-impact / 1.5) + 2.0 * jnp.clip(fuel_left, 0, 1)
+    )
     close = jnp.exp(-miss / 50.0) * jnp.exp(-speed / 15.0)
     failed = FAILURE_REWARD + FAILURE_CREDIT * close
     value = jnp.where(outcome == LANDED, landed, failed)
@@ -466,16 +473,17 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     reward = jnp.where(jnp.isfinite(reward), reward, -5.0)
     obs_now = sense(s, k_sense)
     obs_now = jnp.where(jnp.isfinite(obs_now), obs_now, 0.0)
-    buffer = jnp.concatenate([obs_now[None], env.obs_buffer[:-1]])
+    steps = env.steps + 1
+    buffer = env.obs_buffer.at[steps % BUFFER_SLOTS].set(obs_now)
     delay = jnp.clip(jnp.round(p_(prm, "sensor_latency") / CONTROL_DT), 0, LATENCY_SLOTS - 1).astype(jnp.int32)
-    obs = observe(buffer, delay)
+    obs = observe(buffer, steps, delay)
     info = jnp.nan_to_num(jnp.array([miss, s.impact, fuel_left, s.t]), nan=0.0, posinf=0.0, neginf=0.0)
     new_env = Env(
         world=s,
         obs_buffer=buffer,
         potential=new_potential,
         outcome=outcome,
-        steps=env.steps + 1,
+        steps=steps,
     )
     return new_env, obs, reward, info
 
@@ -530,13 +538,27 @@ def step_autoreset(
     done = env.outcome != FLYING
     mix = jax.random.uniform(k_mix)
     spread = difficulty * jnp.sqrt(jax.random.uniform(k_level))
-    episode_difficulty = jnp.where(mix < FULL_RANGE_SHARE, 1.0, jnp.where(mix < FULL_RANGE_SHARE + 0.15, jnp.minimum(difficulty + 0.25, 1.0), spread))
+    episode_difficulty = jnp.where(
+        mix < FULL_RANGE_SHARE,
+        1.0,
+        jnp.where(mix < FULL_RANGE_SHARE + 0.15, jnp.minimum(difficulty + 0.25, 1.0), spread),
+    )
     params = sample_params(k_params, table, episode_difficulty)
     if focus is not None:
         params = focus_params(jax.random.fold_in(k_params, 1), params, focus)
     fresh, fresh_obs = reset(k_reset, params)
-    out_env = jax.tree.map(lambda a, b: jnp.where(done, a, b), fresh, env)
-    out_obs = jnp.where(done, fresh_obs, obs)
+    pick = lambda a, b: jnp.where(done, a, b)
+    # A new attempt starts its ring with its first frame in slot 0: one frame written, not a whole fresh buffer.
+    slot = jnp.where(done, 0, env.steps % BUFFER_SLOTS)
+    frame = pick(fresh_obs[:FRAME_SIZE], env.obs_buffer[env.steps % BUFFER_SLOTS])
+    out_env = Env(
+        world=jax.tree.map(pick, fresh.world, env.world),
+        obs_buffer=env.obs_buffer.at[slot].set(frame),
+        potential=pick(fresh.potential, env.potential),
+        outcome=pick(fresh.outcome, env.outcome),
+        steps=pick(fresh.steps, env.steps),
+    )
+    out_obs = pick(fresh_obs, obs)
     return Step(
         env=out_env,
         obs=out_obs,
