@@ -491,30 +491,23 @@ def final_info(s: State) -> jax.Array:
 # How far off the middle across the arms a catch still counts as centred: the pins' 0.4 m overhang beyond the arms'
 # faces. The arms meet an off-centre booster and the rails' sleds centre it, but a centred arrival is the clean one.
 ACROSS_TOLERANCE = ph.PIN_REACH - ph.CLOSED_FACE
-# What starting a ring costs: every start uses up one of its few relights and may fail to light (relight_failure).
-START_COST = 0.3
 
 
-def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential: jax.Array, starts: jax.Array) -> jax.Array:
-    """Potential improvement, small costs for propellant, time and every engine start (STARTS this step), and at the
-    end, as Falcon 9's: a bonus for a clean catch growing with precision, gentleness, steadiness and propellant left, or
-    graded costs for every failure. The catch is judged against this world's own limits (catch_sink_speed,
-    catch_drift_speed, catch_tilt, catch_rate, set_down_speed), so the reward means the same at every difficulty."""
+def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential: jax.Array) -> jax.Array:
+    """Potential improvement, and at the end, as Falcon 9's: a bonus for a clean catch growing with precision,
+    gentleness, steadiness and propellant left, or graded costs for every failure. The catch is judged against this
+    world's own limits (catch_sink_speed, catch_drift_speed, catch_tilt, catch_rate, set_down_speed), so the reward
+    means the same at every difficulty.
+
+    Nothing is charged per step: endings alone count, with propellant left part of the catch bonus, and the trainer
+    does not discount within an attempt (gamma 1; the pilot sees the clock). Costs for time, propellant and leaving
+    the approach profile taught pilots that a short failure beats a long attempt that nearly made it, and a discount
+    made a slow failure far ahead look almost free; with gamma 1 the potential shaping changes nothing about which way
+    of flying is best, and the endings rank everything. Hovering out the clock still never pays: a timeout costs most.
+    """
     prm = s.params
     go = s.go > 0
-    r = new_potential - old_potential - 0.3 * s.propellant_used / 10000 - 0.01 - START_COST * starts
-    # Every step spent off the approach profile costs: potential shaping alone cannot make a pilot that looks ~25 s
-    # ahead prefer an attempt to hovering out the clock. Waiting in the catch zone, below 25 m and within the 4 m where
-    # the arms close around it, is free only until they have; then the booster must settle onto the rails, as the
-    # real ones do.
-    go_ = s.go > 0
-    rel_ = upright_relative(s)
-    height_ = jnp.where(go_, jnp.maximum(rel_[2], 0.0), jnp.maximum(s.pos[2], 0.0))
-    target_ = jnp.where(go_, rel_[:2], s.pos[:2] - jnp.array(ABORT_XY))
-    err = profile_error(s, target_, height_, go_)
-    closing = jnp.hypot(rel_[0], rel_[1]) < 4.0  # where the arms close around it (the scripted tower's rule)
-    waiting = go_ & (height_ <= 25.0) & closing & (s.arm_open[0] + s.arm_open[1] > 0.2)
-    r = r - jnp.where(waiting, 0.0, 0.01 * jnp.minimum(err[1], 1.0) + 0.005 * jnp.minimum(err[0], 1.0))
+    r = new_potential - old_potential
     rel = relative(s)
     across = jnp.abs(rel[0] * ph.TOWER_V[0] + rel[1] * ph.TOWER_V[1])
     along = jnp.abs(rel[0] * ph.TOWER_U[0] + rel[1] * ph.TOWER_U[1])
@@ -590,8 +583,7 @@ def step_with_tower(env: Env, action: jax.Array, tower_action: jax.Array, key: j
 
     outcome, s = judge(s)
     new_potential = potential(s)
-    starts = jnp.sum(env.world.ignitions_left - s.ignitions_left)
-    r = reward(s, outcome, new_potential, env.potential, starts)
+    r = reward(s, outcome, new_potential, env.potential)
 
     tick, steps = env.tick + 1, env.steps + 1
     row = tick % BUFFER_SLOTS

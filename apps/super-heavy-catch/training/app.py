@@ -35,8 +35,9 @@ image = (
 app = compute.App("super-heavy-catch", image=image)
 flights = compute.Volume("catch-flights")
 
-# A catch attempt runs 30 to 90 s of 50 ms steps: a discount of 0.998 looks about 25 s ahead.
-_CURRICULUM = {"curriculum_threshold": 0.3, "curriculum_step": 0.02, "gamma": 0.998}
+# A catch attempt runs 30 to 90 s of 50 ms steps. No discount within it (gamma 1): the reward charges nothing per step
+# and the pilot sees the clock, so its ending is what counts, however far ahead (catch/env.py reward).
+_CURRICULUM = {"curriculum_threshold": 0.3, "curriculum_step": 0.02, "gamma": 1.0}
 # Pilots trained from scratch, one per GPU: label -> (PPO settings, network width). Both step the curriculum up at
 # 30% successes and ease the learning rate to a tenth by the end. `wide` has a 512-wide network and smaller steps.
 SCRATCH: dict[str, tuple[dict[str, float], int]] = {

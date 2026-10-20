@@ -126,11 +126,14 @@ def test_the_catch_is_judged_against_this_world_s_own_limits():
     assert bonus(catch_sink_speed=2.5) > bonus(catch_sink_speed=1.0) + 0.5
 
 
-def test_every_engine_start_costs_a_little():
-    def first_reward(centre: float) -> float:
-        return Flight(quiet(**SETTLED), pos=(3000, 0, 5000), vel=(0, 0, -100), quat=aligned()).fly(physics.CONTROL_DT, centre=centre).rewards[0]
-
-    assert first_reward(0.0) - first_reward(1.0) == pytest.approx(env.START_COST, abs=0.05)
+def test_nothing_is_charged_per_step_only_the_potential_moves():
+    """Burning engines, starting rings and leaving the approach profile cost nothing by themselves: before the end,
+    the rewards add up to exactly the change in potential."""
+    f = Flight(quiet(**SETTLED), pos=(3000, 0, 5000), vel=(0, 0, -100), quat=aligned())
+    start = float(f.env.potential)
+    f.fly(3.0, centre=1, inner=1, throttle=1, gimbal=(0.3, 0.0, 0.0))
+    assert f.outcome == env.FLYING
+    assert sum(f.rewards) == pytest.approx(float(f.env.potential) - start, abs=1e-3)
 
 
 def test_the_final_descent_aims_for_half_the_sink_the_arms_take():
@@ -257,7 +260,7 @@ def test_coming_down_beside_the_catch_line_strikes_even_open_arms():
     assert float(f.s.arm_open.min()) > 0.99  # the arms never closed: it struck them open
 
 
-def test_a_hovering_booster_pays_for_propellant_and_time():
+def test_a_hovering_booster_burns_propellant():
     f = Flight(quiet(**SETTLED), pos=(3000, 0, 5000), vel=(0, 0, 0), quat=yawed(0)).fly(3, centre=1, throttle=1)
     assert float(f.s.propellant) < float(vector()[INDEX["propellant"]])
 
@@ -330,6 +333,34 @@ def test_a_plain_autopilot_catches_a_booster_dropped_above_the_arms():
         if int(e.outcome):
             break
     assert int(e.outcome) == env.CAUGHT, env.OUTCOMES[int(e.outcome)]
+
+
+def test_trying_never_scores_below_giving_up():
+    """For a pilot that tries, however the attempt ends (caught, sliding off after a long careful approach, running
+    dry on the way down), the whole attempt scores above shutting everything down at once and falling. Nothing is
+    discounted within an attempt, so these are the returns the trainer sees."""
+    step = jax.jit(env.step)
+    give_up = action(centre=-1, inner=-1, outer=-1, throttle=-1)
+
+    def attempt(pilot, gap: float, sink: float, **params) -> tuple[int, float]:
+        e, _ = env.place(quiet(**SETTLED, **params), pos=over_catch(gap), vel=(0.0, 0.0, -sink), quat=aligned())
+        total = 0.0
+        for k in range(1800):
+            e, _, r, _ = step(e, pilot(e) if callable(pilot) else pilot, jax.random.PRNGKey(k))
+            total += float(r)
+            if int(e.outcome):
+                break
+        return int(e.outcome), total
+
+    for gap, sink, params, ending in [
+        (175, 20, {}, env.CAUGHT),
+        (175, 20, {"catch_sink_speed": 0.2}, env.SLID),  # a careful approach, then too fast for these arms
+        (400, 30, {"propellant": 12000.0}, env.MOUNT),  # runs dry on the way down
+    ]:
+        tried, tried_return = attempt(autopilot, gap, sink, **params)
+        quit_, quit_return = attempt(give_up, gap, sink, **params)
+        assert tried == ending and quit_ != env.FLYING
+        assert tried_return > quit_return + 5, (gap, params, tried_return, quit_return)
 
 
 def test_leaning_the_pins_over_the_catch_point_earns_nothing():
