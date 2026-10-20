@@ -95,7 +95,12 @@ export class CameraDirector {
     controls.addEventListener("end", () => { this.lastUserMove = performance.now(); });
     this.controls = controls;
     this.buttons = Array.from(document.querySelectorAll<HTMLElement>("[data-cam]"));
-    for (const b of this.buttons) b.onclick = () => this.set((b.dataset.cam as CameraMode) ?? "drone");
+    for (const b of this.buttons) {
+      b.onclick = () => this.set((b.dataset.cam as CameraMode) ?? "drone");
+      // The number key that picks this view, on the button itself.
+      const key = CAMERA_KEYS.indexOf(b.dataset.cam as CameraMode) + 1;
+      if (key > 0 && !b.querySelector(".key")) b.insertAdjacentHTML("afterbegin", `<span class="key">${key}</span>`);
+    }
     this.wireFly();
     this.wireSwarm();
     this.wireSite();

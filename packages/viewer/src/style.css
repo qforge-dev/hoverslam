@@ -276,6 +276,8 @@ body.recording { background: #000; }
 #cam-help-list dt { white-space: nowrap; }
 #cam-help-list dd { margin: 0; color: var(--muted); }
 #cam-help-list .note { grid-column: 1 / -1; padding-top: 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+/* The number key of each camera, drawn in the button's own colour so it reads on the active one too. */
+.cams button .key { display: inline-block; min-width: 14px; margin-right: 5px; padding: 0 3px; text-align: center; font-size: 9px; line-height: 12px; color: inherit; background: transparent; border: 1px solid currentColor; border-bottom-width: 2px; opacity: 0.6; }
 #cam-help kbd { display: inline-block; min-width: 18px; margin-right: 3px; padding: 1px 5px; text-align: center; font: inherit; font-size: 10px; color: var(--paper); background: var(--chip); border: 1px solid var(--line-strong); border-bottom-width: 2px; }
 #cam-help.folded { width: auto; }
 #cam-help.folded #cam-help-list { display: none; }
