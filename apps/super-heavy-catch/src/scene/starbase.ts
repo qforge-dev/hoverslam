@@ -130,19 +130,21 @@ export class StarbaseSite implements LandingSite<CatchFrame> {
     const sand = new THREE.MeshStandardMaterial({ map: canvasTexture(512, (g) => speckle(g, 512, "#cbb68e", 12000, [190, 172, 135], 50), 60), roughness: 1 });
     const scrub = new THREE.MeshStandardMaterial({ map: canvasTexture(512, (g) => speckle(g, 512, "#8a8a5c", 12000, [110, 112, 70], 60), 60), roughness: 1 });
 
-    // The ground west of the waterline: scrub and tidal flats, the pad's concrete, then dunes and the beach.
+    // The ground west of the waterline out to the horizon: scrub and tidal flats, the pad's concrete, then dunes and
+    // the beach sloping into the Gulf. The viewer's sea is drawn only east of the waterline.
     const u = this.tower.u;
     const shoreX = G.shoreDistance;
-    const land = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), scrub);
-    land.position.set(shoreX - 120 - 3000, 0, -0.05);
+    const far = 40000;
+    const land = new THREE.Mesh(new THREE.PlaneGeometry(far, far), scrub);
+    land.position.set(shoreX - 120 - far / 2, 0, -0.05);
     land.receiveShadow = true;
-    const beach = new THREE.Mesh(new THREE.PlaneGeometry(140, 6000), sand);
+    const beach = new THREE.Mesh(new THREE.PlaneGeometry(140, far), sand);
     beach.position.set(shoreX - 70, 0, -0.02);
     beach.receiveShadow = true;
-    // The beach slopes down into the Gulf: a sloped apron from the pad's level to below the sea.
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(30, 6000), sand);
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(30, far), sand);
     apron.position.set(shoreX + 12, 0, -1.6);
     apron.rotation.y = Math.atan2(G.groundElevation + 0.5, 30);
+    environment.ocean.setShore(Math.cos(G.shoreHeading), Math.sin(G.shoreHeading), G.shoreDistance + 4);
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(260, 220), concrete);
     pad.position.set(u[0] * 20, u[1] * 20 + 40, 0.01);
     pad.rotation.z = G.heading;

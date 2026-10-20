@@ -64,6 +64,7 @@ interface OceanUniforms {
   uFoam: THREE.IUniform<number>;
   uAmp: THREE.IUniform<number>;
   uHaze: THREE.IUniform<THREE.Color>;
+  uShore: THREE.IUniform<THREE.Vector3>;
   time: THREE.IUniform<number>;
   size: THREE.IUniform<number>;
   distortionScale: THREE.IUniform<number>;
@@ -97,6 +98,8 @@ function extendWater(material: THREE.ShaderMaterial): OceanUniforms {
   u.uFoam = { value: 0.3 };
   u.uAmp = { value: 1 };
   u.uHaze = { value: new THREE.Color(0.7, 0.78, 0.85) };
+  // No shoreline: water everywhere (see Ocean.setShore).
+  u.uShore = { value: new THREE.Vector3(0, 0, -1e9) };
   let v = material.vertexShader;
   v = v.replace("varying vec4 worldPosition;", "varying vec4 worldPosition;" + SWELL_PARS);
   v = v.replace(/mirrorCoord = modelMatrix \* vec4\( position, 1\.0 \);[\s\S]*?gl_Position = projectionMatrix \* mvPosition;/, SWELL_MAIN);
@@ -107,7 +110,11 @@ function extendWater(material: THREE.ShaderMaterial): OceanUniforms {
     varying vec2 vSlope;
     uniform float uFoam;
     uniform float uAmp;
-    uniform vec3 uHaze;`);
+    uniform vec3 uHaze;
+    uniform vec3 uShore;`);
+  // Inland of the shoreline there is no water: land is drawn there by the mission's site.
+  f = f.replace("void main() {", `void main() {
+    if ( dot( uShore.xy, vec2( worldPosition.x, -worldPosition.z ) ) < uShore.z ) discard;`);
   // Ripples ride on the swell: tilt the normal-map normal by the large waves' slope.
   f = f.replace("vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );", `vec3 rippleNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );
     vec3 swellNormal = normalize( vec3( -vSlope.x, 1.0, vSlope.y ) );
@@ -211,6 +218,14 @@ export class Ocean {
       u.uOmega.value[i] = omega;
     }
     u.uAmp.value = Math.max(crest, 0.15);
+  }
+
+  /**
+   * Water only on the sea side of a straight shoreline: points (x, y) of the simulator frame with
+   * nx·x + ny·y >= distance. A site on a coast calls it; by default the sea covers everything.
+   */
+  setShore(nx: number, ny: number, distance: number): void {
+    this.u.uShore.value.set(nx, ny, distance);
   }
 
   /** The simulator's wave phases, so the drawn sea is the simulated one. */
