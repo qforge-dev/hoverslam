@@ -100,6 +100,16 @@ def policy_mean(params: Params, obs: jax.Array) -> jax.Array:
     return mlp(params["actor"], obs)
 
 
+# The exploration noise is kept between 1% and half of the action range (actions are clipped to ±1). Unbounded, an
+# action the reward barely depends on let the entropy bonus grow its noise without limit: scratch6 reached a mean
+# std of 1e8, the pilot learned to fly on saturated random actions, and its noise-free exams collapsed (74% to 2%).
+LOG_STD_RANGE = (-4.6, -0.69)
+
+
+def log_std_of(params: Params) -> jax.Array:
+    return jnp.clip(params["log_std"], *LOG_STD_RANGE)
+
+
 def critic(params: Params, obs: jax.Array) -> tuple[jax.Array, jax.Array]:
     """(value, success logit)."""
     out = mlp(params["critic"], obs)
@@ -238,9 +248,9 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
         key, k_act, k_env = jax.random.split(ts.key, 3)
         obs_n = normalize(ts.norm, ts.obs)
         mean = policy_mean(ts.params, obs_n)
-        std = jnp.exp(ts.params["log_std"])
-        action = mean + std * jax.random.normal(k_act, mean.shape)
-        logp = log_prob(mean, ts.params["log_std"], action)
+        log_std = log_std_of(ts.params)
+        action = mean + jnp.exp(log_std) * jax.random.normal(k_act, mean.shape)
+        logp = log_prob(mean, log_std, action)
         value, s_logit = critic(ts.params, obs_n)
         out = step_all(ts.envs, action, jax.random.split(k_env, cfg.num_envs), table, ts.difficulty, dials)
         ep_return = ts.ep_return + out.reward
@@ -289,14 +299,14 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
     def loss_fn(params, batch, entropy_coef):
         tr, adv, ret, s_target = batch
         mean = policy_mean(params, tr.obs)
-        logp = log_prob(mean, params["log_std"], tr.action)
+        logp = log_prob(mean, log_std_of(params), tr.action)
         ratio = jnp.exp(logp - tr.logp)
         adv_n = (adv - adv.mean()) / (adv.std() + 1e-8)
         policy_loss = -jnp.minimum(ratio * adv_n, jnp.clip(ratio, 1 - cfg.clip, 1 + cfg.clip) * adv_n).mean()
         value, s_logit = critic(params, tr.obs)
         value_loss = 0.5 * ((value - ret) ** 2).mean()
         success_loss = optax.sigmoid_binary_cross_entropy(s_logit, s_target).mean()
-        entropy = jnp.sum(params["log_std"] + 0.5 * jnp.log(2 * jnp.pi * jnp.e))
+        entropy = jnp.sum(log_std_of(params) + 0.5 * jnp.log(2 * jnp.pi * jnp.e))
         total = policy_loss + cfg.value_coef * value_loss + cfg.success_coef * success_loss - entropy_coef * entropy
         return total, (
             policy_loss,
@@ -382,7 +392,7 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
             "success_loss": success_loss,
             "entropy": entropy,
             "ratio_deviation": ratio_dev,
-            "action_std": jnp.exp(params["log_std"]).mean(),
+            "action_std": jnp.exp(log_std_of(params)).mean(),
             "learning_rate": hyper.learning_rate * schedule,
             "outcomes": outcomes,
         }

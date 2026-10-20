@@ -42,10 +42,12 @@ class Hyper(NamedTuple):
 
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
-# The exploration noise stays within this range (log of the action standard deviation). Unbounded, it can shrink until
-# a policy update's probability ratios overflow, and one such update fills the network with NaN (it happened to a
-# Super Heavy pilot four hours into training).
-LOG_STD_RANGE = (-3.0, 0.5)
+# The exploration noise stays within this range (log of the action standard deviation, 0.05 to 0.5). Unbounded, it
+# can shrink until a policy update's probability ratios overflow, and one such update fills the network with NaN (it
+# happened to a Super Heavy pilot four hours into training). Above 0.5 on actions clipped to +-1, a pilot can come to
+# fly on saturated random actions: the noisy training attempts still succeed while the noise-free pilot (the one the
+# exams and the website fly) falls apart (Falcon 9: 74% -> 2% in 30 minutes, its noise grown without bound).
+LOG_STD_RANGE = (-3.0, -0.69)
 # Sliders never fall below this share of the highest level they reached: a bad stretch slows the curriculum instead
 # of sending the pilot back to the start, where it would unlearn what it had mastered.
 CURRICULUM_FLOOR = 0.8
@@ -306,7 +308,10 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
                 # which knocks a trained network (a continued model) off its peak.
                 warmup = jnp.minimum(optax.tree_utils.tree_get(opt_state, "count") / WARMUP_UPDATES, 1.0)
                 updates = jax.tree.map(lambda u: -hyper.learning_rate * schedule * warmup * u, updates)
-                return (optax.apply_updates(params, updates), opt_state), aux
+                params = optax.apply_updates(params, updates)
+                # Keep the noise parameter itself in range, so it can always be pulled back from its bound.
+                params = {**params, "log_std": jnp.clip(params["log_std"], *LOG_STD_RANGE)}
+                return (params, opt_state), aux
 
             return jax.lax.scan(minibatch, (params, opt_state), perm)
 

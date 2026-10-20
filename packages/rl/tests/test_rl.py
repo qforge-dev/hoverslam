@@ -220,6 +220,21 @@ def test_a_poisoned_environment_cannot_put_nan_into_the_network():
 
 
 
+def test_the_exploration_noise_stays_between_its_bounds():
+    from hoverslam_rl.ppo import LOG_STD_RANGE
+
+    cfg = ppo.Config(num_envs=16, rollout=8, hidden=8)
+    iteration = ppo.make_iteration(cfg, TABLE, TOY)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, TABLE, TOY))(jax.random.split(jax.random.PRNGKey(0), 1))
+    ts = ts._replace(params={**ts.params, "log_std": jnp.full_like(ts.params["log_std"], 5.0)})  # far above the bound
+    hyper = ppo.hyper_stack([{"entropy": 1.0}])  # a strong pull towards more noise
+    for _ in range(3):
+        ts, _ = iteration(ts, hyper, jnp.float32(0))
+    log_std = np.asarray(ts.params["log_std"])
+    assert LOG_STD_RANGE[0] <= log_std.min() and log_std.max() <= LOG_STD_RANGE[1] + 1e-6
+    assert math.exp(LOG_STD_RANGE[1]) == pytest.approx(0.5, abs=0.01)
+
+
 def test_full_missions_come_in_as_the_pilot_learns():
     mix = Mix(full=0.2, full_from=0.2)
     assert float(mix.full_share(jnp.zeros(5))) == 0  # nothing learnt yet: no real missions to crash in

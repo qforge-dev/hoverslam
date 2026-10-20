@@ -327,7 +327,7 @@ def policy_blob(params: ppo.Params, norm: ppo.Normalizer) -> tuple[bytes, list[d
             parts.append((f"{net}.{i}.w", np.asarray(layer["w"])))
             parts.append((f"{net}.{i}.b", np.asarray(layer["b"])))
     # The exploration noise too, so a continued model starts from it, not from a guess (the browser ignores it).
-    parts.append(("log_std", np.asarray(params["log_std"])))
+    parts.append(("log_std", np.asarray(ppo.log_std_of(params))))
     layout, offset, blobs = [], 0, []
     for name, arr in parts:
         arr = arr.astype(np.float32)

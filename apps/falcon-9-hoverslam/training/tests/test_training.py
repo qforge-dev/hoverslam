@@ -246,3 +246,17 @@ def test_one_dial_for_all_moves_on_every_attempts_landings():
     ts, _ = iteration(ts, hyper, jnp.float32(0.0), jnp.bool_(True))
     levels = np.asarray(ts.difficulty)
     assert np.all(levels[0] == levels[0, 0])  # one dial: every group alike
+
+
+def test_exploration_noise_stays_within_half_the_action_range():
+    """An entropy bonus with nothing to stop it once grew one action's noise to 1e8; the noise is now bounded."""
+    cfg = ppo.Config(num_envs=16, rollout=4, minibatches=2, hidden=8)
+    table = jnp.asarray(columns())
+    iteration = ppo.make_iteration(cfg, table)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table))(jax.random.split(jax.random.PRNGKey(0), 1))
+    ts = ts._replace(params={**ts.params, "log_std": jnp.full_like(ts.params["log_std"], 3.0)})
+    hyper = ppo.hyper_stack([{"entropy": 10.0}])
+    for _ in range(3):
+        ts, metrics = iteration(ts, hyper, jnp.float32(0.0), jnp.bool_(True))
+    assert float(np.max(metrics["action_std"])) <= np.exp(ppo.LOG_STD_RANGE[1]) + 1e-5
+    assert np.all(np.asarray(ppo.log_std_of(jax.tree.map(lambda x: x[0], ts.params))) <= ppo.LOG_STD_RANGE[1] + 1e-6)
