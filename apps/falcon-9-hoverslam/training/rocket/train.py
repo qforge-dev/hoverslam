@@ -48,6 +48,9 @@ class Settings:
     # Practice on weak spots: FOCUS_SHARE of new attempts draw one of FOCUS's parameters from its given hard range.
     focus: dict[str, list[float]] = field(default_factory=dict)
     focus_share: float = 0.0
+    # A continued model: for this many iterations only its critic learns, re-learning its values when the reward
+    # or the discount changed since the model was trained, before the pilot itself trains again.
+    critic_warmup: int = 0
 
 
 @dataclass
@@ -297,7 +300,8 @@ def run(
         through = (progress.seconds - budget_offset) / (settings.minutes * 60)
         if settings.max_steps:
             through = max(through, progress.steps / settings.max_steps)
-        ts, metrics = iteration_fn(ts, hyper, jnp.float32(min(max(through, 0.0), 1.0)))
+        train_actor = warm is None or progress.iteration >= settings.critic_warmup
+        ts, metrics = iteration_fn(ts, hyper, jnp.float32(min(max(through, 0.0), 1.0)), jnp.bool_(train_actor))
         progress.iteration += 1
         progress.steps += batch
         if pending_exam is not None:
@@ -348,6 +352,7 @@ def main() -> None:
     parser.add_argument(
         "--warm-log-std", type=float, default=None, help="its exploration noise, when no checkpoint holds it"
     )
+    parser.add_argument("--critic-warmup", type=int, default=0, help="a continued model: iterations of critic-only learning")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     settings = Settings(
@@ -358,6 +363,7 @@ def main() -> None:
         seed=args.seed,
         agents={f"s{i}": {} for i in range(args.agents)},
         exam_min_gap=max(args.num_envs * args.rollout * 4, 100_000),
+        critic_warmup=args.critic_warmup,
     )
     noise = None if args.warm_log_std is None else np.full(E.ACTION_SIZE, args.warm_log_std)
     warm = load_warm_start(Path(args.warm).parent, Path(args.warm).name, noise) if args.warm else None

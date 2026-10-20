@@ -267,30 +267,80 @@ def sense(s: State, key: jax.Array) -> jax.Array:
 
 
 # ---------------------------------------------------------------- reward
+#
+# What counts is how an attempt ends (`ending`) and what it spends on the way: propellant, cold gas and time.
+# On top of that, potential-based shaping guides the pilot every step without changing which behaviour is best:
+# each step adds GAMMA * potential(next) - potential(now), with the potential of a finished attempt taken as 0,
+# so over a whole attempt the shaping sums (discounted) to -potential(start) whatever the pilot does. It can't be
+# farmed by hovering, nor can it make giving up early or dragging an attempt out pay.
+
+# The discount the shaping is built for, and PPO's default gamma (a test keeps the two equal): a horizon of about
+# 2000 steps (100 s), longer than any attempt, so the ending still counts when the pilot commits to a divert 20-30 s
+# before touchdown (0.9995^400 = 0.82).
+GAMMA = 0.9995
+
+LANDING_REWARD = 20.0  # a landing, before the extras for precision, softness and propellant left (up to +10)
+FAILURE_REWARD = -10.0  # any failed ending, up to FAILURE_CREDIT better the closer and slower it ended
+FAILURE_CREDIT = 6.0
+WORST_REWARD = -12.0  # losing control, or hovering until the clock runs out: never better than trying to land
+
+FUEL_COST = 0.2 / 1000.0  # per kg of propellant burned
+RCS_COST = 0.002  # per step, per unit of cold gas command
+# Per step (0.16 per second). Discounting makes a later penalty smaller, so putting off a failure saves
+# (1 - GAMMA) * |its penalty| a step; the time cost must outweigh that, or hovering until the clock runs out would
+# beat trying (a test checks TIME_COST > (1 - GAMMA) * |WORST_REWARD|).
+TIME_COST = 0.008
+
+# How fast the booster may still be closing on the deck sideways, m/s, at a given distance: as if braking at
+# DIVERT_ACCEL, so it heads for the ship briskly when far out and arrives with nothing left.
+DIVERT_ACCEL = 2.5
+DIVERT_MAX = 50.0
 
 
 def potential(s: State) -> jax.Array:
-    """How good the current situation looks; rewards are its improvements (potential shaping).
+    """How good the current situation looks, roughly -10 (far off, wrong speeds, leaning, spinning) to +2 (on
+    the deck on all four legs). Only its changes are rewarded (see above).
 
-    The vertical target follows a constant-deceleration profile, so falling fast high up
-    is fine and the reward naturally teaches a late, hard landing burn.
+    The vertical target follows a constant-deceleration profile, so falling fast high up is fine and the shaping
+    asks for a late, hard landing burn; the sideways target closes on the ship at what the booster can brake from.
+    Leaning is cheap high up, where diverting needs it, and costly near the deck, where it must stand upright.
     """
     deck = physics.deck_at(s.t, s)
     rel = s.pos - deck.centre
     vrel = s.vel - deck.velocity
     height = jnp.maximum(rel[2] - physics.com_height_of(s) - FOOT_DROP, 0.0)
     dist = jnp.linalg.norm(rel[:2])
+    toward = -rel[:2] / jnp.maximum(dist, 1e-3)
     v_target_z = -jnp.minimum(jnp.sqrt(2 * 6.0 * height) + 1.0, 250.0)
-    v_target_h = -rel[:2] * 0.12
-    v_target_h = v_target_h * jnp.minimum(1.0, 40.0 / (jnp.linalg.norm(v_target_h) + 1e-6))
+    v_target_h = toward * jnp.minimum(jnp.sqrt(2 * DIVERT_ACCEL * dist), DIVERT_MAX)
     v_err = jnp.linalg.norm(vrel[:2] - v_target_h) / 20.0 + jnp.abs(vrel[2] - v_target_z) / 30.0
-    near = 1 + 3 * jnp.exp(-height / 50.0)
+    tilt_weight = 0.25 + 3.75 * jnp.exp(-height / 80.0)
     tilt = physics.tilt_of(s.quat)
     legs_down = s.contacts / 4.0
-    return (
-        -(dist / 50.0 + v_err + near * tilt / 0.6 + jnp.linalg.norm(s.omega) * 0.5 + jnp.sqrt(height) / 5.0)
-        + 2.0 * legs_down
+    cost = (
+        jnp.minimum(dist, 500.0) / 50.0
+        + jnp.minimum(v_err, 6.0)
+        + tilt_weight * jnp.minimum(tilt, 1.2) / 0.6
+        + jnp.minimum(jnp.linalg.norm(s.omega), 2.0) * 0.5
+        + jnp.sqrt(jnp.minimum(height, 6000.0)) / 25.0
     )
+    return -cost + 2.0 * legs_down
+
+
+def ending(outcome: jax.Array, miss: jax.Array, speed: jax.Array, impact: jax.Array, fuel_left: jax.Array) -> jax.Array:
+    """What an ending is worth. miss: horizontal distance from the deck centre, m; speed: how fast it was going
+    relative to the deck when it ended, m/s; impact: the hardest touchdown, m/s; fuel_left: share of the load.
+
+    Every landing beats every failure by a wide margin (at least +20 against at most -4). Among failures, the
+    nearer and slower the better, so an attempt that nearly made it teaches more than one that never came close;
+    losing control or running out the clock is worst of all.
+    """
+    landed = LANDING_REWARD + 5.0 * jnp.exp(-miss / 5.0) + 3.0 * jnp.exp(-impact / 1.5) + 2.0 * jnp.clip(fuel_left, 0, 1)
+    close = jnp.exp(-miss / 50.0) * jnp.exp(-speed / 15.0)
+    failed = FAILURE_REWARD + FAILURE_CREDIT * close
+    value = jnp.where(outcome == LANDED, landed, failed)
+    value = jnp.where((outcome == LOST) | (outcome == TIMEOUT), WORST_REWARD, value)
+    return jnp.where(outcome == FLYING, 0.0, value)
 
 
 def judge(s: State) -> tuple[jax.Array, jax.Array]:
@@ -361,17 +411,14 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
     s = s._replace(settle=settle)
 
     new_potential = potential(s)
-    reward = new_potential - env.potential
-    reward = reward - 0.3 * s.fuel_used / 1000.0 - 0.002 * jnp.sum(jnp.abs(cmd.rcs)) - 0.01
-    landed = outcome == LANDED
+    finished = outcome != FLYING
+    # Shaping: a finished attempt's potential is 0, so the shaping of a whole attempt is -potential(start).
+    reward = GAMMA * jnp.where(finished, 0.0, new_potential) - env.potential
+    reward = reward - FUEL_COST * s.fuel_used - RCS_COST * jnp.sum(jnp.abs(cmd.rcs)) - TIME_COST
     miss = jnp.linalg.norm((s.pos - deck.centre)[:2])
     fuel_left = s.fuel / jnp.maximum(p_(prm, "fuel_mass"), 1.0)
-    bonus = 10 + 5 * jnp.exp(-miss / 4.0) + 3 * jnp.exp(-s.impact / 1.5) + 3 * fuel_left
-    reward = reward + jnp.where(landed, bonus, 0.0)
-    crash_cost = 5.0 + jnp.minimum(jnp.maximum(s.impact, jnp.linalg.norm(s.vel - deck.velocity)), 40.0) / 4.0
-    reward = reward + jnp.where((outcome != FLYING) & ~landed, -crash_cost, 0.0)
-    first_touch = (env.world.touched == 0) & (s.touched > 0) & (s.impact <= p_(prm, "leg_crush_speed"))
-    reward = reward + jnp.where(first_touch, 3.0 * jnp.exp(-s.impact / 2.0), 0.0)
+    speed = jnp.maximum(s.impact, jnp.linalg.norm(s.vel - deck.velocity))
+    reward = reward + ending(outcome, miss, speed, s.impact, fuel_left)
 
     # Nothing non-finite may leave an environment: one bad value would poison the observation normaliser and,
     # through it, every weight of the network.
@@ -390,6 +437,10 @@ def step(env: Env, action: jax.Array, key: jax.Array) -> tuple[Env, jax.Array, j
         steps=env.steps + 1,
     )
     return new_env, obs, reward, info
+
+
+# The share of new attempts drawn from the whole training range, whatever the curriculum's level.
+FULL_RANGE_SHARE = 0.10
 
 
 class Focus(NamedTuple):
@@ -430,14 +481,15 @@ def step_autoreset(
     """Step, and start a fresh episode with newly drawn parameters when this one ended.
 
     Each new episode draws its own difficulty: mostly spread from easy up to the curriculum level, so
-    earlier skills keep being practised, and sometimes a notch above it, as a preview of what comes next.
+    earlier skills keep being practised; sometimes a notch above it, as a preview of what comes next; and
+    sometimes the full range, so the hardest worlds are never out of sight however slowly the curriculum moves.
     """
     k_step, k_params, k_reset, k_mix, k_level = jax.random.split(key, 5)
     env, obs, reward, info = step(env, action, k_step)
     done = env.outcome != FLYING
-    stretch = jax.random.uniform(k_mix) < 0.15
+    mix = jax.random.uniform(k_mix)
     spread = difficulty * jnp.sqrt(jax.random.uniform(k_level))
-    episode_difficulty = jnp.where(stretch, jnp.minimum(difficulty + 0.25, 1.0), spread)
+    episode_difficulty = jnp.where(mix < FULL_RANGE_SHARE, 1.0, jnp.where(mix < FULL_RANGE_SHARE + 0.15, jnp.minimum(difficulty + 0.25, 1.0), spread))
     params = sample_params(k_params, table, episode_difficulty)
     if focus is not None:
         params = focus_params(jax.random.fold_in(k_params, 1), params, focus)
