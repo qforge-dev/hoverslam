@@ -25,6 +25,8 @@ const PHYSICS_DT = 0.01;
 const SUBSTEPS = 5;
 export const CONTROL_DT = PHYSICS_DT * SUBSTEPS;
 export const MAX_TIME = 90.0;
+/** Spinning faster than this (rad/s, about 570 deg/s) a real booster breaks up: the attempt is lost. */
+export const MAX_SPIN = 10.0;
 const LATENCY_SLOTS = 5;
 /** Share of the gimbal range the gimballed engines can tilt around the body to roll it (estimated, RESEARCH.md §3). */
 export const ROLL_GIMBAL_SHARE = 1 / 3;
@@ -375,7 +377,7 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     } else if (this.rng.uniform() < P.gps_dropout * CONTROL_DT) s.gpsOut = 1;
     if (!s.gpsOut) s.gpsHold = this.relative(s);
     s.outcome = this.judge(s, P);
-    s.buffer.unshift(this.sense(s, P));
+    s.buffer.unshift(this.sense(s, P).map((x) => (Number.isFinite(x) ? x : 0)));
     s.buffer.length = LATENCY_SLOTS;
     s.towerBuffer.unshift(this.towerSense(s, P));
     s.towerBuffer.length = LATENCY_SLOTS;
@@ -577,13 +579,12 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     const acc = add([0, 0, -g], mv(rot, specific));
     s.vel = add(s.vel, mul(acc, dt));
     s.pos = add(s.pos, mul(s.vel, dt));
-    const Iw: Vec3 = [I[0] * s.omega[0], I[1] * s.omega[1], I[2] * s.omega[2]];
-    const gyro = cross(s.omega, Iw);
-    s.omega = [
-      s.omega[0] + ((torque[0] - gyro[0]) / I[0]) * dt,
-      s.omega[1] + ((torque[1] - gyro[1]) / I[1]) * dt,
-      s.omega[2] + ((torque[2] - gyro[2]) / I[2]) * dt,
-    ];
+    // The torques, then the gyroscopic coupling exactly: for a booster symmetric about its axis, the pitch and yaw
+    // rates turn about that axis at (I_axial - I_lateral) / I_lateral times the roll rate. A plain explicit step
+    // overshoots that turn and grows the wobble at high roll rates, until the numbers overflow.
+    const w: Vec3 = [s.omega[0] + (torque[0] / I[0]) * dt, s.omega[1] + (torque[1] / I[1]) * dt, s.omega[2] + (torque[2] / I[2]) * dt];
+    const turn = ((I[2] - I[0]) / I[0]) * s.omega[2] * dt;
+    s.omega = [Math.cos(turn) * w[0] - Math.sin(turn) * w[1], Math.sin(turn) * w[0] + Math.cos(turn) * w[1], w[2]];
     const dq = quatMul(s.quat, [0, s.omega[0], s.omega[1], s.omega[2]]);
     const q: Quat = [s.quat[0] + 0.5 * dq[0] * dt, s.quat[1] + 0.5 * dq[1] * dt, s.quat[2] + 0.5 * dq[2] * dt, s.quat[3] + 0.5 * dq[3] * dt];
     const qn = Math.hypot(q[0], q[1], q[2], q[3]);
@@ -666,7 +667,9 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     const parts = probes(s);
     let o: number = Outcome.FLYING;
     if (s.t >= MAX_TIME - 1e-3) o = Outcome.TIMEOUT;
-    if (Math.hypot(rel[0], rel[1]) > 12000 || rel[2] > 12000 || tilt > 1.2) o = Outcome.LOST;
+    if (Math.hypot(rel[0], rel[1]) > 12000 || rel[2] > 12000 || tilt > 1.2 || norm(s.omega) > MAX_SPIN) o = Outcome.LOST;
+    // A state the numbers can no longer describe (it never should be) ends the attempt as lost.
+    if (![...s.pos, ...s.vel, ...s.quat, ...s.omega, ...s.slosh].every(Number.isFinite)) return Outcome.LOST;
     const surface = seaSurface(s.pos[0], s.t, P);
     for (const probe of parts) {
       const where = this.tower.terrainAt(probe, surface);

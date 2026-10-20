@@ -308,10 +308,8 @@ def judge(s: State) -> tuple[jax.Array, State]:
     pins = ph.pin_tips(s)
     outcome = jnp.zeros((), jnp.int32)
     outcome = jnp.where(s.t >= MAX_TIME - 1e-3, TIMEOUT, outcome)
-    outcome = jnp.where((jnp.hypot(rel[0], rel[1]) > 12000) | (rel[2] > 12000) | (tilt > 1.2), LOST, outcome)
-    # A state that is no longer finite (it never should be) ends the attempt as lost rather than poisoning training.
-    finite = jnp.all(jnp.isfinite(jnp.concatenate([s.pos, s.vel, s.quat, s.omega, s.slosh])))
-    outcome = jnp.where(finite, outcome, LOST)
+    lost = (jnp.hypot(rel[0], rel[1]) > 12000) | (rel[2] > 12000) | (tilt > 1.2) | (jnp.linalg.norm(s.omega) > ph.MAX_SPIN)
+    outcome = jnp.where(lost, LOST, outcome)
 
     # Where the booster came down, if it did: the first probe from the base up that is not in the air.
     surface = ph.sea_surface(s.pos[0], s.t, prm)
@@ -348,6 +346,9 @@ def judge(s: State) -> tuple[jax.Array, State]:
     )
     landed = jnp.where(sink > p_(prm, "pin_crush_speed"), CRUSHED, jnp.where(jnp.all(on_rail) & steady & held, CAUGHT, SLID))
     outcome = jnp.where(touching, landed, outcome)
+    # A state that is no longer finite (it never should be) ends the attempt as lost rather than poisoning training.
+    finite = jnp.all(jnp.isfinite(jnp.concatenate([s.pos, s.vel, s.quat, s.omega, s.slosh])))
+    outcome = jnp.where(finite, outcome, LOST)
     s = s._replace(contact=jnp.where(touching, 1.0, s.contact), lit=jnp.where(touching, 0.0, s.lit))
     return outcome.astype(jnp.int32), s
 

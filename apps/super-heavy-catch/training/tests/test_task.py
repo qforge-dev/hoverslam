@@ -282,3 +282,14 @@ def test_a_state_gone_non_finite_ends_the_attempt_as_lost():
     e = e._replace(world=e.world._replace(vel=e.world.vel.at[0].set(jnp.nan)))
     outcome, _ = env.judge(e.world)
     assert int(outcome) == env.LOST
+
+
+def test_a_fast_roll_turns_a_pitch_wobble_around_the_axis_without_growing_it():
+    f = Flight(quiet(air_density=0.0), pos=(3000, 0, 5000), vel=(0, 0, 0), quat=aligned(), omega=(0.05, 0, 9))
+    f.fly(1.0)
+    assert float(jnp.hypot(f.s.omega[0], f.s.omega[1])) == pytest.approx(0.05, abs=1e-6)  # float32
+    assert f.outcome == env.FLYING
+
+
+def test_spinning_past_ten_radians_a_second_loses_it():
+    assert Flight(quiet(), pos=(3000, 0, 5000), vel=(0, 0, 0), quat=aligned(), omega=(0, 0, 11)).fly(0.1).outcome == env.LOST

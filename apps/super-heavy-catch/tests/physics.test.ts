@@ -271,6 +271,14 @@ describe("steering", () => {
     expect(swing(VACUUM).at(-1)! / 0.05).toBeCloseTo(1, 3);
     expect(Math.max(...swing({}).slice(150).map(Math.abs))).toBeLessThan(0.5 * 0.05);
   });
+
+  test("a fast roll turns a pitch wobble around the axis without growing it", () => {
+    const f = new Flight(quiet(VACUUM), { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT, omega: [0.05, 0, 9] });
+    const wobble: number[] = [];
+    f.fly(1, {}, (g) => wobble.push(Math.hypot(g.s.omega[0], g.s.omega[1])));
+    expect(Math.max(...wobble)).toBeCloseTo(0.05, 9);
+    expect(f.s.omega[2]).toBeCloseTo(9, 9);
+  });
 });
 
 describe("the tower", () => {
@@ -405,10 +413,11 @@ describe("the catch and every other ending", () => {
     expect(new Flight(P, { pos: [1500, 0, 5], vel: [0, 0, -40], quat: UPRIGHT }).fly(5).s.outcome).toBe(Outcome.GULF);
   });
 
-  test("tilting past 1.2 rad or flying 12 km away loses it; still flying after 90 s is a timeout", () => {
+  test("tilting past 1.2 rad, spinning past 10 rad/s or flying 12 km away loses it; still flying after 90 s is a timeout", () => {
     const P = quiet();
     expect(new Flight(P, { pos: HIGH, vel: [0, 0, 0], quat: tiltedX(1.25) }).fly(1).s.outcome).toBe(Outcome.LOST);
     expect(new Flight(P, { pos: [13000, 0, 3000], vel: [0, 0, 0], quat: UPRIGHT }).fly(1).s.outcome).toBe(Outcome.LOST);
+    expect(new Flight(P, { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT, omega: [0, 0, 11] }).fly(0.1).s.outcome).toBe(Outcome.LOST);
     const slow = new Flight(quiet({ ...FLOATING }), { pos: HIGH, vel: [0, 0, 0], quat: UPRIGHT }).fly(2 * MAX_TIME);
     expect(slow.s.outcome).toBe(Outcome.TIMEOUT);
     expect(slow.s.t).toBeCloseTo(MAX_TIME, 6);

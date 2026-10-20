@@ -81,6 +81,7 @@ PHYSICS_DT = 0.01
 SUBSTEPS = 5
 CONTROL_DT = PHYSICS_DT * SUBSTEPS
 MAX_TIME = 90.0
+MAX_SPIN = 10.0  # rad/s: spinning faster, a real booster breaks up (catch.ts)
 LATENCY_SLOTS = 5
 ROLL_GIMBAL_SHARE = 1 / 3
 CONTACT_BAND = 1.0
@@ -696,7 +697,11 @@ def physics_step(s: State, cmd: Command, key: jax.Array) -> State:
     acc = jnp.array([0.0, 0.0, -g]) + rot @ specific
     vel = s.vel + acc * dt
     pos = s.pos + vel * dt
-    omega = s.omega + (torque - jnp.cross(s.omega, I * s.omega)) / I * dt
+    # The torques, then the gyroscopic coupling exactly: the pitch and yaw rates turn about the axis (catch.ts).
+    w = s.omega + torque / I * dt
+    turn = (I[2] - I[0]) / I[0] * s.omega[2] * dt
+    c, sn = jnp.cos(turn), jnp.sin(turn)
+    omega = jnp.array([c * w[0] - sn * w[1], sn * w[0] + c * w[1], w[2]])
     quat = s.quat + 0.5 * quat_mul(s.quat, jnp.concatenate([jnp.zeros(1), omega])) * dt
     quat = quat / jnp.linalg.norm(quat)
     return s._replace(
