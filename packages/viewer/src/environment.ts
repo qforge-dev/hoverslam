@@ -15,6 +15,8 @@ export interface WorldLook {
   wind: number;
   /** Significant wave height, m (sounds and spray). */
   waveHeight: number;
+  /** Whether the site has water at all (default true): false for a site on land only, whose sea is neither seen nor heard. */
+  sea?: boolean;
   /** A dusty orange world without water. */
   mars: boolean;
   /** 0..1 across the day; 0.5 is noon. */

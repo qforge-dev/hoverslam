@@ -8,7 +8,7 @@ Each parameter has four values:
 
 During training a parameter is drawn as `easy + difficulty * (U(lo, hi) - easy)`, so difficulty 0 is a drop from
 about 175 m above the arms, 10 m off, in a light breeze with a little sensor noise (variety enough that a pilot learns
-to fly, not one memorised trajectory), and difficulty 1 is the full range, from 3 to 8 km up and kilometres offshore. The "§" in each help text is the RESEARCH.md section the nominal value comes from.
+to fly, not one memorised trajectory), and difficulty 1 is the full range, from 3 to 8 km up and kilometres out. The "§" in each help text is the RESEARCH.md section the nominal value comes from.
 
 Every parameter any phase of the plan needs is here from the start, those of later phases marked "(Phase 2)": a
 pilot is trained against this table, and adding a parameter afterwards would mean training from scratch.
@@ -49,11 +49,8 @@ PARAMS: tuple[Param, ...] = (
     Param('microburst_chance', 'wind', '-', 0, 0, 0, 0.1, "Chance of a violent downdraft: catches are not attempted in storms (§7)"),
     Param('microburst_strength', 'wind', 'm/s', 12, 12, 6, 20, "Downdraft speed at the core of a microburst"),
     # Weather
-    Param('storm', 'weather', '0-1', 0, 0, 0, 0.5, "Master knob: scales gusts, turbulence, waves and rain"),
+    Param('storm', 'weather', '0-1', 0, 0, 0, 0.5, "Master knob: scales gusts, turbulence and rain"),
     Param('rain', 'weather', '0-1', 0, 0, 0, 1, "Noisier sensors"),
-    # Sea
-    Param('wave_height', 'sea', 'm', 0.9, 0, 0, 2.5, "Significant wave height in the Gulf off Boca Chica (§10)"),
-    Param('wave_period', 'sea', 's', 6, 6, 4, 9, "Period of the waves (§10, estimated)"),
     # Booster
     Param('dry_mass', 'booster', 'kg', 266000, 266000, 245000, 285000, "Empty booster after the hot-stage ring is jettisoned (§2)"),
     Param('propellant', 'booster', 'kg', 75000, 110000, 55000, 110000, "Landing propellant at the start, estimated from the landing burn's Δv (§2)"),
@@ -91,8 +88,8 @@ PARAMS: tuple[Param, ...] = (
     Param('rail_friction', 'tower', '-', 0.3, 0.3, 0.15, 0.5, "Friction of a pin sliding along its rail (Phase 2; §9, estimated)"),
     Param('bumper_stiffness', 'tower', 'N/m', 2e6, 2e6, 1e6, 4e6, "Spring of the bumpers where an arm meets the skin (Phase 2; §9, estimated)"),
     Param('catch_hold_time', 'tower', 's', 3, 2, 2, 5, "Time the booster must rest on the rails to count as caught (Phase 2)"),
-    Param('catch_abort_chance', 'tower', '-', 0, 0, 0, 0.3, "Chance the catch is called off and the booster must splash down offshore: Flight 6 (§6)"),
-    Param('splashdown_speed', 'tower', 'm/s', 5, 8, 3, 8, "Fastest touchdown on the water that counts as a soft splashdown (§6, estimated)"),
+    Param('catch_abort_chance', 'tower', '-', 0, 0, 0, 0.3, "Chance the catch is called off and the booster must set down at the abort site on land, as Flight 6's was (§6)"),
+    Param('set_down_speed', 'tower', 'm/s', 5, 8, 3, 8, "Fastest touchdown at the abort site that counts as setting down under control (§6, estimated)"),
     Param('catch_sink_speed', 'tower', 'm/s', 1.5, 2.5, 1, 2.5, "Fastest sink of the catch pins onto the rails that the arms' dampers absorb (§9, estimated)"),
     Param('catch_drift_speed', 'tower', 'm/s', 1.5, 2, 1, 2, "Fastest sideways speed at contact for the pins to stay on the rails (§9, estimated)"),
     Param('catch_tilt', 'tower', 'deg', 3, 5, 2, 5, "Largest lean at contact (§9, estimated)"),
@@ -101,8 +98,8 @@ PARAMS: tuple[Param, ...] = (
     # Start
     Param('start_altitude', 'start', 'm', 7000, 200, 3000, 8000, "Height of the booster's base at the start, about 20 s before the landing burn (§4)"),
     Param('start_speed', 'start', 'm/s', 340, 20, 220, 400, "Descent speed at the start: about Mach 1 (§4)"),
-    Param('start_offset', 'start', 'm', 1500, 10, 200, 3000, "Horizontal distance offshore from the catch point (§4, §10, estimated)"),
-    Param('start_bearing', 'start', 'deg', 0, 0, -40, 40, "Bearing of the start from the tower, from east anticlockwise: the Gulf is east (§10)"),
+    Param('start_offset', 'start', 'm', 1500, 10, 200, 3000, "Horizontal distance out east from the catch point (§4, §10, estimated)"),
+    Param('start_bearing', 'start', 'deg', 0, 0, -40, 40, "Bearing of the start from the tower, from east anticlockwise: the return comes in from the east (§10)"),
     Param('start_lateral_speed', 'start', 'm/s', 20, 1, 0, 60, "Horizontal speed at the start"),
     Param('start_tilt', 'start', 'deg', 3, 1, 0, 10, "Tilt from vertical at the start"),
     Param('start_spin', 'start', 'deg/s', 0.5, 0.2, 0, 3, "Tumble rate at the start"),
@@ -128,7 +125,7 @@ BY_NAME: dict[str, Param] = {p.name: p for p in PARAMS}
 INTEGERS = ("max_ignitions",)
 
 # The curriculum's sliders, each growing harder on its own as the pilot masters it (hoverslam_rl.task):
-#   start      where an attempt begins along the real return, from just above the arms to 7 km up and offshore;
+#   start      where an attempt begins along the real return, from just above the arms to 7 km up and kilometres out;
 #              propellant belongs here, as a later start has burnt less;
 #   weather    wind, gusts, storms and the tower's wake;
 #   faults     engines failing, the catch called off, sensor noise, delays and biases;
@@ -137,7 +134,7 @@ INTEGERS = ("max_ignitions",)
 CURRICULUM: tuple[str, ...] = ("start", "weather", "faults", "vehicle", "catch")
 _SLIDER = {
     **dict.fromkeys(("start", "booster:propellant"), "start"),
-    **dict.fromkeys(("planet", "wind", "weather", "sea", "tower:tower_wake"), "weather"),
+    **dict.fromkeys(("planet", "wind", "weather", "tower:tower_wake"), "weather"),
     **dict.fromkeys(("sensors", "engine:relight_failure", "engine:engine_out_chance", "engine:thrust_noise", "engine:ullage_min",
                      "engine:thrust_misalignment", "tower:catch_abort_chance", "tower:tower_sensor_noise", "tower:tower_latency",
                      "tower:tower_actuator_noise"), "faults"),

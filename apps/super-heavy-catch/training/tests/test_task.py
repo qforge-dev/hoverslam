@@ -75,13 +75,13 @@ def test_the_easiest_attempts_drop_from_175_m_a_few_tens_of_metres_off_the_arms(
     assert float(envs.world.go.min()) == 1 and float(envs.world.dead.sum()) == 0
 
 
-def test_the_hardest_attempts_come_from_kilometres_up_and_offshore():
+def test_the_hardest_attempts_come_from_kilometres_up_and_out_east():
     envs, prm = starts(1.0)
     rel = np.asarray(jax.vmap(env.relative)(envs.world))
     distance = np.hypot(rel[:, 0], rel[:, 1])
     assert distance.max() > 2000 and np.asarray(envs.world.pos[:, 2]).min() > 2900
-    # Mostly offshore, east of the waterline: short offsets start near the coast.
-    assert (np.asarray(envs.world.pos[:, 0]) > physics.SHORE_DISTANCE).mean() > 0.8
+    # Mostly out east, the way the real return comes in.
+    assert (np.asarray(envs.world.pos[:, 0]) > 400).mean() > 0.8
     assert 0.03 < float(np.asarray(envs.world.dead).mean()) < 0.15  # up to 20% of engines fail to light
     assert float(np.asarray(envs.world.go).mean()) < 1  # some catches are called off
     assert float(np.asarray(prm[:, INDEX["max_ignitions"]] % 1).max()) == 0
@@ -210,12 +210,16 @@ def test_sliding_off_gently_costs_less_than_crushing_a_pin():
     assert slid.rewards[-1] > crushed.rewards[-1]
 
 
-def test_with_the_catch_called_off_a_soft_splashdown_succeeds_and_otherwise_fails():
-    sea = -physics.GROUND_ELEVATION + 0.05
-    off = Flight(quiet(), pos=(1500, 0, sea), vel=(0, 0, -2), quat=yawed(0), go=0).fly(2)
-    assert off.outcome == env.SPLASHDOWN and bool(env.succeeded(off.env)) and off.rewards[-1] > 10
-    on = Flight(quiet(), pos=(1500, 0, sea), vel=(0, 0, -2), quat=yawed(0), go=1).fly(2)
-    assert on.outcome == env.SPLASHDOWN and not bool(env.succeeded(on.env)) and on.rewards[-1] < -5
+def test_with_the_catch_called_off_setting_down_at_the_abort_site_succeeds_and_otherwise_fails():
+    site = (*physics.ABORT_SITE, 0.05)
+    off = Flight(quiet(), pos=site, vel=(0, 0, -2), quat=yawed(0), go=0).fly(2)
+    assert off.outcome == env.SET_DOWN and bool(env.succeeded(off.env)) and off.rewards[-1] > 10
+    on = Flight(quiet(), pos=site, vel=(0, 0, -2), quat=yawed(0), go=1).fly(2)
+    assert on.outcome == env.SET_DOWN and not bool(env.succeeded(on.env)) and on.rewards[-1] < -5
+    # Gently but away from the site, or hard at it: a crash on the ground.
+    away = Flight(quiet(), pos=(2000, 0, 0.05), vel=(0, 0, -2), quat=yawed(0), go=0).fly(2)
+    hard = Flight(quiet(), pos=(*physics.ABORT_SITE, 5), vel=(0, 0, -40), quat=yawed(0), go=0).fly(2)
+    assert away.outcome == hard.outcome == env.GROUND and away.rewards[-1] < -5 and hard.rewards[-1] < -5
 
 
 def test_the_shaping_prefers_the_pins_across_the_arms_and_centred_near_the_catch():
@@ -353,7 +357,7 @@ def test_closing_on_the_tower_is_discouraged():
 
 def test_starts_lie_along_the_real_return():
     """Above the landing burn the booster falls at the start speed; inside it, it has already slowed; and the lower it
-    starts, the less of the divert from offshore is left."""
+    starts, the less of the divert from out east is left."""
 
     def start(altitude: float, speed: float = 340.0, offset: float = 2000.0):
         prm = jnp.asarray(vector({"start_altitude": altitude, "start_speed": speed, "start_offset": offset, "start_lateral_speed": 30.0}))

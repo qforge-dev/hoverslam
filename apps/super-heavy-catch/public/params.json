@@ -137,7 +137,7 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.5,
-  "help": "Master knob: scales gusts, turbulence, waves and rain"
+  "help": "Master knob: scales gusts, turbulence and rain"
  },
  {
   "name": "rain",
@@ -148,26 +148,6 @@
   "lo": 0,
   "hi": 1,
   "help": "Noisier sensors"
- },
- {
-  "name": "wave_height",
-  "group": "sea",
-  "unit": "m",
-  "nominal": 0.9,
-  "easy": 0,
-  "lo": 0,
-  "hi": 2.5,
-  "help": "Significant wave height in the Gulf off Boca Chica (§10)"
- },
- {
-  "name": "wave_period",
-  "group": "sea",
-  "unit": "s",
-  "nominal": 6,
-  "easy": 6,
-  "lo": 4,
-  "hi": 9,
-  "help": "Period of the waves (§10, estimated)"
  },
  {
   "name": "dry_mass",
@@ -507,17 +487,17 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.3,
-  "help": "Chance the catch is called off and the booster must splash down offshore: Flight 6 (§6)"
+  "help": "Chance the catch is called off and the booster must set down at the abort site on land, as Flight 6's was (§6)"
  },
  {
-  "name": "splashdown_speed",
+  "name": "set_down_speed",
   "group": "tower",
   "unit": "m/s",
   "nominal": 5,
   "easy": 8,
   "lo": 3,
   "hi": 8,
-  "help": "Fastest touchdown on the water that counts as a soft splashdown (§6, estimated)"
+  "help": "Fastest touchdown at the abort site that counts as setting down under control (§6, estimated)"
  },
  {
   "name": "catch_sink_speed",
@@ -597,7 +577,7 @@
   "easy": 10,
   "lo": 200,
   "hi": 3000,
-  "help": "Horizontal distance offshore from the catch point (§4, §10, estimated)"
+  "help": "Horizontal distance out east from the catch point (§4, §10, estimated)"
  },
  {
   "name": "start_bearing",
@@ -607,7 +587,7 @@
   "easy": 0,
   "lo": -40,
   "hi": 40,
-  "help": "Bearing of the start from the tower, from east anticlockwise: the Gulf is east (§10)"
+  "help": "Bearing of the start from the tower, from east anticlockwise: the return comes in from the east (§10)"
  },
  {
   "name": "start_lateral_speed",

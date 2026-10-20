@@ -1,7 +1,8 @@
 // Starbase Pad 1 as it was for the three catches (Flights 5, 7 and 8, 2024-25): the 143 m launch and catch tower,
-// its carriage and two arms ("chopsticks"), the launch mount beside it, the ground of the pad and the Gulf to the
-// east. Figures are in RESEARCH.md §8 (tower), §9 (catch) and §10 (site); most were never published and are
-// measured from OpenStreetMap or estimated, as noted there.
+// its carriage and two arms ("chopsticks"), the launch mount beside it, and land all round: no sea is simulated, and
+// a booster whose catch is called off sets down at an abort site on land to the east. Figures are in RESEARCH.md §8
+// (tower), §9 (catch) and §10 (site); most were never published and are measured from OpenStreetMap or estimated, as
+// noted there.
 //
 // World frame: origin at the foot of the tower's centre, x east, y north, z up. The tower's own frame turns that
 // so u points from the tower to the launch mount (the way the arms reach) and v across the arms.
@@ -41,9 +42,9 @@ export interface TowerGeometry {
   readonly railTop: number;
   /** How far the carriage can travel below and above its catch position. */
   readonly carriageRange: Vec2;
-  /** Distance from the tower's centre to the waterline, along `shoreHeading`. */
-  readonly shoreDistance: number;
-  readonly shoreHeading: number;
+  /** Where a booster whose catch was called off sets down: a cleared site on land, its centre and radius. */
+  readonly abortSite: Vec2;
+  readonly abortRadius: number;
   /** Height of the ground at the pad above mean sea level. */
   readonly groundElevation: number;
 }
@@ -69,8 +70,9 @@ export const PAD_1: TowerGeometry = {
   bumperTravel: 0.4,
   railTop: MOUNT_TOP + MOUNT_CLEARANCE + PIN_HEIGHT,
   carriageRange: [-60, 30],
-  shoreDistance: 420,
-  shoreHeading: rad(4),
+  // 1020 m east of the tower (estimated: the real aborts ditch in the Gulf, which is not simulated).
+  abortSite: [1020 * Math.cos(rad(4)), 1020 * Math.sin(rad(4))],
+  abortRadius: 150,
   groundElevation: 2.5,
 };
 
@@ -93,7 +95,7 @@ export interface Arms {
   readonly poses: readonly [ArmPose, ArmPose];
 }
 
-export type Ground = "air" | "mount" | "ground" | "sea";
+export type Ground = "air" | "mount" | "ground";
 
 /** A point to test against the tower, with the radius of the part it stands for (the body is a tube). */
 export interface Probe {
@@ -172,15 +174,18 @@ export class Tower {
     return z < this.g.height && Math.abs(a) < w && Math.abs(b) < w;
   }
 
-  /** What is under a point: the mount, the ground of the pad, the Gulf, or still air. */
-  terrainAt(probe: Probe, seaSurface: number): Ground {
+  /** What is under a point: the mount, the ground, or still air. */
+  terrainAt(probe: Probe): Ground {
     const g = this.g;
     const [a, b, z] = this.local(probe.p);
     const w = g.mountHalfWidth + probe.r;
     if (z < g.mountTop && Math.abs(a - g.mountDistance) < w && Math.abs(b) < w) return "mount";
-    const offshore = probe.p[0] * Math.cos(g.shoreHeading) + probe.p[1] * Math.sin(g.shoreHeading) > g.shoreDistance;
-    if (offshore) return z < seaSurface - g.groundElevation ? "sea" : "air";
     return z < 0 ? "ground" : "air";
+  }
+
+  /** Whether a point on the ground lies within the abort site. */
+  atAbortSite(p: Vec3): boolean {
+    return Math.hypot(p[0] - this.g.abortSite[0], p[1] - this.g.abortSite[1]) <= this.g.abortRadius;
   }
 
   /**

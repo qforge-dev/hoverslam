@@ -8,8 +8,8 @@ About 41,000 attempts per pilot, always the same ones (fixed worlds, fixed seeds
     sweeps     11,200  one factor at a time across its full training range (14 factors × 8 levels × 100)
     scenarios   5,000  the 10 named exam scenarios (500 each)
 
-The score is the mean of the realistic and the ladder success rates (a catch, or a soft splashdown when the catch is
-called off), with its 95% confidence interval.
+The score is the mean of the realistic and the ladder success rates (a catch, or setting down at the abort site when the
+catch is called off), with its 95% confidence interval.
 
     PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python scripts/benchmark.py --run ../public/runs/RUN [--mark]
     lab run --detach app.py::benchmark --run RUN            # on Labqoat, as a run of its own
@@ -42,7 +42,6 @@ REALISTIC: dict[str, tuple[float, float]] = {
     "gust_strength": (0, 3),
     "turbulence": (0, 0.8),
     "tower_wake": (0.2, 0.4),
-    "wave_height": (0.5, 1.5),
     "propellant": (60000, 90000),
     "start_altitude": (6000, 8000),
     "start_speed": (300, 380),

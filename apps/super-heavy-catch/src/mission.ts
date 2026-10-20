@@ -24,16 +24,15 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
     { name: "crushed", banner: "CATCH PIN CRUSHED", tone: "bad", effect: "explode-low", tally: "exploded" },
     { name: "struck", banner: "STRUCK THE TOWER", tone: "bad", effect: "explode", tally: "exploded" },
     { name: "mount", banner: "HIT THE LAUNCH MOUNT", tone: "bad", effect: "explode-low", tally: "exploded" },
-    { name: "ground", banner: "CRASHED AT THE PAD", tone: "bad", effect: "explode-low", tally: "exploded" },
-    { name: "gulf", banner: "CRASHED OFFSHORE", tone: "bad", effect: "explode-low", tally: "splashed" },
-    { name: "splashdown", banner: "SOFT TOUCHDOWN OFFSHORE", tone: "warn", effect: "none", tally: "splashed" },
+    { name: "ground", banner: "CRASHED ON THE GROUND", tone: "bad", effect: "explode-low", tally: "exploded" },
+    { name: "set_down", banner: "SET DOWN AT THE ABORT SITE", tone: "warn", effect: "none", tally: "set_down" },
     { name: "lost", banner: "LOSS OF CONTROL", tone: "bad", effect: "explode", tally: "lost" },
     { name: "timeout", banner: "OUT OF TIME", tone: "bad", effect: "none", tally: "" },
   ],
   success: { outcome: "caught", stat: "catch_rate", attemptsDo: "are caught", itDoes: "is caught", scenarioDoes: "caught", title: "Caught", nouns: "catches" },
   tallies: [
     { key: "exploded", label: "Exploded", tone: "bad", color: "#e58f7c" },
-    { key: "splashed", label: "Offshore", tone: "sea", color: "#8fb8d8" },
+    { key: "set_down", label: "Set down", tone: "warn", color: "#c9b98a" },
     { key: "lost", label: "Lost control", tone: "warn", color: "#e9d29a" },
     { key: "caught", label: "Caught", tone: "good", color: "#b5d7b4" },
   ],
@@ -60,9 +59,8 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
       { key: "crushed", title: "Crushed a pin", color: "#e0b070" },
       { key: "struck", title: "Struck the tower", color: "#e58f7c" },
       { key: "mount", title: "Hit the mount", color: "#c97a6a" },
-      { key: "ground", title: "Crashed at the pad", color: "#b86b5c" },
-      { key: "gulf", title: "In the Gulf", color: "#8fb8d8" },
-      { key: "splashdown", title: "Splashed down", color: "#a9c8e0" },
+      { key: "ground", title: "Crashed on the ground", color: "#b86b5c" },
+      { key: "set_down", title: "Set down at the abort site", color: "#c9b98a" },
       { key: "lost", title: "Lost control", color: "#c3a6dd" },
       { key: "timeout", title: "Out of time", color: "#a3aca4" },
     ],
@@ -77,7 +75,7 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
   },
   controls: CATCH_VOCABULARY,
   startOnly: new Set(["propellant", "max_ignitions", "thrust_misalignment", "com_offset", "microburst_chance", "relight_failure", "engine_out_chance", "catch_abort_chance"]),
-  worldGroups: new Set(["weather", "sea", "planet"]),
+  worldGroups: new Set(["weather", "planet"]),
   hiddenScenarios: new Set(),
   supercutScenario: "calm",
 
@@ -86,18 +84,17 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
 
   look(p): WorldLook {
     const storm = num(p, "storm", 0);
-    const waveHeight = num(p, "wave_height", 0.9) * (1 + storm);
-    const T = num(p, "wave_period", 6);
     return {
       storm,
       rain: Math.max(num(p, "rain", 0), storm),
       wind: num(p, "wind_speed", 0),
-      waveHeight,
+      // No sea is simulated, drawn or heard here.
+      waveHeight: 0,
+      sea: false,
       mars: false,
       // Most catches flew in the early morning.
       timeOfDay: 0.32,
-      // The simulated train runs onshore (westward); two short decorative ones on top.
-      waves: { trains: [[0.5 * waveHeight, T, 0], [0.08 + 0.05 * waveHeight, 2.3, 0.9], [0.05 + 0.03 * waveHeight, 1.6, -1.2]], direction: Math.PI, crest: waveHeight / 2 },
+      waves: { trains: [[0, 6, 0]], direction: Math.PI, crest: 0 },
     };
   },
 

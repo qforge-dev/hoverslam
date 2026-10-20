@@ -8,7 +8,6 @@ Booster action (10 numbers in -1..1), BOOSTER_ACTIONS in catch.ts:
 Tower action (3 numbers in -1..1), TOWER_ACTIONS: 0 carriage up/down, 1-2 each arm closing (+) or opening (-).
 """
 
-import math
 from typing import NamedTuple
 
 import jax
@@ -33,12 +32,11 @@ OBS_SIZE = FRAME_SIZE * len(HISTORY)
 TOWER_OBS_SIZE = TOWER_FRAME_SIZE * len(HISTORY)
 
 # How an attempt ended (catch.ts Outcome). 0 means it is still flying.
-FLYING, CAUGHT, SLID, CRUSHED, STRUCK, MOUNT, GROUND, GULF, SPLASHDOWN, LOST, TIMEOUT = range(11)
-OUTCOMES = ("flying", "caught", "slid", "crushed", "struck", "mount", "ground", "gulf", "splashdown", "lost", "timeout")
+FLYING, CAUGHT, SLID, CRUSHED, STRUCK, MOUNT, GROUND, SET_DOWN, LOST, TIMEOUT = range(10)
+OUTCOMES = ("flying", "caught", "slid", "crushed", "struck", "mount", "ground", "set_down", "lost", "timeout")
 
-# With the catch called off, the booster aims for an offshore point 600 m beyond the waterline (an estimate:
-# SpaceX's offshore landing points are unpublished, RESEARCH.md §6, §10).
-ABORT_XY = ((ph.SHORE_DISTANCE + 600) * math.cos(ph.SHORE_HEADING), (ph.SHORE_DISTANCE + 600) * math.sin(ph.SHORE_HEADING))
+# With the catch called off, the booster sets down at the abort site on land (physics.ABORT_SITE).
+ABORT_XY = ph.ABORT_SITE
 
 
 class Env(NamedTuple):
@@ -70,12 +68,12 @@ DIVERT_TOP = 5000.0
 
 
 def along_the_return(prm: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
-    """(altitude, descent speed, offshore distance, sideways speed) of a start on the real return.
+    """(altitude, descent speed, distance out east, sideways speed) of a start on the real return.
 
     The curriculum's start slider moves start_altitude from just above the arms up to 3-8 km; the rest of the start
     follows from where on the return that is, as on the real flights. Above the landing burn the booster falls at
     start_speed; inside it (below 1.1 km) it has already slowed, down to 20 m/s at 200 m. And the lower it starts, the
-    more of the divert to the tower is behind it: the offshore distance and sideways speed still to cover shrink from
+    more of the divert to the tower is behind it: the distance out and sideways speed still to cover shrink from
     all of start_offset and start_lateral_speed at 5 km to the easy column's 10 m and 1 m/s just above the arms.
     """
     altitude = p_(prm, "start_altitude")
@@ -347,14 +345,13 @@ def judge(s: State) -> tuple[jax.Array, State]:
     lost = (jnp.hypot(rel[0], rel[1]) > 12000) | (rel[2] > 12000) | (tilt > 1.2) | (jnp.linalg.norm(s.omega) > ph.MAX_SPIN)
     outcome = jnp.where(lost, LOST, outcome)
 
-    # Where the booster came down, if it did: the first probe from the base up that is not in the air.
-    surface = ph.sea_surface(s.pos[0], s.t, prm)
-    where = jnp.concatenate(
-        [jax.vmap(lambda p: ph.terrain_at(p, ph.RADIUS, surface))(axis), jax.vmap(lambda p: ph.terrain_at(p, 0.0, surface))(fin_tips)]
-    )
-    first = where[jnp.argmax(where != ph.AIR)]
-    soft = (jnp.linalg.norm(s.vel) <= p_(prm, "splashdown_speed")) & (tilt <= jnp.deg2rad(10.0))
-    down = jnp.where(first == ph.MOUNT, MOUNT, jnp.where(first == ph.GROUND, GROUND, jnp.where(soft, SPLASHDOWN, GULF)))
+    # Where the booster came down, if it did: the first probe from the base up that is not in the air. On the ground,
+    # it set down when it came down soft and upright at the abort site, else it crashed.
+    where = jnp.concatenate([jax.vmap(lambda p: ph.terrain_at(p, ph.RADIUS))(axis), jax.vmap(lambda p: ph.terrain_at(p, 0.0))(fin_tips)])
+    k = jnp.argmax(where != ph.AIR)
+    first, point = where[k], jnp.concatenate([axis, fin_tips])[k]
+    soft = (jnp.linalg.norm(s.vel) <= p_(prm, "set_down_speed")) & (tilt <= jnp.deg2rad(10.0)) & ph.at_abort_site(point)
+    down = jnp.where(first == ph.MOUNT, MOUNT, jnp.where(soft, SET_DOWN, GROUND))
     outcome = jnp.where(first != ph.AIR, down, outcome)
 
     hit_arm = lambda p, r, top: jnp.any(jax.vmap(lambda pose: ph.touches_arm(p, r, pose, top))(poses))
@@ -390,9 +387,9 @@ def judge(s: State) -> tuple[jax.Array, State]:
 
 
 def succeeded(env: Env) -> jax.Array:
-    """A clean catch, or with the catch called off, a soft splashdown offshore."""
+    """A clean catch, or with the catch called off, setting down at the abort site."""
     go = env.world.go > 0
-    return (go & (env.outcome == CAUGHT)) | (~go & (env.outcome == SPLASHDOWN))
+    return (go & (env.outcome == CAUGHT)) | (~go & (env.outcome == SET_DOWN))
 
 
 # ---------------------------------------------------------------- reward
@@ -436,8 +433,9 @@ def profile_error(s: State, target_rel: jax.Array, height: jax.Array, go: jax.Ar
     across = jnp.abs(target_rel[0] * ph.TOWER_V[0] + target_rel[1] * ph.TOWER_V[1])
     off_line = jnp.where(go, jnp.clip((across - 1.0) / 3.0, 0.0, 1.0), 0.0)
     to_go = jnp.maximum(height - SLOT_TOP * off_line, 0.0)
-    # The last metres aim for half the sink the arms' dampers (or, offshore, the water) take, whatever this world's limit.
-    final = (1 - off_line) * jnp.where(go, 0.5 * p_(s.params, "catch_sink_speed"), 0.3 * p_(s.params, "splashdown_speed"))
+    # The last metres aim for half the sink the arms' dampers take (or, setting down, a fraction of its limit), whatever
+    # this world's limit.
+    final = (1 - off_line) * jnp.where(go, 0.5 * p_(s.params, "catch_sink_speed"), 0.3 * p_(s.params, "set_down_speed"))
     v_target_z = -jnp.minimum(final + 0.15 * jnp.minimum(to_go, 30.0) + jnp.sqrt(2 * 10.0 * jnp.maximum(to_go - 30.0, 0.0)), 350.0)
     v_target_h = -target_rel * 0.12
     v_target_h = v_target_h * jnp.minimum(1.0, 80.0 / (jnp.linalg.norm(v_target_h) + 1e-6))
@@ -456,8 +454,8 @@ def potential(s: State) -> jax.Array:
     lined up (profile_error).
     Down the slot between the arms the pins must lie across them and be centred between them; the catch box is tight across the arms
     (the pins overhang the rails by 0.4 m) and loose along them. Arms closed around the booster count as progress:
-    they only close around a booster waiting in the catch zone. With the catch called off, the target is a soft
-    touchdown on the water offshore instead.
+    they only close around a booster waiting in the catch zone. With the catch called off, the target is setting down
+    softly at the abort site on land instead.
     """
     go = s.go > 0
     rel = upright_relative(s)
@@ -465,7 +463,7 @@ def potential(s: State) -> jax.Array:
     along = rel[0] * ph.TOWER_U[0] + rel[1] * ph.TOWER_U[1]
     abort_rel = s.pos[:2] - jnp.array(ABORT_XY)
     target_rel = jnp.where(go, rel[:2], abort_rel)
-    height = jnp.where(go, jnp.maximum(rel[2], 0.0), jnp.maximum(s.pos[2] + ph.GROUND_ELEVATION, 0.0))
+    height = jnp.where(go, jnp.maximum(rel[2], 0.0), jnp.maximum(s.pos[2], 0.0))
     dist = jnp.linalg.norm(target_rel)
     v_err = profile_error(s, target_rel, height, go).sum()
     near = 1 + 3 * jnp.exp(-height / 50)
@@ -501,7 +499,7 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     """Potential improvement, small costs for propellant, time and every engine start (STARTS this step), and at the
     end, as Falcon 9's: a bonus for a clean catch growing with precision, gentleness, steadiness and propellant left, or
     graded costs for every failure. The catch is judged against this world's own limits (catch_sink_speed,
-    catch_drift_speed, catch_tilt, catch_rate, splashdown_speed), so the reward means the same at every difficulty."""
+    catch_drift_speed, catch_tilt, catch_rate, set_down_speed), so the reward means the same at every difficulty."""
     prm = s.params
     go = s.go > 0
     r = new_potential - old_potential - 0.3 * s.propellant_used / 10000 - 0.01 - START_COST * starts
@@ -511,7 +509,7 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     # real ones do.
     go_ = s.go > 0
     rel_ = upright_relative(s)
-    height_ = jnp.where(go_, jnp.maximum(rel_[2], 0.0), jnp.maximum(s.pos[2] + ph.GROUND_ELEVATION, 0.0))
+    height_ = jnp.where(go_, jnp.maximum(rel_[2], 0.0), jnp.maximum(s.pos[2], 0.0))
     target_ = jnp.where(go_, rel_[:2], s.pos[:2] - jnp.array(ABORT_XY))
     err = profile_error(s, target_, height_, go_)
     closing = jnp.hypot(rel_[0], rel_[1]) < 4.0  # where the arms close around it (the scripted tower's rule)
@@ -538,9 +536,9 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
         + 1 * within(rate_deg, p_(prm, "catch_rate"))
         + 3 * left
     )
-    splash_bonus = 10 + 3 * within(speed, p_(prm, "splashdown_speed")) + 3 * left
+    set_down_bonus = 10 + 3 * within(speed, p_(prm, "set_down_speed")) + 3 * left
     caught = go & (outcome == CAUGHT)
-    splashed = ~go & (outcome == SPLASHDOWN)
+    set_down = ~go & (outcome == SET_DOWN)
     # Failures cost more the faster they happen, and losing control or hovering until the clock runs out cost most:
     # neither may ever look like a cheap way out of an attempt. A failure on the rails earns some of its cost back the
     # nearer to the catch point it ended, so the pilot keeps coming back to the arms; falling through arms that had no
@@ -559,8 +557,8 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
     )
     near_catch = jnp.where(go & at_catch, 4 * jnp.exp(-jnp.hypot(rel[0], rel[1]) / 10) * jnp.exp(-jnp.maximum(rel[2], 0.0) / 30), 0.0)
     nearly = near_catch * (0.25 + 0.75 * gentle) + jnp.where(go & (outcome == SLID), 3 * gentle, 0.0)
-    failed = (outcome != FLYING) & ~caught & ~splashed
-    return r + jnp.where(caught, catch_bonus, 0.0) + jnp.where(splashed, splash_bonus, 0.0) + jnp.where(failed, nearly - cost, 0.0)
+    failed = (outcome != FLYING) & ~caught & ~set_down
+    return r + jnp.where(caught, catch_bonus, 0.0) + jnp.where(set_down, set_down_bonus, 0.0) + jnp.where(failed, nearly - cost, 0.0)
 
 
 # ---------------------------------------------------------------- stepping

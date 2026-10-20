@@ -445,12 +445,14 @@ describe("the catch and every other ending", () => {
     expect(onArm.s.outcome).toBe(Outcome.STRUCK);
   });
 
-  test("coming down on the pad is a crash on the ground; offshore, a gentle touchdown is a splashdown, a fast one a crash", () => {
+  test("there is land everywhere: a gentle touchdown at the abort site sets down, anything else on the ground is a crash", () => {
     const P = quiet();
+    const [ax, ay] = TOWER.g.abortSite;
     expect(new Flight(P, { pos: [-200, 0, 5], vel: [0, 0, -5], quat: UPRIGHT }).fly(5).s.outcome).toBe(Outcome.GROUND);
-    const sea = -TOWER.g.groundElevation; // the pad stands 2.5 m above the Gulf
-    expect(new Flight(P, { pos: [1500, 0, sea + 0.05], vel: [0, 0, -2], quat: UPRIGHT }).fly(5).s.outcome).toBe(Outcome.SPLASHDOWN);
-    expect(new Flight(P, { pos: [1500, 0, 5], vel: [0, 0, -40], quat: UPRIGHT }).fly(5).s.outcome).toBe(Outcome.GULF);
+    expect(new Flight(P, { pos: [ax, ay, 0.05], vel: [0, 0, -2], quat: UPRIGHT }).fly(5).s.outcome).toBe(Outcome.SET_DOWN);
+    expect(new Flight(P, { pos: [ax, ay, 5], vel: [0, 0, -40], quat: UPRIGHT }).fly(5).s.outcome).toBe(Outcome.GROUND);
+    // Gently, but 2 km out east, where the Gulf would be: still the ground, not the abort site.
+    expect(new Flight(P, { pos: [2000, 0, 0.05], vel: [0, 0, -2], quat: UPRIGHT }).fly(5).s.outcome).toBe(Outcome.GROUND);
   });
 
   test("tilting past 1.2 rad, spinning past 10 rad/s or flying 12 km away loses it; still flying after 90 s is a timeout", () => {

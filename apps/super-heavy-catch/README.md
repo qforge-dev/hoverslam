@@ -34,7 +34,8 @@ lab run --detach app.py::benchmark_runs --runs '["catch6-base", "catch6-wide"]' 
 **Two pilots train side by side.** `base` has a 256-wide network; `wide` has a 512-wide network and smaller steps.
 
 **The curriculum** starts about 175 m above the arms, 10 m off, in a light breeze. It grows to the real return:
-from 3 to 8 km up, kilometres offshore, with weather, engine faults, a catch called off, and sensor noise.
+from 3 to 8 km up, kilometres out, with weather, engine faults, a catch called off (it then sets down at an abort site
+on land: no sea is simulated), and sensor noise.
 
 **What the pilots see:** each sensor frame (54 inputs for the booster, 35 for the tower) and those 0.25, 0.5, 1, 2
 and 3 s before it, each as late as the sensors deliver it: a memory from which the slower trends of a catch show.

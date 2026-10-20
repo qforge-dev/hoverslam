@@ -307,7 +307,8 @@ piece reportedly says "four"; every other source says three.
 
 **How the history feeds the simulator:**
 - **Aborts:** `catch_abort_chance` (0–0.3; one abort in four attempts) calls the catch off at the start. The arms
-  then stay open, and the booster must splash down softly offshore.
+  then stay open, and the booster must set down softly at the abort site on land (§10). The real aborts ditch in
+  the Gulf, but the simulator has no sea: a design decision, so the site is land all round.
 - **Relight failures:** set `relight_failure` (§3).
 
 ## 7. Weather at Starbase
@@ -426,8 +427,10 @@ rail stroke:
 - `bumper_stiffness` 2 MN/m.
 - `catch_hold_time` 3 s.
 
-**Soft splashdown.** When the catch is called off, touching the water at no more than `splashdown_speed` (5 m/s),
-upright within 10°, is a soft splashdown. **[estimated]** No splashdown speed has been published.
+**Setting down.** When the catch is called off, touching the ground within the abort site at no more than
+`set_down_speed` (5 m/s), upright within 10°, is setting down under control; any other touchdown is a crash on the
+ground. **[estimated]** The real aborts splash down in the Gulf and no touchdown speed has been published; the figure
+is the one the simulator used for its splashdowns before the sea was removed.
 
 ## 10. The site
 
@@ -444,15 +447,13 @@ upright within 10°, is a soft splashdown. **[estimated]** No splashdown speed h
 
 **Frame and ground:**
 - The frame's origin is the foot of the tower's centre, with x east and y north.
-- The pad's ground is z = 0, and the Gulf's mean surface is 2.5 m lower.
-- Land is everything west of the shoreline, 420 m east of the tower along a heading of 4°.
+- The ground is z = 0 everywhere, 2.5 m above sea level (for the air's pressure). **No sea is simulated:** a design
+  decision for this mission, so an attempt never ends in water. The figures above describe the real site.
+- **[estimated] Abort site:** a cleared site on land 1,020 m east of the tower along a heading of 4°, 150 m in
+  radius, where a booster whose catch was called off sets down. It stands where the real aborts' Gulf would begin.
 
 **Launch mount [estimated]:** a square footprint of half-width 10 m, 22 m tall.
 
-**Sea:**
-- `wave_height` is 0.9 m (0–2.5 m).
-- `wave_period` is 6 s **[estimated]**; the hindcast gives heights, not periods.
-- The waves are one deep-water train running onshore.
 
 ## 11. Not modelled yet
 
@@ -495,14 +496,14 @@ upright within 10°, is a soft splashdown. **[estimated]** No splashdown speed h
 | `PAD_1` closed face, open angle, close-past angle, bumper | 4.6 m, 15°, 10°, 0.1 m | §8 | estimated |
 | `PAD_1` rail top | 88.5 m | §9 | estimated |
 | `PAD_1` carriage range | −60 to +30 m | §8 | estimated within the sourced 120 m |
-| `PAD_1` shore distance, heading, ground | 420 m, 4°, 2.5 m | §10 | estimated (OSM) |
+| `PAD_1` abort site, radius, ground | 1,020 m east (heading 4°), 150 m, 2.5 m | §10 | estimated |
 | `MAX_TIME` | 90 s | §4 | the 20 s fall plus a 28 s burn, with room for a hover |
 | `ScriptedTower` trigger | 4 m sideways, 20 m above | §9 | estimated |
 
 ### Parameters in `src/sim/params.ts`
 
 Every parameter's help text names its section. In brief:
-- **Sourced:** `max_thrust`, `isp`, `min_throttle`, `gimbal_range`, `carriage_speed`, `rail_stroke`,
-  `wave_height`, and `dry_mass`'s range.
+- **Sourced:** `max_thrust`, `isp`, `min_throttle`, `gimbal_range`, `carriage_speed`, `rail_stroke`, and
+  `dry_mass`'s range.
 - **Fitted to observations:** `drag_coefficient`, `start_altitude`, `start_speed`.
 - **Estimated, with the reason in the section:** the rest.

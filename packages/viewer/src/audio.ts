@@ -59,6 +59,8 @@ export interface SoundFrame {
   windSpeed: number;
   rain: number;
   waveHeight: number;
+  /** Whether there is a sea to hear (false at a site on land only). */
+  sea?: boolean;
   storm: number;
   /** Playback speed; 0 while paused. */
   timeScale: number;
@@ -314,7 +316,7 @@ export class Sound {
     return ref / Math.max(distance, ref);
   }
 
-  update({ time, thrust, distance, airspeed, windSpeed, rain, waveHeight, timeScale }: SoundFrame): void {
+  update({ time, thrust, distance, airspeed, windSpeed, rain, waveHeight, sea = true, timeScale }: SoundFrame): void {
     const g = this.g;
     if (!this.enabled || !g) return;
     this.history.push([time, thrust]);
@@ -364,7 +366,7 @@ export class Sound {
     // Sea: gentle surf, rising with wave height, breathing with the swell.
     const swell = 0.75 + 0.25 * Math.sin(time * 0.6) * Math.sin(time * 0.23);
     const seaDb = LEVELS.sea + (LEVELS.seaRough - LEVELS.sea) * Math.min(waveHeight / 5, 1);
-    this.set(g.sea.gain.gain, db(seaDb) * swell * on, 0.5);
+    this.set(g.sea.gain.gain, sea ? db(seaDb) * swell * on : 0, 0.5);
     this.set(g.rain.gain.gain, rain > 0.02 ? db(LEVELS.rain) * Math.sqrt(rain) * on : 0, 0.5);
   }
 

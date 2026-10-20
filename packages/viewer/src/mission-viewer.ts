@@ -784,6 +784,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       windSpeed: Math.hypot(f.wind_x, f.wind_y),
       rain: look.rain,
       waveHeight: look.waveHeight,
+      sea: look.sea,
       storm: look.storm,
       timeScale: this.playing ? this.speed : 0,
     });

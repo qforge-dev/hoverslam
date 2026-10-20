@@ -21,8 +21,8 @@ export const catchMilestones: MilestoneBook = (ctx) => {
   rule("control", "engines", "Lights the landing burn", "Starts its engines on purpose in calm conditions", (e) => (calm(e).starts ?? 0) >= 0.9);
   rule("control", "upright", "Stays upright", "Nine of ten calm attempts end without losing control", (e) => (calm(e).rate_lost ?? 1) < 0.1);
   rule("control", "commits", "Commits to the approach", "Stops hovering until the clock runs out", (e) => (calm(e).rate_timeout ?? 1) < 0.05 && (calm(e).starts ?? 0) >= 0.9);
-  rule("aim", "home", "Comes home", "Most calm attempts end at the pad, not in the Gulf", (e) => (calm(e).rate_gulf ?? 1) < 0.25);
-  rule("aim", "clear", "Misses the tower", "Fewer than one calm attempt in ten strikes the tower or its arms", (e) => (calm(e).rate_struck ?? 1) < 0.1 && (calm(e).rate_gulf ?? 1) < 0.25);
+  rule("aim", "home", "Comes home", "Most calm attempts reach the tower instead of crashing on the ground", (e) => (calm(e).rate_ground ?? 1) < 0.25);
+  rule("aim", "clear", "Misses the tower", "Fewer than one calm attempt in ten strikes the tower or its arms", (e) => (calm(e).rate_struck ?? 1) < 0.1 && (calm(e).rate_ground ?? 1) < 0.25);
   rule("aim", "rails", "Finds the rails", "A calm attempt brings its pins down on the arms", (e) => reachesArms(e) > 0);
   rule("aim", "rails50", "Lands on the arms", "Half of calm attempts bring their pins down on the arms", (e) => reachesArms(e) >= 0.5);
   rule("catch", "first", "First catch", "A catch in any exam scenario", (e) => Object.keys(e.stats).some((k) => rate(e, k) > 0));
@@ -33,7 +33,7 @@ export const catchMilestones: MilestoneBook = (ctx) => {
   const firsts: [string, string][] = [
     ["sea_breeze", "First catch in a sea breeze"], ["gusty", "First catch in gusts"], ["engine_out", "Caught with an engine out"],
     ["low_propellant", "Caught on fumes"], ["late_divert", "Saves a late divert"], ["roll_error", "Rolls round and is caught"],
-    ["degraded", "Caught half-blind"], ["abort", "Splashes down when the catch is called off"], ["slow_arms", "Waits for slow arms"],
+    ["degraded", "Caught half-blind"], ["abort", "Sets down at the abort site when the catch is called off"], ["slow_arms", "Waits for slow arms"],
   ];
   for (const [key, title] of firsts) {
     if (ctx.has(key)) rule("weather", `first_${key}`, title, `A success in the ${ctx.title(key).toLowerCase()} exam`, (e) => ctx.lands(e, key));

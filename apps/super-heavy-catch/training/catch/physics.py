@@ -109,8 +109,10 @@ CLOSE_ANGLE = math.radians(10)  # how far an arm swings in past closed, to meet 
 MIN_OPEN = -CLOSE_ANGLE / OPEN_ANGLE
 RAIL_TOP = MOUNT_TOP + MOUNT_CLEARANCE + PIN_HEIGHT
 CARRIAGE_RANGE = (-60.0, 30.0)
-SHORE_DISTANCE = 420.0
-SHORE_HEADING = math.radians(4)
+# Where a booster whose catch was called off sets down: a cleared site on land 1020 m east of the tower, 150 m across
+# (estimated: the real aborts ditch in the Gulf, which is not simulated). tower.ts abortSite.
+ABORT_SITE = (1020 * math.cos(math.radians(4)), 1020 * math.sin(math.radians(4)))
+ABORT_RADIUS = 150.0
 GROUND_ELEVATION = 2.5
 TOWER_U = (math.cos(TOWER_HEADING), math.sin(TOWER_HEADING))
 TOWER_V = (-math.sin(TOWER_HEADING), math.cos(TOWER_HEADING))
@@ -149,7 +151,7 @@ class State(NamedTuple):
     gps_hold: jax.Array  # (3,) last good relative position
     specific_force: jax.Array  # (3,) body frame, what an accelerometer reads
     slosh: jax.Array  # (8,) per tank (LOX, methane): lateral offset x, y and its velocity
-    go: jax.Array  # 1 while the catch is on, 0 when called off (splash down offshore)
+    go: jax.Array  # 1 while the catch is on, 0 when called off (set down at the abort site)
     carriage: jax.Array  # offset of the carriage from its catch position, m
     carriage_rate: jax.Array
     arm_open: jax.Array  # (2,) each arm's opening, 0 closed .. 1 open
@@ -438,18 +440,19 @@ def touches_tower(p: jax.Array, r: float) -> jax.Array:
     return (z < TOWER_HEIGHT) & (jnp.abs(a) < w) & (jnp.abs(b) < w)
 
 
-# What lies under a point: 0 air, 1 the launch mount, 2 the ground of the pad, 3 the Gulf.
-AIR, MOUNT, GROUND, SEA = 0, 1, 2, 3
+# What lies under a point: 0 air, 1 the launch mount, 2 the ground. There is no sea.
+AIR, MOUNT, GROUND = 0, 1, 2
 
 
-def terrain_at(p: jax.Array, r: float, sea_surface: jax.Array) -> jax.Array:
+def terrain_at(p: jax.Array, r: float) -> jax.Array:
     a, b, z = local(p)
     w = MOUNT_HALF_WIDTH + r
     mount = (z < MOUNT_TOP) & (jnp.abs(a - MOUNT_DISTANCE) < w) & (jnp.abs(b) < w)
-    offshore = p[0] * math.cos(SHORE_HEADING) + p[1] * math.sin(SHORE_HEADING) > SHORE_DISTANCE
-    sea = offshore & (z < sea_surface - GROUND_ELEVATION)
-    ground = ~offshore & (z < 0)
-    return jnp.where(mount, MOUNT, jnp.where(offshore, jnp.where(sea, SEA, AIR), jnp.where(ground, GROUND, AIR)))
+    return jnp.where(mount, MOUNT, jnp.where(z < 0, GROUND, AIR))
+
+
+def at_abort_site(p: jax.Array) -> jax.Array:
+    return jnp.hypot(p[0] - ABORT_SITE[0], p[1] - ABORT_SITE[1]) <= ABORT_RADIUS
 
 
 def stall_opening(axis: jax.Array, side: int, open_: jax.Array) -> jax.Array:
@@ -483,12 +486,6 @@ def probes(s: State) -> tuple[jax.Array, jax.Array]:
     axis = s.pos[None] + heights[:, None] * rot[:, 2][None]
     tips = jnp.stack([body_point(s, [(RADIUS + FIN_SPAN) * math.cos(a), (RADIUS + FIN_SPAN) * math.sin(a), FIN_HEIGHT]) for a in FIN_AZIMUTHS])
     return axis, tips
-
-
-def sea_surface(x: jax.Array, t: jax.Array, prm: jax.Array) -> jax.Array:
-    """One train of waves running onshore (westward)."""
-    omega = 2 * jnp.pi / p_(prm, "wave_period")
-    return 0.5 * p_(prm, "wave_height") * (1 + p_(prm, "storm")) * jnp.sin(omega * omega * x / p_(prm, "gravity") + omega * t)
 
 
 # ---------------------------------------------------------------- the booster's commands and its engines

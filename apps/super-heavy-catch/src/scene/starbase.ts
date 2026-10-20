@@ -1,8 +1,7 @@
 // Starbase Pad 1, drawn in the simulator frame (origin at the foot of the tower, x east, y north, z up) at the real
 // layout and orientation (tower.ts, RESEARCH.md §8-§10): the 143 m lattice tower with its carriage and two arms
 // moving as the frames say (mechazilla.ts), the launch mount, the tank farm to the north and the pad's concrete
-// (pad.ts). The site is drawn as land only: no sea (the simulator still ends attempts that come down offshore in
-// the Gulf).
+// (pad.ts). The site is land only: no sea is simulated or drawn.
 
 import * as THREE from "three";
 import type { Environment, LandingSite, ParamValues, Particles, Surface } from "@hoverslam/viewer";
@@ -75,8 +74,8 @@ export class StarbaseSite implements LandingSite<CatchFrame> {
     const v = this.tower.v;
     this.site.add(tankFarm(G, materials, (a, b) => [a * u[0] + b * v[0], a * u[1] + b * v[1]]));
 
-    // The pad stands 2.5 m above the Gulf: lift the whole simulator frame so the viewer's sea, at y = 0, is where
-    // the simulator puts it.
+    // The pad stands 2.5 m above sea level: lift the whole simulator frame to it (the viewer's own sea, hidden here,
+    // sits at y = 0).
     environment.root.position.y = G.groundElevation;
     environment.root.add(this.site);
   }

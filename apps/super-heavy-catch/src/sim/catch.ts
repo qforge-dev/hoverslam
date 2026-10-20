@@ -1,4 +1,4 @@
-// Super Heavy flying home to the tower, simulated: a falling 69 m booster that must divert from offshore to the
+// Super Heavy flying home to the tower, simulated: a falling 69 m booster that must divert from out east to the
 // launch tower, light its inner engines, slow to a hover and lower its catch pins onto the tower's arms, while the
 // tower moves its carriage and swings its arms to meet it. Two pilots fly it: the booster's (the action passed to
 // step) and the tower's (a TowerPilot given to the simulator: scripted now, learned in Phase 3).
@@ -56,11 +56,10 @@ export const BODY = new Aerodynamics({
 });
 
 export const Outcome = {
-  FLYING, CAUGHT: 1, SLID: 2, CRUSHED: 3, STRUCK: 4, MOUNT: 5, GROUND: 6, GULF: 7, SPLASHDOWN: 8, LOST: 9, TIMEOUT: 10,
+  FLYING, CAUGHT: 1, SLID: 2, CRUSHED: 3, STRUCK: 4, MOUNT: 5, GROUND: 6, SET_DOWN: 7, LOST: 8, TIMEOUT: 9,
 } as const;
 export const OUTCOME_NAMES = [
-  "flying", "caught", "slid off", "crushed a pin", "struck the tower", "hit the mount", "hit the ground", "crashed in the Gulf",
-  "splashed down", "lost", "timeout",
+  "flying", "caught", "slid off", "crushed a pin", "struck the tower", "hit the mount", "hit the ground", "set down", "lost", "timeout",
 ] as const;
 
 // ------------------------------------------------------------------ the two pilots' inputs and outputs (frozen)
@@ -127,7 +126,7 @@ export interface CatchState extends WeatherState {
   gpsHold: Vec3;
   specificForce: Vec3;
   slosh: Slosh;
-  /** 1 when the catch is on, 0 when it was called off and the booster must splash down offshore. */
+  /** 1 when the catch is on, 0 when it was called off and the booster must set down at the abort site. */
   go: number;
   /** Carriage offset from its catch position (m) and its rate. */
   carriage: number;
@@ -218,7 +217,7 @@ export class ScriptedTower implements TowerPilot {
 /**
  * A start on the real return, as training draws it (training/catch/env.py along_the_return): above the landing burn
  * (1.1 km) the booster falls at start_speed; inside it, it has already slowed, down to 20 m/s at 200 m; and the lower
- * it starts, the more of the divert from offshore is behind it, down to the easiest starts' 10 m and 1 m/s.
+ * it starts, the more of the divert from out east is behind it, down to the easiest starts' 10 m and 1 m/s.
  */
 export function alongTheReturn(P: CatchParams): { altitude: number; speed: number; offset: number; lateral: number } {
   const altitude = P.start_altitude;
@@ -255,12 +254,6 @@ export function probes(s: Pick<CatchState, "pos" | "quat">): Probe[] {
   const axis = Array.from({ length: AXIS_PROBES }, (_, i): Probe => ({ p: bodyPoint(s, [0, 0, (LENGTH * i) / (AXIS_PROBES - 1)]), r: RADIUS }));
   const fins = FINS.geometry.azimuths.map((a): Probe => ({ p: bodyPoint(s, [(RADIUS + FIN_SPAN) * Math.cos(a), (RADIUS + FIN_SPAN) * Math.sin(a), FIN_HEIGHT]), r: 0 }));
   return [...axis, ...fins];
-}
-
-/** The Gulf's surface at a point: one train of waves running onshore (westward). */
-export function seaSurface(x: number, t: number, P: CatchParams): number {
-  const omega = (2 * Math.PI) / P.wave_period;
-  return 0.5 * P.wave_height * (1 + P.storm) * Math.sin((omega * omega * x) / P.gravity + omega * t);
 }
 
 export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchParams> {
@@ -690,14 +683,12 @@ export class CatchSimulator implements Simulator<CatchState, CatchFrame, CatchPa
     if (Math.hypot(rel[0], rel[1]) > 12000 || rel[2] > 12000 || tilt > 1.2 || norm(s.omega) > MAX_SPIN) o = Outcome.LOST;
     // A state the numbers can no longer describe (it never should be) ends the attempt as lost.
     if (![...s.pos, ...s.vel, ...s.quat, ...s.omega, ...s.slosh].every(Number.isFinite)) return Outcome.LOST;
-    const surface = seaSurface(s.pos[0], s.t, P);
     for (const probe of parts) {
-      const where = this.tower.terrainAt(probe, surface);
+      const where = this.tower.terrainAt(probe);
       if (where === "air") continue;
-      const speed = norm(s.vel);
-      if (where === "mount") o = Outcome.MOUNT;
-      else if (where === "ground") o = Outcome.GROUND;
-      else o = speed <= P.splashdown_speed && tilt <= rad(10) ? Outcome.SPLASHDOWN : Outcome.GULF;
+      // On the ground: set down when it came down soft and upright at the abort site, else a crash.
+      const soft = norm(s.vel) <= P.set_down_speed && tilt <= rad(10) && this.tower.atAbortSite(probe.p);
+      o = where === "mount" ? Outcome.MOUNT : soft ? Outcome.SET_DOWN : Outcome.GROUND;
       break;
     }
     const pins = pinTips(s);

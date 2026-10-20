@@ -121,9 +121,11 @@ CASES = {
     # Off the middle, both arms meet it (one swung in past closed); it comes down too fast for the dampers.
     "slid": Case(at={"pos": over_catch(0.05, 0.6), "vel": [0.0, 0.0, -2.2], "quat": aligned(), "arm_open": "stall"}, seconds=2.0),
     "struck": Case(overrides=WIND, at={"pos": [8.0, 0.0, 70.0], "vel": [-6.0, 0.0, -2.0], "quat": tilt(1, 0.0)}, seconds=5.0),
-    "splashdown": Case(at={"pos": [1500.0, 0.0, -2.0], "vel": [0.0, 0.0, -2.0], "quat": tilt(2, 1.0), "go": 0.0}, seconds=5.0),
-    "gulf": Case(
-        at={"pos": [1500.0, 0.0, 30.0], "vel": [0.0, 0.0, -2.0], "quat": tilt(2, 1.0), "go": 0.0, "propellant": 3000.0},
+    # With the catch called off: setting down gently at the abort site on land...
+    "set down": Case(at={"pos": [*physics.ABORT_SITE, 0.5], "vel": [0.0, 0.0, -2.0], "quat": tilt(2, 1.0), "go": 0.0}, seconds=5.0),
+    # ...and under power from 30 m, where it comes down too hard: a crash on the ground.
+    "abort crash": Case(
+        at={"pos": [*physics.ABORT_SITE, 30.0], "vel": [0.0, 0.0, -2.0], "quat": tilt(2, 1.0), "go": 0.0, "propellant": 3000.0},
         light_at=0.0,
         seconds=20.0,
     ),
