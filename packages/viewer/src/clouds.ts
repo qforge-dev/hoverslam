@@ -117,8 +117,10 @@ function noiseTexture(size = 128): THREE.DataTexture {
 
 interface Cloud {
   mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
-  /** Where the cloud sits, in metres from the landing site, before the weather sets its height. */
+  /** Where the cloud sits in a storm, in metres from the landing site, before the weather sets its height. */
   offset: THREE.Vector3;
+  /** Where it sits on a fair day: moved out of the sky over the landing site, if it was in it. */
+  clear: THREE.Vector3;
   /** Puffs as built (centre, radius), in the order they were made. */
   puffs: Float32Array;
   seeds: Float32Array;
@@ -141,6 +143,8 @@ export interface CloudLook {
 }
 
 const THICKNESS = 420;
+/** On a fair day no cloud comes nearer the landing site than this (m), so the attempts show from their start. */
+const CLEARING = 500;
 
 export class CloudField {
   readonly group = new THREE.Group();
@@ -178,7 +182,7 @@ export class CloudField {
     let r = 7;
     const rand = () => ((r = (r * 16807) % 2147483647) / 2147483647);
     for (let k = 0; k < 120; k++) {
-      // Clouds scattered around the target, some right on the booster's path.
+      // Clouds scattered around the target, some right on the booster's path (in a storm; see clear).
       const a = rand() * Math.PI * 2;
       const d = k < 8 ? rand() * 900 : 600 + Math.sqrt(rand()) * 17000;
       const width = 500 + rand() * 1100;
@@ -207,7 +211,18 @@ export class CloudField {
       const mesh = new THREE.Mesh(geo, this.material);
       mesh.frustumCulled = false;
       this.group.add(mesh);
-      this.clouds.push({ mesh, offset: new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d), puffs, seeds, rank: rand() });
+      // Fair weather keeps the sky over the site open (the attempts start about 2 km up, right above it);
+      // a storm closes it with the clouds on the booster's path.
+      const edge = CLEARING + width / 2 + 250;
+      const fair = d < edge ? edge + 0.6 * d : d;
+      this.clouds.push({
+        mesh,
+        offset: new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d),
+        clear: new THREE.Vector3(Math.cos(a) * fair, 0, Math.sin(a) * fair),
+        puffs,
+        seeds,
+        rank: rand(),
+      });
     }
   }
 
@@ -216,9 +231,10 @@ export class CloudField {
     this.uniforms.uLit.value.copy(look.lit);
     this.uniforms.uSky.value.copy(look.sky);
     this.uniforms.uOpacity.value = look.opacity;
+    const storm = Math.min(Math.max(look.stretch, 0), 1);
     for (const c of this.clouds) {
       c.mesh.visible = c.rank < look.coverage;
-      c.mesh.position.set(c.offset.x, look.base, c.offset.z);
+      c.mesh.position.lerpVectors(c.clear, c.offset, storm).setY(look.base);
       c.mesh.scale.set(1 + 0.4 * look.stretch, 1 + look.stretch, 1 + 0.4 * look.stretch);
     }
   }
