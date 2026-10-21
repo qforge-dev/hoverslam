@@ -71,6 +71,9 @@ CONTINUE: dict[str, dict[str, float]] = {
     # A from-scratch pilot carried on gently: its own curriculum, smaller steps that ease down to a tenth.
     "simple-gentle": _CURRICULUM | {"dials": 0.0, "learning_rate": 1e-4, "lr_decay": 0.1},
     "dials-gentle": _CURRICULUM | {"dials": 1.0, "learning_rate": 1e-4, "lr_decay": 0.1},
+    # A gentle continuation's best carried on more gently still: at 1e-4 cont7s peaked within its first hour, then
+    # drifted down on the full range.
+    "simple-polish": _CURRICULUM | {"dials": 0.0, "learning_rate": 3e-5, "lr_decay": 0.1},
 }
 
 
