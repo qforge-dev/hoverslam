@@ -7,7 +7,11 @@
   "easy": 9.81,
   "lo": 9.81,
   "hi": 9.81,
-  "help": "Surface gravity: Earth's, fixed (§7)"
+  "help": "Surface gravity: Earth's, fixed (§7)",
+  "train": [
+   9.81,
+   9.81
+  ]
  },
  {
   "name": "air_density",
@@ -17,7 +21,11 @@
   "easy": 1.18,
   "lo": 1.13,
   "hi": 1.27,
-  "help": "Air density at the ground: Starbase from a humid 35 °C day to a 5 °C morning (§7)"
+  "help": "Air density at the ground: Starbase from a humid 35 °C day to a 5 °C morning (§7)",
+  "train": [
+   1.13,
+   1.27
+  ]
  },
  {
   "name": "scale_height",
@@ -27,7 +35,11 @@
   "easy": 8650,
   "lo": 8100,
   "hi": 9000,
-  "help": "How fast the air thins with altitude: R T / g from 5 to 35 °C (§7)"
+  "help": "How fast the air thins with altitude: R T / g from 5 to 35 °C (§7)",
+  "train": [
+   8100.0,
+   9000.0
+  ]
  },
  {
   "name": "wind_speed",
@@ -37,7 +49,11 @@
   "easy": 2,
   "lo": 0,
   "hi": 15,
-  "help": "Mean wind 10 m above the ground: the onshore sea breeze (§7)"
+  "help": "Mean wind 10 m above the ground: the onshore sea breeze (§7)",
+  "train": [
+   0.0,
+   12.0
+  ]
  },
  {
   "name": "wind_direction",
@@ -47,7 +63,11 @@
   "easy": 135,
   "lo": 0,
   "hi": 360,
-  "help": "Where the wind blows towards, from east anticlockwise: 135 is from the south-east (§7)"
+  "help": "Where the wind blows towards, from east anticlockwise: 135 is from the south-east (§7)",
+  "train": [
+   0.0,
+   360.0
+  ]
  },
  {
   "name": "wind_shear",
@@ -57,7 +77,11 @@
   "easy": 0.14,
   "lo": 0.08,
   "hi": 0.3,
-  "help": "Power-law exponent: how much stronger wind gets aloft"
+  "help": "Power-law exponent: how much stronger wind gets aloft",
+  "train": [
+   0.08,
+   0.3
+  ]
  },
  {
   "name": "wind_veer",
@@ -67,7 +91,11 @@
   "easy": 0,
   "lo": -40,
   "hi": 40,
-  "help": "How much the wind direction turns per km of altitude"
+  "help": "How much the wind direction turns per km of altitude",
+  "train": [
+   -40.0,
+   40.0
+  ]
  },
  {
   "name": "gust_strength",
@@ -77,7 +105,11 @@
   "easy": 0.5,
   "lo": 0,
   "hi": 6,
-  "help": "Spread of slow horizontal gusts"
+  "help": "Spread of slow horizontal gusts",
+  "train": [
+   0.0,
+   3.0
+  ]
  },
  {
   "name": "gust_timescale",
@@ -87,7 +119,11 @@
   "easy": 3,
   "lo": 1,
   "hi": 8,
-  "help": "How long a gust lasts"
+  "help": "How long a gust lasts",
+  "train": [
+   1.0,
+   8.0
+  ]
  },
  {
   "name": "turbulence",
@@ -97,7 +133,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 2,
-  "help": "Fast, small 3D buffeting, more in the tower's wake"
+  "help": "Fast, small 3D buffeting, more in the tower's wake",
+  "train": [
+   0.0,
+   1.0
+  ]
  },
  {
   "name": "updraft",
@@ -107,7 +147,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 2,
-  "help": "Spread of slow vertical air currents"
+  "help": "Spread of slow vertical air currents",
+  "train": [
+   0.0,
+   1.0
+  ]
  },
  {
   "name": "microburst_chance",
@@ -117,7 +161,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.1,
-  "help": "Chance of a violent downdraft: catches are not attempted in storms (§7)"
+  "help": "Chance of a violent downdraft: catches are not attempted in storms (§7)",
+  "train": [
+   0.0,
+   0.0
+  ]
  },
  {
   "name": "microburst_strength",
@@ -127,7 +175,11 @@
   "easy": 12,
   "lo": 6,
   "hi": 20,
-  "help": "Downdraft speed at the core of a microburst"
+  "help": "Downdraft speed at the core of a microburst",
+  "train": [
+   6.0,
+   20.0
+  ]
  },
  {
   "name": "rain",
@@ -137,7 +189,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 1,
-  "help": "Noisier sensors"
+  "help": "Noisier sensors",
+  "train": [
+   0.0,
+   1.0
+  ]
  },
  {
   "name": "dry_mass",
@@ -147,7 +203,11 @@
   "easy": 266000,
   "lo": 245000,
   "hi": 285000,
-  "help": "Empty booster after the hot-stage ring is jettisoned (§2)"
+  "help": "Empty booster after the hot-stage ring is jettisoned (§2)",
+  "train": [
+   245000.0,
+   285000.0
+  ]
  },
  {
   "name": "propellant",
@@ -157,7 +217,11 @@
   "easy": 110000,
   "lo": 55000,
   "hi": 110000,
-  "help": "Landing propellant at the start, estimated from the landing burn's Δv (§2)"
+  "help": "Landing propellant at the start, estimated from the landing burn's Δv (§2)",
+  "train": [
+   55000.0,
+   110000.0
+  ]
  },
  {
   "name": "com_offset",
@@ -167,7 +231,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.15,
-  "help": "Sideways offset of the centre of mass"
+  "help": "Sideways offset of the centre of mass",
+  "train": [
+   0.0,
+   0.15
+  ]
  },
  {
   "name": "slosh_damping",
@@ -177,7 +245,11 @@
   "easy": 0.1,
   "lo": 0.02,
   "hi": 0.12,
-  "help": "Damping ratio of slosh: tank baffles, unpublished (§2)"
+  "help": "Damping ratio of slosh: tank baffles, unpublished (§2)",
+  "train": [
+   0.02,
+   0.12
+  ]
  },
  {
   "name": "drag_coefficient",
@@ -187,7 +259,11 @@
   "easy": 1.0,
   "lo": 0.8,
   "hi": 1.25,
-  "help": "Body drag coefficient falling engines first, fitted to the landing-burn speed (§4)"
+  "help": "Body drag coefficient falling engines first, fitted to the landing-burn speed (§4)",
+  "train": [
+   0.8,
+   1.25
+  ]
  },
  {
   "name": "max_thrust",
@@ -197,7 +273,11 @@
   "easy": 2256000,
   "lo": 2150000,
   "hi": 2300000,
-  "help": "Sea-level thrust of one Raptor 2, 230 tf (§3)"
+  "help": "Sea-level thrust of one Raptor 2, 230 tf (§3)",
+  "train": [
+   2150000.0,
+   2300000.0
+  ]
  },
  {
   "name": "isp",
@@ -207,7 +287,11 @@
   "easy": 327,
   "lo": 320,
   "hi": 335,
-  "help": "Sea-level specific impulse of Raptor 2 (§3)"
+  "help": "Sea-level specific impulse of Raptor 2 (§3)",
+  "train": [
+   320.0,
+   335.0
+  ]
  },
  {
   "name": "min_throttle",
@@ -217,7 +301,11 @@
   "easy": 0.4,
   "lo": 0.4,
   "hi": 0.5,
-  "help": "Lowest throttle: three engines at 40% about hold the empty booster (§3)"
+  "help": "Lowest throttle: three engines at 40% about hold the empty booster (§3)",
+  "train": [
+   0.4,
+   0.5
+  ]
  },
  {
   "name": "throttle_lag",
@@ -227,7 +315,11 @@
   "easy": 0.2,
   "lo": 0.2,
   "hi": 0.6,
-  "help": "Time constant of throttle response (§3, estimated)"
+  "help": "Time constant of throttle response (§3, estimated)",
+  "train": [
+   0.2,
+   0.45
+  ]
  },
  {
   "name": "gimbal_range",
@@ -237,7 +329,11 @@
   "easy": 15,
   "lo": 12,
   "hi": 15,
-  "help": "Largest deflection of a gimballed engine (§3)"
+  "help": "Largest deflection of a gimballed engine (§3)",
+  "train": [
+   12.0,
+   15.0
+  ]
  },
  {
   "name": "gimbal_rate",
@@ -247,7 +343,11 @@
   "easy": 25,
   "lo": 10,
   "hi": 25,
-  "help": "How fast the gimballed engines swivel (§3, estimated)"
+  "help": "How fast the gimballed engines swivel (§3, estimated)",
+  "train": [
+   15.0,
+   25.0
+  ]
  },
  {
   "name": "thrust_misalignment",
@@ -257,7 +357,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.4,
-  "help": "Fixed error in where the engines point"
+  "help": "Fixed error in where the engines point",
+  "train": [
+   0.0,
+   0.25
+  ]
  },
  {
   "name": "ignition_delay",
@@ -267,7 +371,11 @@
   "easy": 1.5,
   "lo": 1.5,
   "hi": 3,
-  "help": "Time from a ring's start command to thrust (§3, estimated)"
+  "help": "Time from a ring's start command to thrust (§3, estimated)",
+  "train": [
+   1.5,
+   2.5
+  ]
  },
  {
   "name": "max_ignitions",
@@ -277,7 +385,11 @@
   "easy": 3,
   "lo": 1,
   "hi": 3,
-  "help": "Starts each ring has left for this attempt (§3)"
+  "help": "Starts each ring has left for this attempt (§3)",
+  "train": [
+   1.0,
+   3.0
+  ]
  },
  {
   "name": "relight_failure",
@@ -287,7 +399,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.2,
-  "help": "Chance each engine fails to light: 1 of 13 on Flight 8 (§6)"
+  "help": "Chance each engine fails to light: 1 of 13 on Flight 8 (§6)",
+  "train": [
+   0.0,
+   0.1
+  ]
  },
  {
   "name": "engine_out_chance",
@@ -297,7 +413,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.5,
-  "help": "Chance a lit engine shuts down during the burn (§6)"
+  "help": "Chance a lit engine shuts down during the burn (§6)",
+  "train": [
+   0.0,
+   0.1
+  ]
  },
  {
   "name": "thrust_noise",
@@ -307,7 +427,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.03,
-  "help": "Random thrust fluctuation"
+  "help": "Random thrust fluctuation",
+  "train": [
+   0.0,
+   0.03
+  ]
  },
  {
   "name": "ullage_min",
@@ -317,7 +441,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 1.0,
-  "help": "Settling push along the stage needed to start engines: the vented-gas settling thrusters are unpublished (§3, estimated)"
+  "help": "Settling push along the stage needed to start engines: the vented-gas settling thrusters are unpublished (§3, estimated)",
+  "train": [
+   0.0,
+   1.0
+  ]
  },
  {
   "name": "grid_fin_authority",
@@ -327,7 +455,11 @@
   "easy": 1.1,
   "lo": 0.7,
   "hi": 1.3,
-  "help": "Grid fin effectiveness (§5)"
+  "help": "Grid fin effectiveness (§5)",
+  "train": [
+   0.7,
+   1.3
+  ]
  },
  {
   "name": "fin_rate",
@@ -337,7 +469,11 @@
   "easy": 3,
   "lo": 1,
   "hi": 3,
-  "help": "How fast the fins reach their commanded angle (§5, estimated)"
+  "help": "How fast the fins reach their commanded angle (§5, estimated)",
+  "train": [
+   1.0,
+   3.0
+  ]
  },
  {
   "name": "fin_stall_angle",
@@ -347,7 +483,11 @@
   "easy": 24,
   "lo": 18,
   "hi": 26,
-  "help": "Grid fin angle to the airflow where lift breaks down"
+  "help": "Grid fin angle to the airflow where lift breaks down",
+  "train": [
+   18.0,
+   26.0
+  ]
  },
  {
   "name": "arm_close_time",
@@ -357,7 +497,11 @@
   "easy": 4,
   "lo": 4,
   "hi": 10,
-  "help": "Time for an arm to swing from fully open to closed (§8, estimated)"
+  "help": "Time for an arm to swing from fully open to closed (§8, estimated)",
+  "train": [
+   4.0,
+   8.0
+  ]
  },
  {
   "name": "carriage_speed",
@@ -367,7 +511,11 @@
   "easy": 0.4,
   "lo": 0.2,
   "hi": 0.5,
-  "help": "Fastest the carriage climbs or descends: 120 m in 7 to 9 min (§8)"
+  "help": "Fastest the carriage climbs or descends: 120 m in 7 to 9 min (§8)",
+  "train": [
+   0.2,
+   0.5
+  ]
  },
  {
   "name": "tower_sensor_noise",
@@ -377,7 +525,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.3,
-  "help": "Noise of the tower's measurement of the booster (§8, estimated)"
+  "help": "Noise of the tower's measurement of the booster (§8, estimated)",
+  "train": [
+   0.0,
+   0.1
+  ]
  },
  {
   "name": "tower_latency",
@@ -387,7 +539,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.2,
-  "help": "Delay before the tower's measurements reach its computer"
+  "help": "Delay before the tower's measurements reach its computer",
+  "train": [
+   0.0,
+   0.1
+  ]
  },
  {
   "name": "tower_actuator_noise",
@@ -397,7 +553,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.05,
-  "help": "Noise added to every arm and carriage command"
+  "help": "Noise added to every arm and carriage command",
+  "train": [
+   0.0,
+   0.02
+  ]
  },
  {
   "name": "tower_wake",
@@ -407,7 +567,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.6,
-  "help": "Share of the wind the tower's lattice takes away just behind it (§8, estimated)"
+  "help": "Share of the wind the tower's lattice takes away just behind it (§8, estimated)",
+  "train": [
+   0.0,
+   0.6
+  ]
  },
  {
   "name": "rail_stiffness",
@@ -417,7 +581,11 @@
   "easy": 7000000.0,
   "lo": 3000000.0,
   "hi": 15000000.0,
-  "help": "Spring of each rail's shock absorber under a pin (Phase 2; §9, estimated)"
+  "help": "Spring of each rail's shock absorber under a pin (Phase 2; §9, estimated)",
+  "train": [
+   3000000.0,
+   15000000.0
+  ]
  },
  {
   "name": "rail_damping",
@@ -427,7 +595,11 @@
   "easy": 1000000.0,
   "lo": 500000.0,
   "hi": 2000000.0,
-  "help": "Damping of each rail's shock absorber (Phase 2; §9, estimated)"
+  "help": "Damping of each rail's shock absorber (Phase 2; §9, estimated)",
+  "train": [
+   500000.0,
+   2000000.0
+  ]
  },
  {
   "name": "rail_stroke",
@@ -437,7 +609,11 @@
   "easy": 0.85,
   "lo": 0.6,
   "hi": 1.0,
-  "help": "Travel of each rail's shock absorber (Phase 2; §9)"
+  "help": "Travel of each rail's shock absorber (Phase 2; §9)",
+  "train": [
+   0.6,
+   1.0
+  ]
  },
  {
   "name": "rail_friction",
@@ -447,7 +623,11 @@
   "easy": 0.3,
   "lo": 0.15,
   "hi": 0.5,
-  "help": "Friction of a pin sliding along its rail (Phase 2; §9, estimated)"
+  "help": "Friction of a pin sliding along its rail (Phase 2; §9, estimated)",
+  "train": [
+   0.15,
+   0.5
+  ]
  },
  {
   "name": "bumper_stiffness",
@@ -457,7 +637,11 @@
   "easy": 2000000.0,
   "lo": 1000000.0,
   "hi": 4000000.0,
-  "help": "Spring of the bumpers where an arm meets the skin (Phase 2; §9, estimated)"
+  "help": "Spring of the bumpers where an arm meets the skin (Phase 2; §9, estimated)",
+  "train": [
+   1000000.0,
+   4000000.0
+  ]
  },
  {
   "name": "catch_hold_time",
@@ -467,7 +651,11 @@
   "easy": 2,
   "lo": 2,
   "hi": 5,
-  "help": "Time the booster must rest on the rails to count as caught (Phase 2)"
+  "help": "Time the booster must rest on the rails to count as caught (Phase 2)",
+  "train": [
+   2.0,
+   5.0
+  ]
  },
  {
   "name": "catch_abort_chance",
@@ -477,7 +665,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.3,
-  "help": "Chance the catch is called off and the booster must set down at the abort site on land, as Flight 6's was (§6)"
+  "help": "Chance the catch is called off and the booster must set down at the abort site on land, as Flight 6's was (§6)",
+  "train": [
+   0.0,
+   0.3
+  ]
  },
  {
   "name": "set_down_speed",
@@ -487,7 +679,11 @@
   "easy": 8,
   "lo": 3,
   "hi": 8,
-  "help": "Fastest touchdown at the abort site that counts as setting down under control (§6, estimated)"
+  "help": "Fastest touchdown at the abort site that counts as setting down under control (§6, estimated)",
+  "train": [
+   3.0,
+   8.0
+  ]
  },
  {
   "name": "catch_sink_speed",
@@ -497,7 +693,11 @@
   "easy": 2.5,
   "lo": 1,
   "hi": 2.5,
-  "help": "Fastest sink of the catch pins onto the rails that the arms' dampers absorb (§9, estimated)"
+  "help": "Fastest sink of the catch pins onto the rails that the arms' dampers absorb (§9, estimated)",
+  "train": [
+   1.5,
+   2.5
+  ]
  },
  {
   "name": "catch_drift_speed",
@@ -507,7 +707,11 @@
   "easy": 2,
   "lo": 1,
   "hi": 2,
-  "help": "Fastest sideways speed at contact for the pins to stay on the rails (§9, estimated)"
+  "help": "Fastest sideways speed at contact for the pins to stay on the rails (§9, estimated)",
+  "train": [
+   1.5,
+   2.0
+  ]
  },
  {
   "name": "catch_tilt",
@@ -517,7 +721,11 @@
   "easy": 5,
   "lo": 2,
   "hi": 5,
-  "help": "Largest lean at contact (§9, estimated)"
+  "help": "Largest lean at contact (§9, estimated)",
+  "train": [
+   3.0,
+   5.0
+  ]
  },
  {
   "name": "catch_rate",
@@ -527,7 +735,11 @@
   "easy": 5,
   "lo": 2,
   "hi": 5,
-  "help": "Largest turning rate at contact (§9, estimated)"
+  "help": "Largest turning rate at contact (§9, estimated)",
+  "train": [
+   3.0,
+   5.0
+  ]
  },
  {
   "name": "pin_crush_speed",
@@ -537,7 +749,11 @@
   "easy": 6,
   "lo": 3,
   "hi": 6,
-  "help": "Sink speed onto the rails that breaks a catch pin (§9, estimated)"
+  "help": "Sink speed onto the rails that breaks a catch pin (§9, estimated)",
+  "train": [
+   4.0,
+   6.0
+  ]
  },
  {
   "name": "start_altitude",
@@ -547,7 +763,11 @@
   "easy": 200,
   "lo": 3000,
   "hi": 8000,
-  "help": "Height of the booster's base at the start, about 20 s before the landing burn (§4)"
+  "help": "Height of the booster's base at the start, about 20 s before the landing burn (§4)",
+  "train": [
+   200.0,
+   8000.0
+  ]
  },
  {
   "name": "start_speed",
@@ -557,7 +777,11 @@
   "easy": 20,
   "lo": 220,
   "hi": 400,
-  "help": "Descent speed at the start: about Mach 1 (§4)"
+  "help": "Descent speed at the start: about Mach 1 (§4)",
+  "train": [
+   20.0,
+   400.0
+  ]
  },
  {
   "name": "start_offset",
@@ -567,7 +791,11 @@
   "easy": 10,
   "lo": 200,
   "hi": 3000,
-  "help": "Horizontal distance out east from the catch point (§4, §10, estimated)"
+  "help": "Horizontal distance out east from the catch point (§4, §10, estimated)",
+  "train": [
+   10.0,
+   3000.0
+  ]
  },
  {
   "name": "start_bearing",
@@ -577,7 +805,11 @@
   "easy": 0,
   "lo": -40,
   "hi": 40,
-  "help": "Bearing of the start from the tower, from east anticlockwise: the return comes in from the east (§10)"
+  "help": "Bearing of the start from the tower, from east anticlockwise: the return comes in from the east (§10)",
+  "train": [
+   -40.0,
+   40.0
+  ]
  },
  {
   "name": "start_lateral_speed",
@@ -587,7 +819,11 @@
   "easy": 1,
   "lo": 0,
   "hi": 60,
-  "help": "Horizontal speed at the start"
+  "help": "Horizontal speed at the start",
+  "train": [
+   0.0,
+   60.0
+  ]
  },
  {
   "name": "start_tilt",
@@ -597,7 +833,11 @@
   "easy": 1,
   "lo": 0,
   "hi": 10,
-  "help": "Tilt from vertical at the start"
+  "help": "Tilt from vertical at the start",
+  "train": [
+   0.0,
+   10.0
+  ]
  },
  {
   "name": "start_spin",
@@ -607,7 +847,11 @@
   "easy": 0.2,
   "lo": 0,
   "hi": 3,
-  "help": "Tumble rate at the start"
+  "help": "Tumble rate at the start",
+  "train": [
+   0.0,
+   3.0
+  ]
  },
  {
   "name": "start_roll",
@@ -617,7 +861,11 @@
   "easy": 3,
   "lo": 0,
   "hi": 90,
-  "help": "Roll error at the start: how far the catch pins are turned from facing the arms"
+  "help": "Roll error at the start: how far the catch pins are turned from facing the arms",
+  "train": [
+   0.0,
+   90.0
+  ]
  },
  {
   "name": "gps_noise",
@@ -627,7 +875,11 @@
   "easy": 0.1,
   "lo": 0,
   "hi": 3,
-  "help": "Position measurement noise"
+  "help": "Position measurement noise",
+  "train": [
+   0.0,
+   1.0
+  ]
  },
  {
   "name": "velocity_noise",
@@ -637,7 +889,11 @@
   "easy": 0.05,
   "lo": 0,
   "hi": 0.8,
-  "help": "Velocity measurement noise"
+  "help": "Velocity measurement noise",
+  "train": [
+   0.0,
+   0.3
+  ]
  },
  {
   "name": "attitude_noise",
@@ -647,7 +903,11 @@
   "easy": 0.05,
   "lo": 0,
   "hi": 1,
-  "help": "Attitude measurement noise"
+  "help": "Attitude measurement noise",
+  "train": [
+   0.0,
+   0.3
+  ]
  },
  {
   "name": "sensor_latency",
@@ -657,7 +917,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.2,
-  "help": "Delay before measurements reach the computer"
+  "help": "Delay before measurements reach the computer",
+  "train": [
+   0.0,
+   0.1
+  ]
  },
  {
   "name": "gps_dropout",
@@ -667,7 +931,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.05,
-  "help": "Rate of losing position fixes for a few seconds"
+  "help": "Rate of losing position fixes for a few seconds",
+  "train": [
+   0.0,
+   0.0
+  ]
  },
  {
   "name": "gyro_bias",
@@ -677,7 +945,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.3,
-  "help": "Constant error of the rate gyros, different every flight"
+  "help": "Constant error of the rate gyros, different every flight",
+  "train": [
+   0.0,
+   0.1
+  ]
  },
  {
   "name": "accel_bias",
@@ -687,7 +959,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.2,
-  "help": "Constant error of the accelerometers, different every flight"
+  "help": "Constant error of the accelerometers, different every flight",
+  "train": [
+   0.0,
+   0.05
+  ]
  },
  {
   "name": "actuator_noise",
@@ -697,6 +973,10 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.08,
-  "help": "Noise added to every actuator command"
+  "help": "Noise added to every actuator command",
+  "train": [
+   0.0,
+   0.03
+  ]
  }
 ]

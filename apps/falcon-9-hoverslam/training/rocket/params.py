@@ -171,8 +171,15 @@ def columns(ranges: dict[str, list[float]] | None = None, fixed: dict[str, float
     return table
 
 
+def trained_range(i: int) -> list[float]:
+    """The values parameter I meets in training: from its easy start (curriculum level 0) to the far edge of its
+    training range, so the viewer can mark what lies beyond."""
+    easy, lo, hi = (float(x) for x in columns()[i])
+    return [float(f"{min(easy, lo):.6g}"), float(f"{max(easy, hi):.6g}")]
+
+
 if __name__ == "__main__":
     # Writes the table for the viewer's live sandbox: `python -m rocket.params > ../public/params.json`
     import json
 
-    print(json.dumps([p.__dict__ for p in PARAMS], indent=1))
+    print(json.dumps([p.__dict__ | {"train": trained_range(i)} for i, p in enumerate(PARAMS)], indent=1))

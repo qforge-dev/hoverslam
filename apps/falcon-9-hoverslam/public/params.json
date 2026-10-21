@@ -7,7 +7,11 @@
   "easy": 9.81,
   "lo": 9.81,
   "hi": 9.81,
-  "help": "Surface gravity (Earth 9.81, Mars 3.71, Moon 1.62)"
+  "help": "Surface gravity (Earth 9.81, Mars 3.71, Moon 1.62)",
+  "train": [
+   9.81,
+   9.81
+  ]
  },
  {
   "name": "air_density",
@@ -17,7 +21,11 @@
   "easy": 1.225,
   "lo": 1.15,
   "hi": 1.3,
-  "help": "Air density at sea level"
+  "help": "Air density at sea level",
+  "train": [
+   1.15,
+   1.3
+  ]
  },
  {
   "name": "scale_height",
@@ -27,7 +35,11 @@
   "easy": 8500,
   "lo": 8000,
   "hi": 9000,
-  "help": "How fast the air thins with altitude"
+  "help": "How fast the air thins with altitude",
+  "train": [
+   8000.0,
+   9000.0
+  ]
  },
  {
   "name": "wind_speed",
@@ -37,7 +49,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 20,
-  "help": "Mean wind 10 m above the sea"
+  "help": "Mean wind 10 m above the sea",
+  "train": [
+   0.0,
+   12.0
+  ]
  },
  {
   "name": "wind_direction",
@@ -47,7 +63,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 360,
-  "help": "Where the wind blows towards"
+  "help": "Where the wind blows towards",
+  "train": [
+   0.0,
+   360.0
+  ]
  },
  {
   "name": "wind_shear",
@@ -57,7 +77,11 @@
   "easy": 0.14,
   "lo": 0.08,
   "hi": 0.3,
-  "help": "Power-law exponent: how much stronger wind gets aloft"
+  "help": "Power-law exponent: how much stronger wind gets aloft",
+  "train": [
+   0.08,
+   0.16
+  ]
  },
  {
   "name": "wind_veer",
@@ -67,7 +91,11 @@
   "easy": 0,
   "lo": -40,
   "hi": 40,
-  "help": "How much the wind direction turns per km of altitude"
+  "help": "How much the wind direction turns per km of altitude",
+  "train": [
+   -40.0,
+   40.0
+  ]
  },
  {
   "name": "gust_strength",
@@ -77,7 +105,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 9,
-  "help": "Spread of slow horizontal gusts"
+  "help": "Spread of slow horizontal gusts",
+  "train": [
+   0.0,
+   5.0
+  ]
  },
  {
   "name": "gust_timescale",
@@ -87,7 +119,11 @@
   "easy": 3,
   "lo": 1,
   "hi": 8,
-  "help": "How long a gust lasts"
+  "help": "How long a gust lasts",
+  "train": [
+   1.0,
+   8.0
+  ]
  },
  {
   "name": "turbulence",
@@ -97,7 +133,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 3,
-  "help": "Fast, small 3D buffeting"
+  "help": "Fast, small 3D buffeting",
+  "train": [
+   0.0,
+   2.0
+  ]
  },
  {
   "name": "updraft",
@@ -107,7 +147,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 4,
-  "help": "Spread of slow vertical air currents"
+  "help": "Spread of slow vertical air currents",
+  "train": [
+   0.0,
+   2.0
+  ]
  },
  {
   "name": "microburst_chance",
@@ -117,7 +161,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.3,
-  "help": "Chance of a violent downdraft during the descent"
+  "help": "Chance of a violent downdraft during the descent",
+  "train": [
+   0.0,
+   0.05
+  ]
  },
  {
   "name": "microburst_strength",
@@ -127,7 +175,11 @@
   "easy": 12,
   "lo": 6,
   "hi": 25,
-  "help": "Downdraft speed at the core of a microburst"
+  "help": "Downdraft speed at the core of a microburst",
+  "train": [
+   6.0,
+   12.0
+  ]
  },
  {
   "name": "rain",
@@ -137,7 +189,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 1,
-  "help": "Wet deck (less friction) and noisier sensors"
+  "help": "Wet deck (less friction) and noisier sensors",
+  "train": [
+   0.0,
+   1.0
+  ]
  },
  {
   "name": "wave_height",
@@ -147,7 +203,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 5,
-  "help": "Significant height of wind waves"
+  "help": "Significant height of wind waves",
+  "train": [
+   0.0,
+   3.5
+  ]
  },
  {
   "name": "wave_period",
@@ -157,7 +217,11 @@
   "easy": 8,
   "lo": 5,
   "hi": 12,
-  "help": "Period of wind waves"
+  "help": "Period of wind waves",
+  "train": [
+   5.0,
+   12.0
+  ]
  },
  {
   "name": "wave_direction",
@@ -167,7 +231,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 360,
-  "help": "Direction waves travel, relative to the ship's bow"
+  "help": "Direction waves travel, relative to the ship's bow",
+  "train": [
+   0.0,
+   360.0
+  ]
  },
  {
   "name": "swell_height",
@@ -177,7 +245,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 3,
-  "help": "Height of long ocean swell"
+  "help": "Height of long ocean swell",
+  "train": [
+   0.0,
+   2.0
+  ]
  },
  {
   "name": "swell_period",
@@ -187,7 +259,11 @@
   "easy": 14,
   "lo": 10,
   "hi": 20,
-  "help": "Period of the swell"
+  "help": "Period of the swell",
+  "train": [
+   10.0,
+   20.0
+  ]
  },
  {
   "name": "ship_roll_period",
@@ -197,7 +273,11 @@
   "easy": 5.5,
   "lo": 4,
   "hi": 9,
-  "help": "Natural roll period: a wide, flat barge is stiff and follows the wave slope"
+  "help": "Natural roll period: a wide, flat barge is stiff and follows the wave slope",
+  "train": [
+   4.0,
+   9.0
+  ]
  },
  {
   "name": "ship_heave_period",
@@ -207,7 +287,11 @@
   "easy": 5,
   "lo": 4,
   "hi": 8,
-  "help": "Natural heave and pitch period of the barge"
+  "help": "Natural heave and pitch period of the barge",
+  "train": [
+   4.0,
+   8.0
+  ]
  },
  {
   "name": "ship_damping",
@@ -217,7 +301,11 @@
   "easy": 0.45,
   "lo": 0.2,
   "hi": 0.5,
-  "help": "How quickly the barge stops rocking (radiation and viscous damping)"
+  "help": "How quickly the barge stops rocking (radiation and viscous damping)",
+  "train": [
+   0.2,
+   0.5
+  ]
  },
  {
   "name": "ship_drift",
@@ -227,7 +315,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 1.5,
-  "help": "Steady drift of the droneship"
+  "help": "Steady drift of the droneship",
+  "train": [
+   0.0,
+   1.0
+  ]
  },
  {
   "name": "ship_station_error",
@@ -237,7 +329,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 5,
-  "help": "How far the ship wanders while holding position"
+  "help": "How far the ship wanders while holding position",
+  "train": [
+   0.0,
+   3.0
+  ]
  },
  {
   "name": "deck_half_width",
@@ -247,7 +343,11 @@
   "easy": 30,
   "lo": 20,
   "hi": 30,
-  "help": "Half the deck's width (its length is 1.75x)"
+  "help": "Half the deck's width (its length is 1.75x)",
+  "train": [
+   24.0,
+   30.0
+  ]
  },
  {
   "name": "deck_friction",
@@ -257,7 +357,11 @@
   "easy": 0.8,
   "lo": 0.4,
   "hi": 1,
-  "help": "Friction between landing feet and the dry deck"
+  "help": "Friction between landing feet and the dry deck",
+  "train": [
+   0.4,
+   1.0
+  ]
  },
  {
   "name": "dry_mass",
@@ -267,7 +371,11 @@
   "easy": 25600,
   "lo": 23500,
   "hi": 27500,
-  "help": "Empty booster mass"
+  "help": "Empty booster mass",
+  "train": [
+   23500.0,
+   27500.0
+  ]
  },
  {
   "name": "fuel_mass",
@@ -277,7 +385,11 @@
   "easy": 7000,
   "lo": 3200,
   "hi": 7000,
-  "help": "Propellant left at the start"
+  "help": "Propellant left at the start",
+  "train": [
+   3200.0,
+   7000.0
+  ]
  },
  {
   "name": "com_height",
@@ -287,7 +399,11 @@
   "easy": 15,
   "lo": 13,
   "hi": 18,
-  "help": "Centre of mass above the engine"
+  "help": "Centre of mass above the engine",
+  "train": [
+   13.0,
+   18.0
+  ]
  },
  {
   "name": "com_offset",
@@ -297,7 +413,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.25,
-  "help": "Sideways offset of the centre of mass"
+  "help": "Sideways offset of the centre of mass",
+  "train": [
+   0.0,
+   0.25
+  ]
  },
  {
   "name": "slosh_fraction",
@@ -307,7 +427,11 @@
   "easy": 0.1,
   "lo": 0.1,
   "hi": 0.4,
-  "help": "Share of the propellant that sloshes"
+  "help": "Share of the propellant that sloshes",
+  "train": [
+   0.1,
+   0.4
+  ]
  },
  {
   "name": "slosh_damping",
@@ -317,7 +441,11 @@
   "easy": 0.08,
   "lo": 0.01,
   "hi": 0.08,
-  "help": "Damping of slosh (tank baffles)"
+  "help": "Damping of slosh (tank baffles)",
+  "train": [
+   0.01,
+   0.08
+  ]
  },
  {
   "name": "drag_coefficient",
@@ -327,7 +455,11 @@
   "easy": 0.8,
   "lo": 0.6,
   "hi": 1.1,
-  "help": "Body drag coefficient"
+  "help": "Body drag coefficient",
+  "train": [
+   0.6,
+   1.1
+  ]
  },
  {
   "name": "leg_stiffness",
@@ -337,7 +469,11 @@
   "easy": 1500000,
   "lo": 1000000,
   "hi": 2200000,
-  "help": "Spring stiffness of each landing leg"
+  "help": "Spring stiffness of each landing leg",
+  "train": [
+   1000000.0,
+   2200000.0
+  ]
  },
  {
   "name": "leg_damping",
@@ -347,7 +483,11 @@
   "easy": 200000,
   "lo": 130000,
   "hi": 280000,
-  "help": "Shock absorber damping of each leg"
+  "help": "Shock absorber damping of each leg",
+  "train": [
+   130000.0,
+   280000.0
+  ]
  },
  {
   "name": "leg_deploy_time",
@@ -357,7 +497,11 @@
   "easy": 1.5,
   "lo": 1.5,
   "hi": 4,
-  "help": "Time for the landing legs to swing down and lock"
+  "help": "Time for the landing legs to swing down and lock",
+  "train": [
+   1.5,
+   4.0
+  ]
  },
  {
   "name": "leg_max_q",
@@ -367,7 +511,11 @@
   "easy": 40,
   "lo": 7,
   "hi": 14,
-  "help": "Dynamic pressure the deployed legs survive"
+  "help": "Dynamic pressure the deployed legs survive",
+  "train": [
+   7.0,
+   40.0
+  ]
  },
  {
   "name": "leg_crush_speed",
@@ -377,7 +525,11 @@
   "easy": 8,
   "lo": 4.5,
   "hi": 7,
-  "help": "Touchdown speed that crushes the legs"
+  "help": "Touchdown speed that crushes the legs",
+  "train": [
+   4.5,
+   8.0
+  ]
  },
  {
   "name": "leg_side_speed",
@@ -387,7 +539,11 @@
   "easy": 3,
   "lo": 1.5,
   "hi": 2.5,
-  "help": "Sideways foot speed at touchdown the legs survive (estimated)"
+  "help": "Sideways foot speed at touchdown the legs survive (estimated)",
+  "train": [
+   1.5,
+   3.0
+  ]
  },
  {
   "name": "leg_touch_tilt",
@@ -397,7 +553,11 @@
   "easy": 15,
   "lo": 7,
   "hi": 12,
-  "help": "Lean against the deck at touchdown the legs survive (estimated)"
+  "help": "Lean against the deck at touchdown the legs survive (estimated)",
+  "train": [
+   7.0,
+   15.0
+  ]
  },
  {
   "name": "max_thrust",
@@ -407,7 +567,11 @@
   "easy": 854000,
   "lo": 800000,
   "hi": 935000,
-  "help": "Full thrust of the centre engine"
+  "help": "Full thrust of the centre engine",
+  "train": [
+   800000.0,
+   935000.0
+  ]
  },
  {
   "name": "min_throttle",
@@ -417,7 +581,11 @@
   "easy": 0.4,
   "lo": 0.35,
   "hi": 0.57,
-  "help": "Lowest throttle: the booster cannot hover"
+  "help": "Lowest throttle: the booster cannot hover",
+  "train": [
+   0.35,
+   0.57
+  ]
  },
  {
   "name": "throttle_lag",
@@ -427,7 +595,11 @@
   "easy": 0.15,
   "lo": 0.1,
   "hi": 0.6,
-  "help": "Time constant of throttle response"
+  "help": "Time constant of throttle response",
+  "train": [
+   0.1,
+   0.6
+  ]
  },
  {
   "name": "gimbal_range",
@@ -437,7 +609,11 @@
   "easy": 6,
   "lo": 3.5,
   "hi": 6,
-  "help": "Largest engine deflection"
+  "help": "Largest engine deflection",
+  "train": [
+   3.5,
+   6.0
+  ]
  },
  {
   "name": "gimbal_rate",
@@ -447,7 +623,11 @@
   "easy": 30,
   "lo": 10,
   "hi": 30,
-  "help": "How fast the engine can swivel"
+  "help": "How fast the engine can swivel",
+  "train": [
+   10.0,
+   30.0
+  ]
  },
  {
   "name": "thrust_misalignment",
@@ -457,7 +637,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.5,
-  "help": "Fixed error in where the engine points"
+  "help": "Fixed error in where the engine points",
+  "train": [
+   0.0,
+   0.5
+  ]
  },
  {
   "name": "isp",
@@ -467,7 +651,11 @@
   "easy": 283,
   "lo": 272,
   "hi": 290,
-  "help": "Specific impulse: thrust per fuel burnt"
+  "help": "Specific impulse: thrust per fuel burnt",
+  "train": [
+   272.0,
+   290.0
+  ]
  },
  {
   "name": "ignition_delay",
@@ -477,7 +665,11 @@
   "easy": 0.2,
   "lo": 0.2,
   "hi": 1.2,
-  "help": "Time from ignition command to thrust"
+  "help": "Time from ignition command to thrust",
+  "train": [
+   0.2,
+   1.2
+  ]
  },
  {
   "name": "max_ignitions",
@@ -487,7 +679,11 @@
   "easy": 4,
   "lo": 1,
   "hi": 3,
-  "help": "Engine ignitions available: TEA-TEB igniter fluid is limited"
+  "help": "Engine ignitions available: TEA-TEB igniter fluid is limited",
+  "train": [
+   1.0,
+   4.0
+  ]
  },
  {
   "name": "thrust_noise",
@@ -497,7 +693,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.04,
-  "help": "Random thrust fluctuation"
+  "help": "Random thrust fluctuation",
+  "train": [
+   0.0,
+   0.04
+  ]
  },
  {
   "name": "grid_fin_authority",
@@ -507,7 +707,11 @@
   "easy": 1.2,
   "lo": 0.6,
   "hi": 1.4,
-  "help": "Grid fin effectiveness"
+  "help": "Grid fin effectiveness",
+  "train": [
+   0.6,
+   1.4
+  ]
  },
  {
   "name": "fin_rate",
@@ -517,7 +721,11 @@
   "easy": 4,
   "lo": 1.5,
   "hi": 4,
-  "help": "How fast the fins reach their commanded angle"
+  "help": "How fast the fins reach their commanded angle",
+  "train": [
+   1.5,
+   4.0
+  ]
  },
  {
   "name": "fin_stall_angle",
@@ -527,7 +735,11 @@
   "easy": 26,
   "lo": 16,
   "hi": 28,
-  "help": "Grid fin angle to the airflow where lift breaks down"
+  "help": "Grid fin angle to the airflow where lift breaks down",
+  "train": [
+   16.0,
+   28.0
+  ]
  },
  {
   "name": "rcs_thrust",
@@ -537,7 +749,11 @@
   "easy": 5000,
   "lo": 2000,
   "hi": 6000,
-  "help": "Cold gas thruster force"
+  "help": "Cold gas thruster force",
+  "train": [
+   2000.0,
+   6000.0
+  ]
  },
  {
   "name": "rcs_gas",
@@ -547,7 +763,11 @@
   "easy": 60,
   "lo": 10,
   "hi": 60,
-  "help": "Cold gas budget, in seconds of full firing"
+  "help": "Cold gas budget, in seconds of full firing",
+  "train": [
+   10.0,
+   60.0
+  ]
  },
  {
   "name": "start_altitude",
@@ -557,7 +777,11 @@
   "easy": 250,
   "lo": 500,
   "hi": 3500,
-  "help": "Height where the landing attempt begins"
+  "help": "Height where the landing attempt begins",
+  "train": [
+   250.0,
+   3500.0
+  ]
  },
  {
   "name": "start_speed",
@@ -567,7 +791,11 @@
   "easy": 25,
   "lo": 60,
   "hi": 260,
-  "help": "Descent speed at the start"
+  "help": "Descent speed at the start",
+  "train": [
+   25.0,
+   240.0
+  ]
  },
  {
   "name": "start_offset",
@@ -577,7 +805,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 700,
-  "help": "Horizontal distance from the droneship"
+  "help": "Horizontal distance from the droneship",
+  "train": [
+   0.0,
+   300.0
+  ]
  },
  {
   "name": "start_lateral_speed",
@@ -587,7 +819,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 50,
-  "help": "Horizontal speed at the start"
+  "help": "Horizontal speed at the start",
+  "train": [
+   0.0,
+   25.0
+  ]
  },
  {
   "name": "start_tilt",
@@ -597,7 +833,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 12,
-  "help": "Tilt from vertical at the start"
+  "help": "Tilt from vertical at the start",
+  "train": [
+   0.0,
+   6.0
+  ]
  },
  {
   "name": "start_spin",
@@ -607,7 +847,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 5,
-  "help": "Tumble rate at the start"
+  "help": "Tumble rate at the start",
+  "train": [
+   0.0,
+   2.0
+  ]
  },
  {
   "name": "gps_noise",
@@ -617,7 +861,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 4,
-  "help": "Position measurement noise"
+  "help": "Position measurement noise",
+  "train": [
+   0.0,
+   4.0
+  ]
  },
  {
   "name": "velocity_noise",
@@ -627,7 +875,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.8,
-  "help": "Velocity measurement noise"
+  "help": "Velocity measurement noise",
+  "train": [
+   0.0,
+   0.8
+  ]
  },
  {
   "name": "attitude_noise",
@@ -637,7 +889,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 1.2,
-  "help": "Attitude measurement noise"
+  "help": "Attitude measurement noise",
+  "train": [
+   0.0,
+   1.2
+  ]
  },
  {
   "name": "sensor_latency",
@@ -647,7 +903,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.2,
-  "help": "Delay before measurements reach the computer"
+  "help": "Delay before measurements reach the computer",
+  "train": [
+   0.0,
+   0.2
+  ]
  },
  {
   "name": "gps_dropout",
@@ -657,7 +917,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.08,
-  "help": "Rate of losing position fixes for a few seconds"
+  "help": "Rate of losing position fixes for a few seconds",
+  "train": [
+   0.0,
+   0.08
+  ]
  },
  {
   "name": "gyro_bias",
@@ -667,7 +931,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.3,
-  "help": "Constant error of the rate gyros, different every flight"
+  "help": "Constant error of the rate gyros, different every flight",
+  "train": [
+   0.0,
+   0.3
+  ]
  },
  {
   "name": "accel_bias",
@@ -677,7 +945,11 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.2,
-  "help": "Constant error of the accelerometers, different every flight"
+  "help": "Constant error of the accelerometers, different every flight",
+  "train": [
+   0.0,
+   0.2
+  ]
  },
  {
   "name": "actuator_noise",
@@ -687,6 +959,10 @@
   "easy": 0,
   "lo": 0,
   "hi": 0.08,
-  "help": "Noise added to every actuator command"
+  "help": "Noise added to every actuator command",
+  "train": [
+   0.0,
+   0.08
+  ]
  }
 ]

@@ -13,6 +13,8 @@ export interface ParamSpec {
   readonly lo: number;
   readonly hi: number;
   readonly help: string;
+  /** The values training met: from `easy` to the far edge of the training range (absent in older tables). */
+  readonly train?: readonly number[]; // [lo, hi]
 }
 
 /** One value per parameter name. */
