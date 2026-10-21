@@ -669,6 +669,8 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       record.blur();
     };
     const ghosts = byId("ghosts", HTMLInputElement);
+    // On unless the page leaves its box unticked: earlier checkpoints flying alongside show the learning.
+    this.ghostsOn = ghosts.checked;
     ghosts.onchange = async () => {
       this.ghostsOn = ghosts.checked;
       await this.buildGhosts();
