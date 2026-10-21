@@ -128,6 +128,13 @@ export interface Mission<F extends CoreFrame, S, P extends ParamValues> {
   readonly hiddenScenarios: ReadonlySet<string>;
   /** The scenario the supercut prefers. */
   readonly supercutScenario: string;
+  /**
+   * Whether the supercut also shows a few landings before the best model's (the first ever and two in between);
+   * true when left out. Off where a single catch point would crowd them on top of the one it ends on.
+   */
+  readonly supercutLandings?: boolean;
+  /** Outcomes the supercut leaves out of its failures, e.g. those that end on the landing site's own structure. */
+  readonly supercutLeavesOut?: ReadonlySet<number>;
   /** The landing site's two cameras (keys 3 and 4); standard ones when left out. */
   readonly siteCameras?: SiteCameras;
   createVehicle(parent: THREE.Object3D, options?: VehicleOptions): VehicleModel<F>;

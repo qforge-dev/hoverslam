@@ -1,6 +1,7 @@
 // The supercut: every filmed attempt before the best model flies at once from the same starts, ending on
 // the best model's own landing. Of the landings before it only the first ever and two in between are
-// kept (the rest would pile up on the deck); failures are spread over training.
+// kept (the rest would pile up on the deck), or none where one catch point leaves no room even for those;
+// failures are spread over training, leaving out any that end in a way the mission keeps off screen.
 
 import { formatCount, formatDuration, type Flight, type Run } from "@rud/data";
 import { byId } from "./dom";
@@ -24,6 +25,12 @@ export interface SupercutPlan {
 
 const LANDED = 1;
 
+/** Up to n of the picks, spread evenly over them. */
+const spread = (picks: Pick[], n: number): Pick[] =>
+  picks.length <= n
+    ? picks
+    : [...new Set(Array.from({ length: n }, (_, k) => Math.round((k / Math.max(n - 1, 1)) * (picks.length - 1))))].map((i) => picks[i]).filter((p): p is Pick => !!p);
+
 const landed = (run: Run, f: Flight, s: number, r: number) => run.outcomeOf(f, s, r) === LANDED;
 
 /** The landing a supercut ends on: the best model's, else the latest landing before it. */
@@ -36,7 +43,13 @@ export function heroFor(run: Run, flights: readonly Flight[], s: number, best: n
   return null;
 }
 
-export function planSupercut(run: Run, flights: readonly Flight[], scenario: number, limit: number): SupercutPlan {
+export function planSupercut(
+  run: Run,
+  flights: readonly Flight[],
+  scenario: number,
+  limit: number,
+  { earlierLandings = true, leaveOut }: { earlierLandings?: boolean; leaveOut?: ReadonlySet<number> } = {},
+): SupercutPlan {
   const best = run.bestExam;
   const hero = heroFor(run, flights, scenario, best) ?? { exam: run.exams.length - 1, attempt: 0, none: true };
   const failures: Pick[] = [];
@@ -44,11 +57,14 @@ export function planSupercut(run: Run, flights: readonly Flight[], scenario: num
   for (let e = 0; e < hero.exam; e++) {
     const f = flights[e];
     if (!f) continue;
-    for (let r = 0; r < f.R; r++) (landed(run, f, scenario, r) ? landings : failures).push({ exam: e, attempt: r });
+    for (let r = 0; r < f.R; r++) {
+      if (landed(run, f, scenario, r)) landings.push({ exam: e, attempt: r });
+      else if (!leaveOut?.has(run.outcomeOf(f, scenario, r))) failures.push({ exam: e, attempt: r });
+    }
   }
   const first = landings[0] ?? null;
   const kept: Pick[] = [];
-  if (first) {
+  if (first && earlierLandings) {
     kept.push({ ...first, label: `Checkpoint ${first.exam + 1} · first landing ever` });
     // The landings in between should touch down before the best model does, so the story ends on it.
     const endOf = (p: Pick) => {
@@ -66,11 +82,7 @@ export function planSupercut(run: Run, flights: readonly Flight[], scenario: num
       if (pick) kept.push({ ...pick, label: `Checkpoint ${pick.exam + 1} lands` });
     }
   }
-  const room = limit - kept.length;
-  const shown =
-    failures.length <= room
-      ? failures
-      : [...new Set(Array.from({ length: room }, (_, k) => Math.round((k / (room - 1)) * (failures.length - 1))))].map((i) => failures[i]).filter((p): p is Pick => !!p);
+  const shown = spread(failures, limit - kept.length);
   return { scenario, hero, first, others: [...shown, ...kept] };
 }
 
