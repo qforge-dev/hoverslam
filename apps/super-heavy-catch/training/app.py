@@ -279,9 +279,10 @@ def benchmark(context: RunContext, run: str, exams: list[str] | None = None, top
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
 async def benchmark_runs(
-    context: RunContext, runs: list[str], gpu_model: str = "a10g", top: int = 8, scale: float = 1.0
-) -> dict[str, dict[str, float | str]]:
-    """One benchmark run per training run, side by side; returns each run's winner and its score."""
+    context: RunContext, runs: list[str], gpu_model: str = "l40s", top: int = 8, scale: float = 1.0
+) -> dict[str, float]:
+    """One benchmark run per training run, side by side; returns each run's winner's score (each child run holds the
+    winner and every checkpoint's score)."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=16000, gpu_model=gpu_model)
 
     async def one(i: int, run: str) -> Benchmarked:
@@ -291,7 +292,7 @@ async def benchmark_runs(
         return await handle.result_async()
 
     done = await asyncio.gather(*(one(i, run) for i, run in enumerate(runs)), return_exceptions=True)
-    results = {r.run: {"best": r.best, "score": r.score} for r in done if not isinstance(r, BaseException)}
+    results = {r.run: r.score for r in done if not isinstance(r, BaseException)}
     errors = [r for r in done if isinstance(r, BaseException)]
     if errors and not results:
         raise errors[0]
