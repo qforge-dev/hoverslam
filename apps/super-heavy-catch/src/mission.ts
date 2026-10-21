@@ -81,9 +81,10 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
   // One pair of arms: earlier catches would hang in them over the best model's, so only misses and crashes fly
   // beside it.
   supercutLandings: false,
-  // Late in training nearly every miss ends on the tower too: none of those, so the best model's catch is the only
-  // attempt that touches the arms, the tower or the mount. Misses close by still fly.
-  supercutLeavesOut: new Set([Outcome.SLID, Outcome.CRUSHED, Outcome.STRUCK, Outcome.MOUNT]),
+  // Late in training nearly every miss ends in the arms: none of those, so the best model's catch is the only attempt
+  // held there, and only three that strike the tower or the mount, so the pad isn't crowded.
+  supercutLeavesOut: new Set([Outcome.SLID, Outcome.CRUSHED]),
+  supercutFew: { outcomes: new Set([Outcome.STRUCK, Outcome.MOUNT]), most: 3 },
   // From the catch point on top of the mount (three's frame, y up, x east, z south): at the mount's foot 120 m out
   // on the side away from the tower, 4 m above the ground, and a long lens 600 m east, looking back at the tower.
   siteCameras: {

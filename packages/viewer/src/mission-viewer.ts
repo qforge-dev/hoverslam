@@ -488,7 +488,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     select.innerHTML = this.pickable(run).map(([i, title]) => `<option value="${i}" ${has(i) ? "" : "disabled"}>${title}${has(i) ? "" : " · no landing yet"}</option>`).join("");
     select.value = String(s);
 
-    const plan = planSupercut(run, flights, s, SUPERCUT_LIMIT, { earlierLandings: this.mission.supercutLandings, leaveOut: this.mission.supercutLeavesOut });
+    const plan = planSupercut(run, flights, s, SUPERCUT_LIMIT, { earlierLandings: this.mission.supercutLandings, leaveOut: this.mission.supercutLeavesOut, few: this.mission.supercutFew });
     await run.loadScenario(s);
     this.scenario = s;
     this.attempt = plan.hero.attempt;

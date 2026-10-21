@@ -10,6 +10,7 @@ import type { SiteCameras } from "./cameras";
 import type { Surface } from "./effects";
 import type { Environment, WorldLook } from "./environment";
 import type { Particles } from "./particles";
+import type { SupercutFew } from "./supercut";
 import type { Readout } from "./ui/hud";
 import type { OutcomeSeries, StrategyMetric } from "./ui/learning-panel";
 import type { Tone } from "./ui/announcer";
@@ -135,6 +136,8 @@ export interface Mission<F extends CoreFrame, S, P extends ParamValues> {
   readonly supercutLandings?: boolean;
   /** Outcomes the supercut leaves out of its failures, e.g. those that end on the landing site's own structure. */
   readonly supercutLeavesOut?: ReadonlySet<number>;
+  /** Outcomes the supercut shows only a few failures of, so they don't crowd the site; the others fill the rest. */
+  readonly supercutFew?: SupercutFew;
   /** The landing site's two cameras (keys 3 and 4); standard ones when left out. */
   readonly siteCameras?: SiteCameras;
   createVehicle(parent: THREE.Object3D, options?: VehicleOptions): VehicleModel<F>;

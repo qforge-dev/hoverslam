@@ -1,7 +1,8 @@
 // The supercut: every filmed attempt before the best model flies at once from the same starts, ending on
 // the best model's own landing. Of the landings before it only the first ever and two in between are
 // kept (the rest would pile up on the deck), or none where one catch point leaves no room even for those;
-// failures are spread over training, leaving out any that end in a way the mission keeps off screen.
+// failures are spread over training, leaving out any that end in a way the mission keeps off screen, and only a
+// few of those that end in a way it rations.
 
 import { formatCount, formatDuration, type Flight, type Run } from "@rud/data";
 import { byId } from "./dom";
@@ -21,6 +22,12 @@ export interface SupercutPlan {
   first: Pick | null;
   /** Everyone else on screen. */
   others: Pick[];
+}
+
+/** At most `most` failures that end in one of `outcomes`, spread over training. */
+export interface SupercutFew {
+  readonly outcomes: ReadonlySet<number>;
+  readonly most: number;
 }
 
 const LANDED = 1;
@@ -48,7 +55,7 @@ export function planSupercut(
   flights: readonly Flight[],
   scenario: number,
   limit: number,
-  { earlierLandings = true, leaveOut }: { earlierLandings?: boolean; leaveOut?: ReadonlySet<number> } = {},
+  { earlierLandings = true, leaveOut, few }: { earlierLandings?: boolean; leaveOut?: ReadonlySet<number>; few?: SupercutFew } = {},
 ): SupercutPlan {
   const best = run.bestExam;
   const hero = heroFor(run, flights, scenario, best) ?? { exam: run.exams.length - 1, attempt: 0, none: true };
@@ -82,7 +89,12 @@ export function planSupercut(
       if (pick) kept.push({ ...pick, label: `Checkpoint ${pick.exam + 1} lands` });
     }
   }
-  const shown = spread(failures, limit - kept.length);
+  const rationed = (p: Pick) => {
+    const f = flights[p.exam];
+    return !!f && !!few?.outcomes.has(run.outcomeOf(f, scenario, p.attempt));
+  };
+  const some = few ? spread(failures.filter(rationed), few.most) : [];
+  const shown = [...some, ...spread(failures.filter((p) => !rationed(p)), limit - kept.length - some.length)];
   return { scenario, hero, first, others: [...shown, ...kept] };
 }
 
