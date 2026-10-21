@@ -132,8 +132,8 @@ export class WorldControls {
       this.root.insertAdjacentHTML(
         "afterbegin",
         `<div class="trained-legend">
-          <div><span class="swatch"></span><span><b>Realistic</b> · conditions real boosters fly in</span></div>
-          <div><span class="swatch beyond"></span><span><b>Beyond real limits</b> · no real mission would try it</span></div>
+          <span title="Conditions real boosters fly in"><span class="swatch"></span>Realistic</span>
+          <span title="No real mission would try this"><span class="swatch beyond"></span>Beyond real limits</span>
         </div>`,
       );
     }

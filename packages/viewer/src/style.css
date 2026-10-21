@@ -209,11 +209,11 @@ body.test #sandbox { display: flex; }
 .ctl-head .val { font-family: var(--mono); font-size: 11px; color: var(--green); text-align: right; white-space: nowrap; }
 .ctl input[type=range] { width: 100%; margin: 0; accent-color: var(--green); }
 .ctl input.bipolar { background: linear-gradient(90deg, transparent calc(50% - 1px), var(--muted) calc(50% - 1px), var(--muted) calc(50% + 1px), transparent calc(50% + 1px)) center / 100% 10px no-repeat; }
-/* A slider with a trained range draws its own track: green where the pilot practised, yellow beyond, its stops inset
-   by half the thumb as the thumb's travel is. The thumb's rim turns yellow beyond the trained range too. */
+/* A slider with a realistic range draws its own track: green inside it, muted red beyond, its stops inset by half the
+   thumb as the thumb's travel is. Beyond the range the thumb's rim and the value turn red too. */
 .ctl input.zoned {
   --in: color-mix(in srgb, var(--green) 80%, transparent);
-  --out: color-mix(in srgb, var(--warn) 45%, transparent);
+  --out: color-mix(in srgb, var(--bad) 55%, transparent);
   --a: calc(7px + (100% - 14px) * var(--t0));
   --b: max(calc(7px + (100% - 14px) * var(--t1)), calc(var(--a) + 3px));
   -webkit-appearance: none; appearance: none; height: 18px; background: transparent; cursor: pointer;
@@ -222,15 +222,14 @@ body.test #sandbox { display: flex; }
 .ctl input.zoned::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--out) 0 var(--a), var(--in) var(--a) var(--b), var(--out) var(--b) 100%); }
 .ctl input.zoned::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--paper); border: 2px solid var(--green); }
 .ctl input.zoned::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--paper); border: 2px solid var(--green); }
-.ctl input.zoned.beyond::-webkit-slider-thumb { border-color: var(--warn); }
-.ctl input.zoned.beyond::-moz-range-thumb { border-color: var(--warn); }
-.ctl-head .val.untrained { color: var(--warn); }
+.ctl input.zoned.beyond::-webkit-slider-thumb { border-color: var(--bad); }
+.ctl input.zoned.beyond::-moz-range-thumb { border-color: var(--bad); }
+.ctl-head .val.untrained { color: var(--bad); }
 .segmented button.untrained { border-style: dashed; }
-.trained-legend { display: grid; gap: 5px; margin: 2px 0 12px; font-size: 11px; line-height: 1.35; color: var(--muted); }
-.trained-legend > div { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: center; }
-.trained-legend b { font-weight: 500; color: var(--paper); }
-.trained-legend .swatch { width: 22px; height: 4px; background: color-mix(in srgb, var(--green) 80%, transparent); border-radius: 2px; }
-.trained-legend .swatch.beyond { background: color-mix(in srgb, var(--warn) 45%, transparent); }
+.trained-legend { display: flex; gap: 16px; margin: 2px 0 12px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.trained-legend > span { display: inline-flex; align-items: center; gap: 6px; cursor: help; }
+.trained-legend .swatch { width: 18px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--green) 80%, transparent); }
+.trained-legend .swatch.beyond { background: color-mix(in srgb, var(--bad) 55%, transparent); }
 .segmented { display: flex; gap: 2px; }
 .segmented button { flex: 1; padding: 6px 0; }
 .compass-row { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: center; }
