@@ -33,6 +33,17 @@ export function stormLook(wind: number, gusts: number, waveHeight: number): numb
 
 const CALM: WorldLook = { storm: 0, rain: 0, wind: 0, waveHeight: 0, mars: false, timeOfDay: 0.38, waves: { trains: [], direction: 0, crest: 0 } };
 
+/** Line segment i from (x, y, z) back along `back`, written in place: rain and streaks redo thousands a frame. */
+function writeSegment(out: Float32Array, i: number, x: number, y: number, z: number, back: THREE.Vector3): void {
+  const o = i * 6;
+  out[o] = x;
+  out[o + 1] = y;
+  out[o + 2] = z;
+  out[o + 3] = x - back.x;
+  out[o + 4] = y - back.y;
+  out[o + 5] = z - back.z;
+}
+
 export class Environment {
   /** The simulator frame: z up, metres. */
   readonly root = new THREE.Group();
@@ -213,7 +224,7 @@ export class Environment {
         const x = d.x + cameraPos.x;
         const y = d.y + cameraPos.y - 60;
         const z = d.z + cameraPos.z;
-        (pos.array as Float32Array).set([x, y, z, x - streak.x, y - streak.y, z - streak.z], i * 6);
+        writeSegment(pos.array as Float32Array, i, x, y, z, streak);
       });
       pos.needsUpdate = true;
     }
@@ -228,7 +239,7 @@ export class Environment {
         const x = p.x + cameraPos.x;
         const y = p.y + cameraPos.y - 200;
         const z = p.z + cameraPos.z;
-        (pos.array as Float32Array).set([x, y, z, x - tail.x, y - tail.y, z - tail.z], i * 6);
+        writeSegment(pos.array as Float32Array, i, x, y, z, tail);
       });
       pos.needsUpdate = true;
     }

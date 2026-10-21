@@ -59,6 +59,18 @@ const DEFAULT_OFFSET = new THREE.Spherical(110, THREE.MathUtils.degToRad(97), Ma
 // The default swarm shot: low on the water, about 480 m off the site's quarter.
 const SWARM_DEFAULT = { theta: Math.atan2(-380, 300), distance: 484, height: 22, zoom: 1 };
 
+/**
+ * How much one wheel event zooms: in proportion to how far it scrolls, so a trackpad's many small events zoom as
+ * smoothly as a mouse wheel's few notches (one notch is about 14%).
+ */
+function wheelZoom(e: WheelEvent): number {
+  const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+  return Math.exp(THREE.MathUtils.clamp(pixels, -150, 150) * 0.0013);
+}
+
+/** Eases a value towards its goal over about a tenth of a second, whatever the frame rate. */
+const ease = (value: number, goal: number, dt: number): number => value + (goal - value) * (1 - Math.exp(-dt * 12));
+
 export class CameraDirector {
   mode: CameraMode = "drone";
   /** The supercut's swarm shot replaces the follow camera. */
@@ -69,6 +81,8 @@ export class CameraDirector {
   private lastUserMove = 0;
   private readonly fly = { yaw: 0, pitch: 0, velocity: new THREE.Vector3(), speed: 60, drag: null as { x: number; y: number } | null };
   private readonly swarm = { ...SWARM_DEFAULT, drag: null as { x: number; y: number } | null };
+  /** The swarm shot's zoom as scrolled to; swarm.zoom eases towards it. */
+  private swarmZoom = SWARM_DEFAULT.zoom;
   private readonly swarmTarget = new THREE.Vector3();
   private swarmSpread = 200;
   private readonly tmp = new THREE.Vector3();
@@ -77,6 +91,8 @@ export class CameraDirector {
   private readonly aim = new THREE.Vector3();
   private readonly birdSpot = new THREE.Vector3();
   private readonly zoom: Record<"site" | "far" | "bird", number> = { site: 1, far: 1, bird: 1 };
+  /** The zoom as scrolled to; zoom eases towards it so the view never jumps. */
+  private readonly zoomGoal: Record<"site" | "far" | "bird", number> = { site: 1, far: 1, bird: 1 };
   /** Auto-cut: the camera cuts between views by itself, like a broadcast; null when off. */
   private auto: {
     shot: Shot;
@@ -376,12 +392,12 @@ export class CameraDirector {
     canvas.addEventListener("wheel", (e) => {
       if (!this.swarmActive) return;
       e.preventDefault();
-      this.swarm.zoom *= e.deltaY < 0 ? 0.9 : 1.1;
-      this.clampSwarm();
+      this.swarmZoom = THREE.MathUtils.clamp(this.swarmZoom * wheelZoom(e), 0.45, 2.5);
     }, { passive: false });
     canvas.addEventListener("dblclick", () => {
       if (!this.swarmActive) return;
       Object.assign(this.swarm, SWARM_DEFAULT);
+      this.swarmZoom = SWARM_DEFAULT.zoom;
       this.help.note("Camera back to the default shot");
     });
   }
@@ -416,7 +432,7 @@ export class CameraDirector {
       const mode = this.mode;
       if (mode !== "site" && mode !== "far" && mode !== "bird") return;
       e.preventDefault();
-      this.zoom[mode] = THREE.MathUtils.clamp(this.zoom[mode] * (e.deltaY < 0 ? 0.88 : 1.14), 0.25, 4);
+      this.zoomGoal[mode] = THREE.MathUtils.clamp(this.zoomGoal[mode] * wheelZoom(e), 0.25, 4);
     }, { passive: false });
   }
 
@@ -513,6 +529,8 @@ export class CameraDirector {
 
   update(dt: number): void {
     this.updateAutoCut(dt);
+    for (const k of ["site", "far", "bird"] as const) this.zoom[k] = ease(this.zoom[k], this.zoomGoal[k], dt);
+    this.swarm.zoom = ease(this.swarm.zoom, this.swarmZoom, dt);
     if (this.mode === "drone" && this.swarmShot) this.updateSwarm(dt);
     else if (this.mode === "free") this.updateFly(dt);
     else if (this.mode === "drone") this.updateDrone(dt);
