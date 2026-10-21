@@ -633,6 +633,12 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     };
     play.onclick = togglePlay;
     byId("restart").onclick = () => this.restart();
+    // The heights of the header, the play controls and the telemetry as --top-h, --bottom-h and --telemetry-h,
+    // for what sits between them on phones, where they wrap onto several rows.
+    for (const [id, name] of [["top", "--top-h"], ["timeline", "--bottom-h"], ["telemetry", "--telemetry-h"]] as const) {
+      const el = byId(id);
+      new ResizeObserver(() => document.body.style.setProperty(name, `${el.offsetHeight}px`)).observe(el);
+    }
     const scenario = byId("scenario", HTMLSelectElement);
     scenario.onchange = () => {
       void this.setScenario(Number(scenario.value));
@@ -691,6 +697,10 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       pilot.blur();
     };
     byId("sandbox-launch").onclick = () => this.launch();
+    // On phones the world controls fold away, so the flight stays in view.
+    const sandbox = byId("sandbox");
+    const fold = byId("sandbox-fold");
+    fold.onclick = () => fold.classList.toggle("on", !sandbox.classList.toggle("folded"));
     const preset = byId("sandbox-preset", HTMLSelectElement);
     preset.onchange = () => {
       this.applyPreset(Number(preset.value));

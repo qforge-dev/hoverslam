@@ -195,6 +195,7 @@ body.test #sandbox { display: flex; }
 .sb-field { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; margin-top: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .sb-field select { width: 100%; }
 #sandbox-launch { width: 100%; margin-top: 10px; }
+#sandbox-fold { display: none; }
 .sb-row { display: flex; gap: 2px; }
 .sb-row select { flex: 1; }
 .sb-hint { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.35; }
@@ -314,6 +315,130 @@ body.recording { background: #000; }
 #stage canvas { cursor: grab; }
 body.recording #cam-help { display: none; }
 #run { margin-left: 8px; }
+
+/* ---------------------------------------------------------------- phones */
+/* The header wraps onto rows (brand, modes, cameras); the Supercut's titles sit under it (--top-h, set by
+   the viewer), its record panel above the play controls, and the banner and callouts in between. */
+@media (max-width: 560px) {
+  #top { flex-wrap: wrap; gap: 8px 2px; padding: 10px 12px 10px; }
+  .brand { flex: 1 1 100%; min-width: 0; }
+  .wordmark { font-size: 18px; }
+  .brand .eyebrow { font-size: 10px; letter-spacing: 0.08em; flex-wrap: wrap; }
+  .brand .eyebrow select { max-width: 160px; font-size: 10px; }
+  .modes, .cams { flex: 1 1 100%; max-width: none; flex-wrap: nowrap; justify-content: stretch; }
+  .modes button, .cams button { flex: 1 1 auto; padding: 7px 4px; font-size: 10px; letter-spacing: 0.04em; white-space: nowrap; }
+  .cams button .key { display: none; }
+  #sound { margin-left: 4px; }
+  #mix { flex: 0 0 28px; }
+  /* Keyboard and mouse controls: nothing to do with a touch screen. */
+  #cam-help { display: none; }
+  #callouts { top: calc(var(--top-h, 140px) + 200px); width: max-content; max-width: calc(100vw - 32px); }
+  .callout { font-size: 10px; padding: 6px 10px; }
+  /* Halfway down the room the header leaves. */
+  #banner { top: calc(50% + var(--top-h, 140px) / 2 - 6px); width: calc(100vw - 32px); font-size: 26px; text-align: center; white-space: normal; }
+  #banner small { font-size: 10px; line-height: 1.4; letter-spacing: 0.06em; }
+
+  body.supercut .brand .eyebrow.facts { display: none; }
+  body.supercut #supercut-hud { left: 12px; right: 12px; top: calc(var(--top-h, 140px) + 10px); max-width: none; }
+  #supercut-hud .eyebrow { font-size: 10px; }
+  #sc-count { font-size: 32px; line-height: 1.1; margin-top: 2px; white-space: nowrap; }
+  #sc-sub { font-size: 10px; line-height: 1.4; }
+  #sc-tallies { gap: 4px 22px; margin-top: 8px; }
+  #sc-tallies span { font-size: 9px; }
+  #sc-tallies b { font-size: 24px; }
+  body.supercut #supercut-panel { left: 8px; right: 8px; bottom: 58px; transform: none; max-width: none; padding: 8px; }
+  #supercut-panel .sb-field { flex-basis: 100%; margin: 0 0 4px; grid-template-columns: auto 1fr; }
+  #supercut-panel > button { flex: 1 1 0; padding: 7px 2px; font-size: 10px; letter-spacing: 0.02em; white-space: nowrap; }
+  #rec-options { margin-top: 6px; gap: 6px 10px; font-size: 10px; }
+  #rec-options select { max-width: 112px; font-size: 10px; padding: 5px 6px; }
+  /* One row: the camera and quality choices name themselves ("Auto-cut", "1080p"), so their labels go. */
+  #rec-options label:has(select) { font-size: 0; gap: 0; }
+  #sc-status { flex-basis: 100%; max-width: none; margin: 6px 0 0; font-size: 10px; }
+  #timeline { padding: 8px 12px; }
+  .mission { top: calc(var(--top-h, 140px) + 8px); width: calc(100vw - 24px); }
+}
+/* Short phones: the Supercut's titles keep only the headline and the counters. */
+@media (max-width: 560px) and (max-height: 700px) {
+  #supercut-hud .eyebrow, #sc-sub { display: none; }
+  #callouts { top: calc(var(--top-h, 140px) + 150px); }
+  #banner { top: calc(50% + var(--top-h, 140px) / 2 - 44px); font-size: 22px; }
+}
+/* Watch training and Test the model on phones: the telemetry stacks on the play controls (the viewer publishes
+   their heights as --bottom-h and --telemetry-h), the milestone card sits on the telemetry, the learning curves
+   fill the room between header and controls, and the test sandbox sits under the header, its world controls
+   folded away until asked for. */
+@media (max-width: 560px) {
+  #timeline { flex-wrap: wrap; gap: 8px; padding: 8px 12px 10px; }
+  .track { order: -1; flex: 1 1 100%; min-width: 0; }
+  .track-label { margin-bottom: 10px; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .controls button { width: 30px; }
+  /* A chip like the buttons beside it ("1×"), without the native arrow: it still opens the picker. */
+  #speed { appearance: none; min-width: 36px; padding: 7px 6px; font-size: 11px; text-align: center; }
+  .toggles { margin-left: auto; gap: 8px; font-size: 10px; letter-spacing: 0.04em; }
+  .toggles input { margin: 0; }
+  .toggles button { padding: 7px 6px; font-size: 10px; letter-spacing: 0.03em; }
+  /* Callouts just under the checkpoint line (or the folded sandbox), clear of the milestone card. */
+  body:not(.supercut) #callouts { top: calc(var(--top-h, 140px) + 108px); }
+
+  #telemetry, body.test #telemetry { left: 8px; right: 8px; bottom: calc(var(--bottom-h, 96px) + 8px); transform: none; flex-wrap: wrap; justify-content: space-between; gap: 8px 10px; padding: 8px 12px 10px; }
+  .gauge { width: 60px; height: 60px; }
+  .g-label, .g-unit { font-size: 8px; letter-spacing: 0.08em; }
+  .g-value { font-size: 18px; }
+  .center { flex: 1; min-width: 0; }
+  #t-time { font-size: 20px; }
+  .stage-name { font-size: 9px; letter-spacing: 0.2em; }
+  #t-vs, #t-dist { font-size: 10px; }
+  .bars { flex: 1 1 100%; min-width: 0; gap: 5px; }
+  .bar-row { gap: 8px; font-size: 10px; }
+  .bar-row span { width: 72px; }
+  .bar-row b { width: 40px; font-size: 11px; }
+  /* The gimbal's dot moves by pixels, so the dial shrinks whole. */
+  .gimbal { zoom: 0.6; }
+  .bar-row.small { gap: 6px; }
+  .bar-row b.deg { flex: 1; width: auto; font-size: 10px; white-space: nowrap; }
+
+  #milestone-card { left: 8px; right: 8px; top: auto; bottom: calc(var(--bottom-h, 96px) + var(--telemetry-h, 140px) + 16px); min-width: 0; max-width: none; padding: 10px 12px 10px 10px; grid-template-columns: 26px 1fr; gap: 2px 10px; }
+  #milestone-card .num { width: 26px; height: 26px; font-size: 12px; }
+  #milestone-card .kind { font-size: 9px; letter-spacing: 0.1em; }
+  #milestone-card .title { font-size: 16px; }
+  #milestone-card .detail { font-size: 11px; }
+
+  #charts { left: 8px; right: 8px; bottom: calc(var(--bottom-h, 96px) + 8px); flex-direction: column; gap: 0; }
+  #charts.open { height: calc(100dvh - var(--top-h, 140px) - var(--bottom-h, 96px) - 16px); }
+  .lc { padding: 10px 12px 8px; }
+  .lc-head { flex-wrap: wrap; gap: 8px 14px; }
+  .lc-tabs { flex: 1 1 100%; }
+  .lc-tabs button { flex: 1; padding: 6px 2px; font-size: 10px; letter-spacing: 0.02em; }
+  #lc-kpis { gap: 14px; }
+  .kpi b { font-size: 14px; }
+  #lc-caption { font-size: 11px; }
+  .lc-body { flex-direction: column; gap: 6px; }
+  .lc-plot { min-height: 120px; }
+  #lc-legend { width: auto; max-height: 72px; flex-direction: row; flex-wrap: wrap; padding-right: 0; }
+  #lc-legend .chip { padding: 3px 6px; font-size: 11px; }
+  .milestones { width: auto; max-height: 32%; padding: 10px 12px; border-left: 0; border-top: 1px solid var(--line); }
+
+  #sandbox { left: 8px; right: 8px; top: calc(var(--top-h, 140px) + 8px); bottom: auto; width: auto; height: auto; max-height: calc(100dvh - var(--top-h, 140px) - var(--bottom-h, 52px) - var(--telemetry-h, 140px) - 24px); }
+  .sb-head { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 8px; }
+  .sb-head .eyebrow, .sb-hint { display: none; }
+  /* The pilot and the conditions name themselves ("Best model", "Calm day"), so their labels go. */
+  .sb-field { display: block; margin: 0; font-size: 0; }
+  .sb-field select { padding: 7px 6px; font-size: 10px; }
+  #sandbox-launch, #sandbox-fold { display: block; margin: 0; padding: 7px 4px; font-size: 10px; white-space: nowrap; }
+  #sandbox.folded #sandbox-sliders { display: none; }
+  #sandbox-sliders { padding: 0 12px 10px; }
+}
+/* Short phones: the header drops its facts line, and the telemetry and the milestone card tighten. */
+@media (max-width: 560px) and (max-height: 700px) {
+  .brand .eyebrow.facts { display: none; }
+  .gauge { width: 52px; height: 52px; }
+  .g-value { font-size: 16px; }
+  #t-time { font-size: 18px; line-height: 1.2; }
+  .stage-name { display: none; }
+  .gimbal { zoom: 0.5; }
+  #milestone-card .detail { display: none; }
+  #milestone-card .num { grid-row: span 2; }
+}
 
 /* ---------------------------------------------------------------- the way on: Supercut, Test the model, Watch training */
 /* Shown once there is something to have seen: the Supercut's end, the time-lapse's end. */
