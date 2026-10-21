@@ -131,7 +131,10 @@ export class WorldControls {
     if (this.table.some((p) => p.train)) {
       this.root.insertAdjacentHTML(
         "afterbegin",
-        `<div class="trained-legend"><span class="swatch"></span>trained on<span class="swatch beyond"></span>never trained on: a test beyond its practice</div>`,
+        `<div class="trained-legend">
+          <div><span class="swatch"></span><span><b>Realistic</b> · conditions real boosters fly in</span></div>
+          <div><span class="swatch beyond"></span><span><b>Beyond real limits</b> · no real mission would try it</span></div>
+        </div>`,
       );
     }
     this.wire();
@@ -252,7 +255,7 @@ export class WorldControls {
         p.name === "gravity" ? `${this.value("gravity").toFixed(2)} m/s²` : this.paired.has(p.name) ? `${num(this.value(p.name))} ${p.unit}` : this.formatParam(p, this.value(p.name));
       const beyond = this.untrained(p, this.value(p.name));
       el.classList.toggle("untrained", beyond);
-      el.title = beyond && p.train ? `Never trained: training met ${num(p.train[0] ?? p.lo)} to ${num(p.train[1] ?? p.hi)} ${p.unit}` : "";
+      el.title = beyond && p.train ? `Beyond real limits (realistic: ${num(p.train[0] ?? p.lo)} to ${num(p.train[1] ?? p.hi)} ${p.unit})` : "";
     }
     for (const input of this.root.querySelectorAll<HTMLInputElement>("input[type=range]")) {
       const p = this.byName.get(input.dataset.param ?? "");
