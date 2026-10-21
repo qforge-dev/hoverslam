@@ -768,7 +768,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     }
 
     if (this.playing) this.landing.emitEffects(dt * this.speed, exhaust.smoke);
-    exhaust.update(dt, wind);
+    exhaust.update(this.playing ? dt * this.speed : 0, wind); // a pause freezes the flame's trail and smoke
     effects.update(dt, wind);
     this.cameras.update(dt);
     if (testing && this.controls) {

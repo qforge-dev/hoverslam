@@ -138,6 +138,7 @@ export class SuperHeavyModel implements VehicleModel<CatchFrame> {
   private readonly fins: THREE.Group[] = [];
   private readonly glow: THREE.PointLight | null = null;
   private plumeLen = 0;
+  private burnRadius = 0;
 
   constructor(parent: THREE.Object3D, { ghost = false, tint = new THREE.Color(1, 1, 1), opacity = 0.28 }: VehicleOptions = {}) {
     parent.add(this.group);
@@ -194,7 +195,7 @@ export class SuperHeavyModel implements VehicleModel<CatchFrame> {
       // Only the inner 13 relight on the way home; one plume each, drawn from its nozzle exit.
       let plume: EnginePlume | null = null;
       if (RINGS[e.ring]!.relight) {
-        plume = new EnginePlume(-parts.length / PLUME_SCALE, ghost ? tint : undefined);
+        plume = new EnginePlume(-parts.length / PLUME_SCALE, ghost ? tint : undefined, !ghost);
         plume.pivot.scale.setScalar(PLUME_SCALE);
         group.add(plume.pivot);
       }
@@ -251,6 +252,11 @@ export class SuperHeavyModel implements VehicleModel<CatchFrame> {
     return this.plumeLen;
   }
 
+  /** The exhaust trail leaves from across the ring of burning engines: the inner ring's when lit, else the centre's. */
+  get exhaustRadius(): number {
+    return this.burnRadius;
+  }
+
   /** The frames give the base: the model's origin is there, whatever the centre of mass. */
   setComHeight(): void {}
 
@@ -287,6 +293,7 @@ export class SuperHeavyModel implements VehicleModel<CatchFrame> {
     }
     this.plumeLen = longest;
     const burning = (f.centre_lit ?? 0) + (f.inner_lit ?? 0);
+    this.burnRadius = (f.inner_lit ?? 0) > 0 ? RINGS[1]!.radius : burning > 0 ? RINGS[0]!.radius : 0;
     if (this.glow) this.glow.intensity = burning > 0 ? 900 * burning * (0.6 + 0.4 * f.thrust) * (0.9 + 0.1 * Math.random()) : 0;
   }
 

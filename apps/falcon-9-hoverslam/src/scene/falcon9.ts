@@ -376,7 +376,7 @@ export class Falcon9Model implements VehicleModel<DroneshipFrame> {
     }
 
     // The engine plume hangs from the centre engine's nozzle exit, 1 m below the heat shield.
-    this.plume = new EnginePlume(-1.0, ghost ? tint : undefined);
+    this.plume = new EnginePlume(-1.0, ghost ? tint : undefined, !ghost);
     this.model.add(this.plume.pivot);
     if (!ghost) {
       this.glow = new THREE.PointLight(0xffa040, 0, 300, 2);

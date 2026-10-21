@@ -6,9 +6,12 @@ const VERT = /* glsl */ `
   attribute float aSize;
   attribute float aAlpha;
   attribute vec3 aColor;
+  attribute float aSeed;
   varying float vAlpha;
   varying vec3 vColor;
+  varying float vSeed;
   void main() {
+    vSeed = aSeed;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     float dist = -mv.z;
     // Puffs the camera is about to fly through fade away instead of filling the screen.
@@ -21,10 +24,20 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   varying float vAlpha;
   varying vec3 vColor;
+  varying float vSeed;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
   void main() {
     vec2 d = gl_PointCoord - 0.5;
     float r = length(d) * 2.0;
-    float a = smoothstep(1.0, 0.2, r) * vAlpha;
+    // A ragged puff rather than a disc: noise, different for each particle, eats into its outline.
+    vec2 q = d * 3.0 + vSeed * 37.0;
+    float n = noise(q) * 0.65 + noise(q * 2.3) * 0.35;
+    float a = (1.0 - smoothstep(0.2, 1.0, r + (n - 0.5) * 0.7)) * vAlpha;
     if (a < 0.003) discard;
     gl_FragColor = vec4(vColor, a);
   }
@@ -46,6 +59,10 @@ export interface ParticleStyle {
   drag?: number;
   /** Upward acceleration, m/s² (negative falls). */
   buoy?: number;
+  /** Bright from birth instead of fading in (flame). */
+  instant?: boolean;
+  /** How soon it reaches color1, as a share of its life (default a third). */
+  cooling?: number;
 }
 
 export class Particles {
@@ -61,10 +78,13 @@ export class Particles {
   private readonly color1: Float32Array;
   private readonly drag: Float32Array;
   private readonly buoy: Float32Array;
+  private readonly fadeIn: Float32Array;
+  private readonly cooling: Float32Array;
   private readonly sizeAttr: THREE.BufferAttribute;
   private readonly alphaAttr: THREE.BufferAttribute;
   private readonly colorAttr: THREE.BufferAttribute;
   private readonly posAttr: THREE.BufferAttribute;
+  private readonly seedAttr: THREE.BufferAttribute;
   private next = 0;
 
   constructor(
@@ -83,6 +103,8 @@ export class Particles {
     this.color1 = new Float32Array(count * 3);
     this.drag = new Float32Array(count);
     this.buoy = new Float32Array(count);
+    this.fadeIn = new Float32Array(count).fill(8);
+    this.cooling = new Float32Array(count).fill(3);
     const geo = new THREE.BufferGeometry();
     this.posAttr = new THREE.BufferAttribute(this.pos, 3);
     this.sizeAttr = new THREE.BufferAttribute(new Float32Array(count), 1);
@@ -92,6 +114,8 @@ export class Particles {
     geo.setAttribute("aSize", this.sizeAttr);
     geo.setAttribute("aAlpha", this.alphaAttr);
     geo.setAttribute("aColor", this.colorAttr);
+    this.seedAttr = new THREE.BufferAttribute(new Float32Array(count), 1);
+    geo.setAttribute("aSeed", this.seedAttr);
     this.points = new THREE.Points(
       geo,
       new THREE.ShaderMaterial({
@@ -107,7 +131,7 @@ export class Particles {
   }
 
   emit(p: THREE.Vector3, v: THREE.Vector3, style: ParticleStyle = {}): void {
-    const { life = 3, size0 = 2, size1 = 12, alpha = 0.5, color = [0.8, 0.8, 0.8], color1 = null, drag = 0.6, buoy = 1 } = style;
+    const { life = 3, size0 = 2, size1 = 12, alpha = 0.5, color = [0.8, 0.8, 0.8], color1 = null, drag = 0.6, buoy = 1, instant = false, cooling = 1 / 3 } = style;
     const i = this.next;
     this.next = (this.next + 1) % this.count;
     this.pos.set([p.x, p.y, p.z], i * 3);
@@ -121,6 +145,10 @@ export class Particles {
     this.color1.set(color1 ?? color, i * 3);
     this.drag[i] = drag;
     this.buoy[i] = buoy;
+    this.fadeIn[i] = instant ? 1000 : 8;
+    this.cooling[i] = 1 / cooling;
+    (this.seedAttr.array as Float32Array)[i] = Math.random();
+    this.seedAttr.needsUpdate = true;
   }
 
   clear(): void {
@@ -153,10 +181,10 @@ export class Particles {
       if ((this.buoy[i] ?? 0) < -5 && (pos[i * 3 + 1] ?? 0) <= 0.5) life[i] = 0; // spray falls back into the sea
       pos[i * 3 + 2] = (pos[i * 3 + 2] ?? 0) + (vel[i * 3 + 2] ?? 0) * dt;
       size[i] = (this.size0[i] ?? 0) + ((this.size1[i] ?? 0) - (this.size0[i] ?? 0)) * Math.sqrt(t);
-      alpha[i] = (this.alpha0[i] ?? 0) * Math.min(t * 8, 1) * (1 - t) * (1 - t);
+      alpha[i] = (this.alpha0[i] ?? 0) * Math.min(t * (this.fadeIn[i] ?? 8), 1) * (1 - t) * (1 - t);
       for (let a = 0; a < 3; a++) {
         const c0 = this.color[i * 3 + a] ?? 0;
-        col[i * 3 + a] = c0 + ((this.color1[i * 3 + a] ?? 0) - c0) * Math.min(t * 3, 1);
+        col[i * 3 + a] = c0 + ((this.color1[i * 3 + a] ?? 0) - c0) * Math.min(t * (this.cooling[i] ?? 3), 1);
       }
     }
     this.posAttr.needsUpdate = this.sizeAttr.needsUpdate = this.alphaAttr.needsUpdate = this.colorAttr.needsUpdate = true;

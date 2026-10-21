@@ -38,6 +38,8 @@ export interface VehicleModel<F extends CoreFrame> {
   update(frame: F, dt: number, time: number, airDensity: number, params: ParamValues): void;
   /** Centre-of-mass height above the engine, m: the frame's origin. */
   setComHeight(height: number): void;
+  /** Radius of the cluster of burning engines, m: the exhaust trail leaves from across it (absent: one engine). */
+  readonly exhaustRadius?: number;
   /** The nozzle exit and the exhaust direction, in three's frame. */
   nozzle(out: THREE.Vector3): THREE.Vector3;
   exhaustDir(out: THREE.Vector3): THREE.Vector3;
