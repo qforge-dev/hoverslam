@@ -859,6 +859,9 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     const wind = this.wind.set(f.wind_x, f.wind_z, -f.wind_y);
     environment.update(dt, this.elapsed, f.t + this.endHold, stage.camera.position, wind, this.landing.anchor(this.anchor));
     const airDensity = this.mission.airDensity(f, params);
+    // An attempt's last frame can still have the engine burning (it ended on touching down or tipping): once
+    // it has ended the engine is off, or a booster standing on the deck would keep its flame lit forever.
+    if (f.ended) f.thrust = 0;
     this.model.update(f, dt, this.elapsed, airDensity, params);
     environment.root.updateMatrixWorld(true);
 
@@ -895,6 +898,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       for (const g of this.ghosts) {
         const gf = run.frame(g.flight, this.scenario, g.attempt ?? this.attempt, this.t, this.ghostFrame);
         if (!gf) continue;
+        if (gf.ended) gf.thrust = 0;
         g.model.update(gf, dt, this.elapsed, airDensity, params);
         const spec = this.outcome(gf.outcome);
         if (gf.ended && !g.ended) {

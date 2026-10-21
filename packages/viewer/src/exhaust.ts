@@ -110,8 +110,8 @@ export class ExhaustEmitter {
     // Sunlit steam and smoke (bright enough to read white in the tone-mapped scene), lit orange by the fire
     // underneath while the engine burns close, greying as it cools and rises.
     const warm = Math.min(height < fireReach ? 1 - height / fireReach : 0, 1);
-    const lit: [number, number, number] = thin ? [0.75, 0.52, 0.36] : [2.2 + 0.6 * warm, 2.2 - 0.2 * warm, 2.25 - 0.8 * warm];
-    const cooled: [number, number, number] = thin ? [0.7, 0.5, 0.36] : [1.75, 1.78, 1.85];
+    const lit: [number, number, number] = thin ? [0.75, 0.52, 0.36] : [1.7 + 0.5 * warm, 1.7 - 0.15 * warm, 1.75 - 0.6 * warm];
+    const cooled: [number, number, number] = thin ? [0.7, 0.5, 0.36] : [1.4, 1.42, 1.48];
     const ring = Math.round(45 * strength * dt * 60);
     for (let i = 0; i < ring; i++) {
       const a = Math.random() * Math.PI * 2;

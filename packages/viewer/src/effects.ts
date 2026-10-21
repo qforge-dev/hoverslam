@@ -159,9 +159,12 @@ export class Effects {
         p.addScaledVector(d.v, dt);
         d.mesh.scale.setScalar(Math.max(1 - d.age / 1.5, 0.01));
         if (d.age > 1.5) gone.push(d);
-      } else if (d.age > 6) {
-        // Resting on a deck: shrink away after a few seconds so wreckage doesn't pile up between loops.
-        d.mesh.scale.setScalar(Math.max(1 - (d.age - 6) / 1.5, 0.01));
+      } else {
+        // Resting on a deck: it rides the deck as the swell lifts and drops it, then shrinks away after a few
+        // seconds so wreckage doesn't pile up between loops.
+        const below = this.surface(p);
+        if (below.deck) p.y = below.y + 0.15;
+        if (d.age > 6) d.mesh.scale.setScalar(Math.max(1 - (d.age - 6) / 1.5, 0.01));
         if (d.age > 7.5) gone.push(d);
       }
     }

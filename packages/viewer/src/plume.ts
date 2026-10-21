@@ -4,11 +4,12 @@
 // oncoming air at high dynamic pressure during the landing burn.
 //
 // It is drawn after footage of Falcon landings, where a sea-level flame is never one smooth shape: a
-// straight, steady white-yellow column about twice the bell's width, wrapped in orange, with lumpy,
-// lopsided edges that boil downstream, an end that tears into ragged tongues rather than a point, and a
-// length and brightness that flicker many times a second. Below the flame the exhaust turns into a pale,
-// wavy trail; for the booster the camera follows that trail is a stream of particles thrown into the world
-// (ExhaustEmitter), for the many ghosts of a supercut it is drawn here.
+// short, very bright core at the nozzle, then a straight, steady column about twice the bell's width,
+// white for its first fifth and then yellow-orange and translucent, with lumpy, lopsided edges that boil
+// downstream, an open end that fades into ragged tongues rather than a point, and a length and brightness
+// that flicker many times a second. Below the flame the exhaust turns into a pale, wavy trail; for the
+// booster the camera follows that trail is a stream of particles thrown into the world (ExhaustEmitter),
+// for the many ghosts of a supercut it is drawn here.
 
 import * as THREE from "three";
 
@@ -97,18 +98,23 @@ const FRAG = /* glsl */ `
       float R = mix(column, cone, uThin) * mix(1.0, 0.6 + 0.8 * lumps, smoothstep(0.05, 0.4, s));
       float u = r / max(R * (0.8 + 0.4 * turb), 1e-3);
       float inside = (1.0 - smoothstep(mix(0.6, 0.35, uThin), 1.0, u)) * smoothstep(0.0, 0.2, z);
-      // Its end is ragged, not a point: the last third tears into tongues that thin out into the trail.
-      inside *= mix(1.0, smoothstep(0.3, 0.7, lumps), smoothstep(0.6, 1.0, s)) * (1.0 - smoothstep(0.8, 1.1, s + 0.25 * (turb - 0.5)));
-      // White-yellow inside, orange where it burns into the air, cooling along its length.
-      float temp = (1.0 - 0.45 * s) * (1.0 - smoothstep(0.45, 1.0, u)) * mix(1.0, 0.6, uThin);
+      // It stays open and fades out: over its last 40% it thins and tears into tongues that become the trail.
+      inside *= mix(1.0, smoothstep(0.3, 0.7, lumps), smoothstep(0.5, 1.0, s)) * (1.0 - smoothstep(0.6, 1.05, s + 0.25 * (turb - 0.5)));
+      // White only for the first fifth or so, then yellow-orange, cooling along its length; hottest on the axis.
+      float temp = exp(-3.0 * s) * (1.0 - smoothstep(0.45, 1.0, u)) * mix(1.0, 0.6, uThin);
       vec3 glow = flame(temp) * inside * (2.2 + 6.0 * pow(max(temp, 0.0), 3.0)) * pulse;
+      // The core: a short, very bright cone at the nozzle, from the bell's width down to a third of it in ~3 m.
+      float coreR = EXIT * (1.0 - 0.7 * min(z / 3.0, 1.0));
+      float core = (1.0 - smoothstep(0.6, 1.0, r / max(coreR, 0.05))) * (1.0 - smoothstep(2.4, 3.2, z)) * smoothstep(0.0, 0.15, z);
+      glow += vec3(0.95, 0.96, 1.0) * core * 7.0 * pulse;
       // Faint Mach disks in the first few metres at sea level.
       float disks = pow(max(0.5 + 0.5 * cos(6.2831 * (z - 0.6) / 1.9), 0.0), 10.0) * uDiamonds * exp(-z / 3.5) * (1.0 - smoothstep(0.2, 0.6, u));
       glow += vec3(1.0, 0.97, 0.9) * disks * 5.0;
       // A thin warm glow hugs the jet (the bloom adds the rest); a wide round halo would read as a candle.
       float halo = exp(-pow(r / (R * 1.5 + 0.3), 2.0)) * (1.0 - smoothstep(0.2, 0.8, s)) * smoothstep(0.0, 1.0, z);
-      glow += vec3(1.0, 0.42, 0.12) * halo * 0.08 * pulse;
-      float sigma = inside * 0.5;
+      glow += vec3(1.0, 0.42, 0.12) * halo * 0.08 * pulse * (1.0 - uTrail); // none for ghosts
+      // Translucent: the outer flame lets much of the sky through, the hot middle less.
+      float sigma = inside * (0.12 + 0.38 * (1.0 - smoothstep(0.3, 0.9, u)));
       // Below the tip (ghosts only): the cooled exhaust, a pale, ragged, wavy trail lit by the sky.
       float trailR = EXIT * 1.6 + max(z - 0.8 * F, 0.0) * 0.12;
       float trail = uTrail * (1.0 - uThin) * smoothstep(0.75 * F, 1.0 * F, z) * (1.0 - smoothstep(F, L, z))
