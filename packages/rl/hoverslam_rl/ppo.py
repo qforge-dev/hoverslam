@@ -42,6 +42,7 @@ class Hyper(NamedTuple):
     lr_decay: jax.Array  # the learning rate eases down to this share of itself by the end of the run (1: constant)
     full_missions: jax.Array  # up to this share of attempts fly the whole real mission (Mix.full; 0: none)
     max_noise: jax.Array  # the exploration noise's ceiling (action standard deviation), at most LOG_STD_RANGE's
+    epochs: jax.Array  # passes over each batch, at most Config.epochs: fewer move the policy less per batch
 
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
@@ -81,6 +82,7 @@ HYPER_DEFAULTS = {
     "lr_decay": 1.0,
     "full_missions": DEFAULT_MIX.full,
     "max_noise": math.exp(LOG_STD_RANGE[1]),
+    "epochs": float(Config().epochs),
 }
 
 
@@ -300,12 +302,14 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         batch_size = cfg.rollout * cfg.num_envs
         flat = jax.tree.map(lambda x: x.reshape((batch_size,) + x.shape[2:]), (tr, adv, ret, s_target))
 
-        def epoch(carry, key):
+        def epoch(carry, x):
             params, opt_state = carry
+            key, number = x
             perm = jax.random.permutation(key, batch_size).reshape(cfg.minibatches, -1)
 
             def minibatch(carry, idx):
                 params, opt_state = carry
+                before = (params, opt_state)
                 mb = jax.tree.map(lambda x: x[idx], flat)
                 grads, aux = jax.grad(loss_fn, has_aux=True)(params, mb, hyper.entropy)
                 updates, opt_state = optimizer.update(grads, opt_state, params)
@@ -317,12 +321,15 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
                 # Keep the noise parameter itself in range, so it can always be pulled back from its bound.
                 ceiling = jnp.minimum(jnp.log(hyper.max_noise), LOG_STD_RANGE[1])
                 updated = {**updated, "log_std": jnp.clip(updated["log_std"], LOG_STD_RANGE[0], ceiling)}
-                return (updated, opt_state), aux
+                # Passes beyond this agent's own number change nothing (the population shares one compiled loop).
+                kept = jax.tree.map(lambda new, old: jnp.where(number < hyper.epochs, new, old), (updated, opt_state), before)
+                return kept, aux
 
             return jax.lax.scan(minibatch, (params, opt_state), perm)
 
         key, k_epochs = jax.random.split(ts.key)
-        (params, opt_state), aux = jax.lax.scan(epoch, (ts.params, ts.opt_state), jax.random.split(k_epochs, cfg.epochs))
+        passes = (jax.random.split(k_epochs, cfg.epochs), jnp.arange(cfg.epochs, dtype=jnp.float32))
+        (params, opt_state), aux = jax.lax.scan(epoch, (ts.params, ts.opt_state), passes)
         policy_loss, value_loss, success_loss, entropy, ratio_dev = jax.tree.map(jnp.mean, aux)
 
         finished = done.sum()

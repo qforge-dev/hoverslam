@@ -63,6 +63,9 @@ SCRATCH: dict[str, tuple[dict[str, float], int]] = {
     "quiet": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "entropy": 0.0}, 256),
     "capped": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "max_noise": 0.2}, 256),
     "steady": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "entropy": 0.0, "max_noise": 0.2}, 256),
+    # `steady` unlearned all the same (catch23, 20 minutes in), while every update moved the policy a lot (probability
+    # ratios 10% off on average, each batch flown four times over). `short` passes over each batch twice.
+    "short": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "epochs": 2.0}, 256),
 }
 
 
@@ -207,17 +210,26 @@ def train(
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
 async def scratch(
-    context: RunContext, prefix: str = "catch1", gpu_model: str = "l40s", minutes: float = 480.0, only: list[str] | None = None
+    context: RunContext,
+    prefix: str = "catch1",
+    gpu_model: str = "l40s",
+    minutes: float = 480.0,
+    only: list[str] | None = None,
+    resume: list[Checkpoint[Meta]] | None = None,
+    resume_labels: list[str] | None = None,
 ) -> dict[str, float]:
     """Train SCRATCH pilots from scratch (or ONLY some of them), each on its own GPU for MINUTES, side by side. Their
-    flight logs land in the volume as PREFIX-LABEL; benchmark them afterwards with benchmark_runs."""
+    flight logs land in the volume as PREFIX-LABEL; benchmark them afterwards with benchmark_runs. RESUME picks up
+    pilots stopped by accident (the ones named in RESUME_LABELS, in order) from their saved training state, within the
+    same MINUTES."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
     labels = only or ["base", "wide"]
+    restart = dict(zip(resume_labels or [], resume or []))
 
     async def one(i: int, label: str) -> Trained:
         agent, hidden = SCRATCH[label]
         handle = await context.runs.with_options(key=f"{prefix}/{label}", seed=int(context.seed) + 1000 * i, resources=gpu).submit_async(
-            train, name=f"{prefix}-{label}", minutes=minutes, hidden=hidden, agents={label: agent}
+            train, name=f"{prefix}-{label}", minutes=minutes, hidden=hidden, agents={label: agent}, resume=restart.get(label)
         )
         return await handle.result_async()
 

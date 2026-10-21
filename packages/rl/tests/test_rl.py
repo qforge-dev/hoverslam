@@ -240,6 +240,17 @@ def test_the_exploration_noise_stays_between_its_bounds():
     assert float(jnp.exp(ts.params["log_std"]).max()) == pytest.approx(0.2, abs=1e-4)
 
 
+def test_an_agent_may_pass_over_each_batch_fewer_times():
+    cfg = ppo.Config(num_envs=16, rollout=8, hidden=8)
+    iteration = ppo.make_iteration(cfg, TABLE, TOY)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, TABLE, TOY))(jax.random.split(jax.random.PRNGKey(0), 1))
+    still, _ = iteration(ts, ppo.hyper_stack([{"epochs": 0.0}]), jnp.float32(0))
+    moved, _ = iteration(ts, ppo.hyper_stack([{"epochs": 1.0}]), jnp.float32(0))
+    same = jax.tree.map(lambda a, b: bool(jnp.all(a == b)), still.params, ts.params)
+    assert all(jax.tree.leaves(same))  # no pass: the policy stays as it was
+    assert not all(jax.tree.leaves(jax.tree.map(lambda a, b: bool(jnp.all(a == b)), moved.params, ts.params)))
+
+
 def test_full_missions_come_in_as_the_pilot_learns():
     mix = Mix(full=0.2, full_from=0.2)
     assert float(mix.full_share(jnp.zeros(5))) == 0  # nothing learnt yet: no real missions to crash in
