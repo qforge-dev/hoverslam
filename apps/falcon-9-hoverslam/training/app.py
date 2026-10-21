@@ -131,6 +131,7 @@ def train(
     max_steps: int = 0,
     num_envs: int = 8192,
     rollout: int = 32,
+    lam: float = 0.95,
     hidden: int = 256,
     agents: dict[str, dict[str, float]] | None = None,
     ranges: dict[str, list[float]] | None = None,
@@ -161,6 +162,7 @@ def train(
         max_steps=max_steps,
         num_envs=num_envs,
         rollout=rollout,
+        lam=lam,
         hidden=hidden,
         seed=context.seed,
         agents=population,
@@ -442,9 +444,14 @@ async def scratch(
     gpu_model: str = "a10g",
     minutes: float = 480.0,
     only: list[str] | None = None,
+    rollout: int = 32,
+    num_envs: int = 8192,
+    lam: float = 0.95,
 ) -> dict[str, float]:
     """Train SCRATCH pilots from scratch (or ONLY some of them), each on its own GPU for MINUTES, side by side.
-    Their flight logs land in the volume as PREFIX-LABEL; benchmark them afterwards with benchmark_runs."""
+    Their flight logs land in the volume as PREFIX-LABEL; benchmark them afterwards with benchmark_runs. ROLLOUT,
+    NUM_ENVS and LAM go to every pilot: 128, 2048 and 0.99 (6.4 s of each attempt per update, the same batch) are what
+    let Super Heavy learn without collapsing; the defaults are the earlier 1.6 s."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
     labels = only or list(SCRATCH)
 
@@ -452,7 +459,16 @@ async def scratch(
         agent, hidden = SCRATCH[label]
         handle = await context.runs.with_options(
             key=f"{prefix}/{label}", seed=int(context.seed) + 1000 * i, resources=gpu
-        ).submit_async(train, name=f"{prefix}-{label}", minutes=minutes, hidden=hidden, agents={label: agent})
+        ).submit_async(
+            train,
+            name=f"{prefix}-{label}",
+            minutes=minutes,
+            hidden=hidden,
+            agents={label: agent},
+            rollout=rollout,
+            num_envs=num_envs,
+            lam=lam,
+        )
         return await handle.result_async()
 
     done = await asyncio.gather(*(one(i, label) for i, label in enumerate(labels)), return_exceptions=True)
