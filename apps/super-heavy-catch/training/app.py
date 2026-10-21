@@ -51,7 +51,9 @@ SCRATCH: dict[str, tuple[dict[str, float], int]] = {
     "near": (_CURRICULUM | {"learning_rate": 2e-4, "lr_decay": 0.1, "gamma": 0.999}, 256),
     # Every `slow` pilot still unlearned once its sliders passed about 0.6 (catch18, 40-160 minutes in): where real
     # missions reach their full 10% share of attempts, more of the flying (they are the longest attempts), and the
-    # pilot crashes 84% of them into the ground. `frontier` flies none; `rare` a 3% share.
+    # pilot crashes 84% of them into the ground. `frontier` flies none; `rare` a 3% share. Both climbed higher than
+    # `slow` (61% and 59% of the 50% exam worlds at 67 minutes, against `slow`'s best 52%), but `frontier` unlearned
+    # all the same at 83 minutes (catch20): real missions are not the cause of the unlearning.
     "frontier": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.0}, 256),
     "rare": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03}, 256),
 }
