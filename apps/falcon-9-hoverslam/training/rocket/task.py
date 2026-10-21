@@ -25,6 +25,7 @@ HYPER_DEFAULTS = {
     "curriculum_step": 0.01,
     "lr_decay": 1.0,  # the learning rate eases down to this share of itself by the end of the run (1: constant)
     "dials": 1.0,  # 1: a curriculum dial per group of the world (env.CURRICULUM); 0: one dial for all of it
+    "max_noise": 1.0,  # a ceiling on the exploration noise (action std); above 0.5 the projection's own cap holds
 }
 
 # The update Falcon 9 pilots have always trained with. Its environment cleans its own output (env.step), so the

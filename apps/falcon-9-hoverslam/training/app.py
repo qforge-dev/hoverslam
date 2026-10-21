@@ -67,6 +67,10 @@ SCRATCH: dict[str, tuple[dict[str, float], int]] = {
     "dials": (_CURRICULUM | {"dials": 1.0}, 256),
     # dials with its learning rate easing down to a tenth by the end: the 2-3 h runs plateau at a constant rate.
     "dials-decay": (_CURRICULUM | {"dials": 1.0, "lr_decay": 0.1}, 256),
+    # dials-decay with the exploration noise held at or below std 0.2. On 6.4 s and 12.8 s slices at lambda 0.99 the
+    # noise of 9 of 10 actions rose to the 0.5 cap within an hour (scratch10): 94% of half-difficulty worlds landed,
+    # only 4 to 7% at full difficulty against scratch9's 16%. Super Heavy's capped test held it at 0.2.
+    "dials-decay-capped": (_CURRICULUM | {"dials": 1.0, "lr_decay": 0.1, "max_noise": 0.2}, 256),
 }
 
 # Settings to continue the best model with, one per GPU.
