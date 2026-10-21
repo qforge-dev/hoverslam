@@ -93,13 +93,22 @@ may include the ring). It is randomised over 245–285 t, which covers the confl
 The parts put the dry centre of mass about 29 m up. **[estimated]** No centre of mass has been published; this
 is the simplest mass layout that respects the engine and fin masses.
 
-**Landing propellant: 75 t at the start, randomised over 55–110 t.** **[estimated]** from the landing burn's Δv:
+**Landing propellant: 60 t at the start, trained over 50–75 t (the full range 50–110 t for sweeps).**
+**[estimated]** from the landing burn's Δv:
 - The burn starts at about 280 m/s and ends at a hover after 24–28 s (§4), so it needs about
   280 + g × 26 ≈ 535 m/s.
 - At 327 s Isp and 266 t dry, that is about 50 t.
 - Flying a crude 13-then-3 burn in the simulator from 1 km at 285 m/s uses about 29 t to slow to 40 m/s and
   then about 1.2 t/s hovering on three engines.
-- The margin covers the divert and a hover.
+- **Measured on Flight 5's webcast** (the booster's speed and altitude overlay, read second by second,
+  2026-10-21): the burn lit at T+6:30 about 1 km up at about 1,250 km/h, braked at about 5 g on 13 engines to
+  417 km/h by T+6:35, came down on three engines alongside the tower (38 km/h at T+6:49, 10 km/h at 6:52), held
+  1–2 km/h for about 4 s beside the arms and was held by T+6:58: about 27 s of burn.
+- It was 75 t until 2026-10-21. With 25 t to spare (about 20 s on three engines), trained pilots lit their
+  engines about 3 km up and burnt about 45 s, slow and safe, nothing like the real burn. A scripted pilot in the
+  simulator (true state, calm air) braking at 5 g to 20 m/s at 100 m above the rails, then sinking slower and
+  slower onto them, catches from 6–8 km at 300–380 m/s on 50 t with about 10 t left (a 16 s burn), so 50 t is
+  the floor of the trained range.
 
 **Tank floors [estimated]:**
 - The LOX aft dome is 6 m above the base (above the engine bay).

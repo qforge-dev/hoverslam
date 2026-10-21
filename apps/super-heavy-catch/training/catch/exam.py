@@ -32,7 +32,7 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario("sea_breeze", "Sea breeze", {"wind_speed": 7, "wind_direction": 135, "gust_strength": 2, "turbulence": 0.5, "tower_wake": 0.4}),
     Scenario("gusty", "Gusty", {"wind_speed": 12, "wind_shear": 0.25, "wind_veer": 25, "gust_strength": 4, "turbulence": 1.2}),
     Scenario("engine_out", "Engine out", {"engine_out_chance": 1.0, "relight_failure": 0.1}),
-    Scenario("low_propellant", "Short of propellant", {"propellant": 55000}),
+    Scenario("low_propellant", "Short of propellant", {"propellant": 50000}),
     Scenario("late_divert", "Late divert", {"start_offset": 3000, "start_lateral_speed": 50, "start_bearing": 30}),
     Scenario("roll_error", "Turned the wrong way", {"start_roll": 90, "start_spin": 2, "start_tilt": 8}),
     Scenario(

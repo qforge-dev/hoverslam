@@ -526,7 +526,8 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
         + 2 * within(drift, p_(prm, "catch_drift_speed"))
         + 2 * within(tilt_deg, p_(prm, "catch_tilt"))
         + 1 * within(rate_deg, p_(prm, "catch_rate"))
-        + 3 * left
+        # Propellant left weighs as much as gentleness: worth 3, pilots burnt 45 s where the real booster burns 27.
+        + 6 * left
     )
     set_down_bonus = 10 + 3 * within(speed, p_(prm, "set_down_speed")) + 3 * left
     caught = go & (outcome == CAUGHT)

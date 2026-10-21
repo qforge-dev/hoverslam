@@ -58,7 +58,7 @@ PARAMS: tuple[Param, ...] = (
     Param('rain', 'weather', '0-1', 0, 0, 0, 1, "Noisier sensors"),
     # Booster
     Param('dry_mass', 'booster', 'kg', 266000, 266000, 245000, 285000, "Empty booster after the hot-stage ring is jettisoned (§2)"),
-    Param('propellant', 'booster', 'kg', 75000, 110000, 55000, 110000, "Landing propellant at the start, estimated from the landing burn's Δv (§2)"),
+    Param('propellant', 'booster', 'kg', 60000, 75000, 50000, 110000, "Landing propellant at the start, estimated from the landing burn's Δv: a real-length burn needs about 50 t (§2)"),
     Param('com_offset', 'booster', 'm', 0.05, 0, 0, 0.15, "Sideways offset of the centre of mass"),
     Param('slosh_damping', 'booster', '-', 0.05, 0.1, 0.02, 0.12, "Damping ratio of slosh: tank baffles, unpublished (§2)"),
     Param('drag_coefficient', 'booster', '-', 1.0, 1.0, 0.8, 1.25, "Body drag coefficient falling engines first, fitted to the landing-burn speed (§4)"),
@@ -170,6 +170,9 @@ ENVELOPE: dict[str, tuple[float, float]] = {
     "microburst_chance": (0, 0),
     # Faults: a few percent of engines failing, not half.
     "engine_out_chance": (0, 0.1), "relight_failure": (0, 0.1), "thrust_misalignment": (0, 0.25),
+    # Propellant: a real-length burn (about 27 s, Flight 5) needs about 50 t, and 75 t left pilots 20 s of hovering on
+    # three engines, which they spent on a burn lit three times higher than the real one (RESEARCH.md §2).
+    "propellant": (50000, 75000),
     # Hardware: its slow tails left for testing.
     "throttle_lag": (0.2, 0.45), "ignition_delay": (1.5, 2.5), "gimbal_rate": (15, 25), "arm_close_time": (4, 8),
     # Sensing: flight-grade navigation and the tower's own precise tracking.

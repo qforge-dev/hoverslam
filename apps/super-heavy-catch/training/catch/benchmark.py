@@ -42,7 +42,7 @@ REALISTIC: dict[str, tuple[float, float]] = {
     "gust_strength": (0, 3),
     "turbulence": (0, 0.8),
     "tower_wake": (0.2, 0.4),
-    "propellant": (60000, 90000),
+    "propellant": (50000, 75000),
     "start_altitude": (6000, 8000),
     "start_speed": (300, 380),
     "start_offset": (800, 2500),
