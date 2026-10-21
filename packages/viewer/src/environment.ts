@@ -3,6 +3,7 @@
 
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
+import { CloudField } from "./clouds";
 import { Ocean, type WaveTrainSpec } from "./ocean";
 
 /** How a scenario looks, worked out by the mission from its parameters. */
@@ -32,35 +33,6 @@ export function stormLook(wind: number, gusts: number, waveHeight: number): numb
 
 const CALM: WorldLook = { storm: 0, rain: 0, wind: 0, waveHeight: 0, mars: false, timeOfDay: 0.38, waves: { trains: [], direction: 0, crest: 0 } };
 
-function cloudTexture(seed: number): THREE.CanvasTexture {
-  // A soft cumulus puff: overlapping radial blobs, with a flatter, darker base.
-  const c = document.createElement("canvas");
-  c.width = c.height = 256;
-  const g = c.getContext("2d");
-  if (!g) throw new Error("No 2D canvas");
-  let r = seed * 9301 + 49297;
-  const rand = () => (r = (r * 9301 + 49297) % 233280) / 233280;
-  for (let i = 0; i < 70; i++) {
-    const x = 128 + (rand() - 0.5) * 150;
-    const y = 120 + (rand() - 0.6) * 90;
-    const radius = 25 + rand() * 55;
-    const shade = 255 - Math.max(0, y - 120) * 0.9;
-    const grad = g.createRadialGradient(x, y, 0, x, y, radius);
-    grad.addColorStop(0, `rgba(${shade},${shade},${shade + 4},0.22)`);
-    grad.addColorStop(1, `rgba(${shade},${shade},${shade + 4},0)`);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 256, 256);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-interface CloudSprite extends THREE.Sprite {
-  userData: { offset: THREE.Vector3; rank: number };
-  material: THREE.SpriteMaterial;
-}
-
 export class Environment {
   /** The simulator frame: z up, metres. */
   readonly root = new THREE.Group();
@@ -78,7 +50,7 @@ export class Environment {
   private readonly sunLight = new THREE.DirectionalLight(0xffffff, 3.0);
   private readonly hemi = new THREE.HemisphereLight(0xbfd8ff, 0x1a2a3a, 0.9);
   private hemiBase = 0.9;
-  private readonly clouds = new THREE.Group();
+  private readonly clouds = new CloudField();
   private readonly rain: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly drops: THREE.Vector3[];
   private readonly streaks: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
@@ -121,38 +93,11 @@ export class Environment {
     this.envScene.add(this.envSky);
 
     this.ocean = new Ocean(scene);
-    this.buildClouds();
-    scene.add(this.clouds);
+    scene.add(this.clouds.group);
     [this.rain, this.drops] = this.buildRain();
     scene.add(this.rain);
     [this.streaks, this.streakItems] = this.buildStreaks();
     scene.add(this.streaks);
-  }
-
-  private buildClouds(): void {
-    const textures = [1, 2, 3, 4].map(cloudTexture);
-    let r = 7;
-    const rand = () => (r = (r * 16807) % 2147483647) / 2147483647;
-    for (let k = 0; k < 70; k++) {
-      // Clusters scattered around the target, some right on the booster's path.
-      const a = rand() * Math.PI * 2;
-      const d = k < 6 ? rand() * 900 : 600 + rand() * 14000;
-      const cx = Math.cos(a) * d;
-      const cz = Math.sin(a) * d;
-      const puffs = 5 + Math.floor(rand() * 7);
-      for (let i = 0; i < puffs; i++) {
-        const mat = new THREE.SpriteMaterial({ map: textures[Math.floor(rand() * 4)] ?? null, transparent: true, depthWrite: false, opacity: 0.9, fog: true });
-        mat.rotation = (rand() - 0.5) * 0.3;
-        const sprite = new THREE.Sprite(mat) as CloudSprite;
-        const size = 260 + rand() * 520;
-        sprite.scale.set(size * 1.6, size, 1);
-        sprite.userData = {
-          offset: new THREE.Vector3(cx + (rand() - 0.5) * 700, (rand() - 0.3) * 160, cz + (rand() - 0.5) * 700),
-          rank: rand(),
-        };
-        this.clouds.add(sprite);
-      }
-    }
   }
 
   private buildRain(): [THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>, THREE.Vector3[]] {
@@ -221,16 +166,19 @@ export class Environment {
     this.ocean.setWaves(look.waves.trains, look.waves.direction, look.waves.crest);
 
     // Clouds: scattered fair-weather cumulus, a low grey overcast in a storm, a thin dusty haze on Mars.
-    const coverage = mars ? 0.12 : 0.35 + 0.65 * storm;
-    const base = mars ? 3200 : 1500 - 900 * storm;
-    const tint = mars ? new THREE.Color(0xe0b090) : new THREE.Color(0xffffff).lerp(new THREE.Color(0x60656c), storm);
-    for (const child of this.clouds.children) {
-      const sprite = child as CloudSprite;
-      sprite.visible = sprite.userData.rank < coverage;
-      sprite.position.copy(sprite.userData.offset).setY(base + sprite.userData.offset.y * (1 + storm));
-      sprite.material.color.copy(tint).multiplyScalar(mars ? 1.6 : 2.6 - 1.6 * storm); // unlit sprites need HDR white
-      sprite.material.opacity = mars ? 0.35 : 0.85;
-    }
+    // Sunlight and skylight on the vapour, HDR under the tone mapping: bright heads and blue-grey bases on a
+    // fair day, a dull grey deck in a storm, dusty orange on Mars.
+    const lit = mars ? new THREE.Color(2.2, 1.7, 1.25) : new THREE.Color(3.6, 3.45, 3.2).multiplyScalar(1 - 0.85 * storm);
+    const skylight = mars ? new THREE.Color(1.1, 0.75, 0.55) : new THREE.Color(1.6, 1.75, 2.05).lerp(new THREE.Color(0.6, 0.63, 0.68), storm);
+    this.clouds.configure({
+      coverage: mars ? 0.12 : 0.35 + 0.65 * storm,
+      base: mars ? 3200 : 1500 - 900 * storm,
+      stretch: storm,
+      lit,
+      sky: skylight,
+      opacity: mars ? 0.35 : 0.92,
+      sun: this.sun,
+    });
 
     this.rain.visible = rain > 0.05 && !mars;
     this.rain.material.opacity = 0.15 + 0.35 * rain;
@@ -247,6 +195,7 @@ export class Environment {
    */
   update(dt: number, time: number, seaTime: number, cameraPos: THREE.Vector3, wind: THREE.Vector3, focus: THREE.Vector3): void {
     this.ocean.update(time, seaTime);
+    this.clouds.update(time, cameraPos);
     this.sunLight.target.position.copy(focus);
     this.sunLight.position.copy(focus).addScaledVector(this.sun, 600);
 

@@ -61,6 +61,17 @@ export class ExhaustEmitter {
     const strength = Math.pow(1 - Math.max(height, 0) / reach, 1.5) * f.thrust;
     const ground = nozzle.clone();
     ground.y = groundY + 0.5;
+    // Where the plume itself reaches the surface, its flame splashes out flat across the deck or the water.
+    const touching = Math.max(1 - Math.max(height, 0) / Math.max(plumeLength, 1), 0) * f.thrust;
+    const flames = Math.round(30 * touching * dt * 60);
+    for (let i = 0; i < flames; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 25 + Math.random() * 45;
+      this.fire.emit(ground.clone().add(new THREE.Vector3(Math.cos(a) * 1.5, 0.3, Math.sin(a) * 1.5)), new THREE.Vector3(Math.cos(a) * sp, 1 + Math.random() * 3, Math.sin(a) * sp), {
+        life: 0.25 + Math.random() * 0.3, size0: 2.5, size1: 7 + Math.random() * 5, alpha: 0.5 * touching,
+        color: [1, 0.72, 0.35], color1: [0.9, 0.3, 0.06], drag: 3, buoy: 2,
+      });
+    }
     const ring = Math.round(45 * strength * dt * 60);
     for (let i = 0; i < ring; i++) {
       const a = Math.random() * Math.PI * 2;
