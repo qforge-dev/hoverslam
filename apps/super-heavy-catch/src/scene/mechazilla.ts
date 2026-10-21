@@ -9,7 +9,7 @@
 //   - the shock-absorber sleds' top is the rails' top, under the pins at the catch point.
 // The rest follows the public descriptions (RESEARCH.md §8, Wikipedia's Starbase article): nine stacked dark-grey
 // truss sections with X bracing, a lightning rod and weather mast on top, sheaves at the crown carrying the hoist
-// cables down to the carriage and back down into the pad to the winch, a carriage riding three sides of the tower
+// cables down to the carriage and back to the winch house at the base, a carriage riding three sides of the tower
 // with the arms hinged at its front corners and swung by linear hydraulic actuators, and the ship quick-disconnect arm
 // stowed along the side above the catch height with its propellant lines up the back.
 
@@ -80,6 +80,9 @@ const CABLE_V = 2.5;
 /** The arms' actuators pivot this far out from the tower's middle, outboard of the carriage's sides. */
 const ACTUATOR_V = 8.5;
 const SHEAVE_RADIUS = 1.6;
+/** The winch house at the tower's back: centre along u, and its size. */
+const WINCH: V3 = [-15, 0, 0];
+const WINCH_SIZE: V3 = [13, 12, 10];
 
 export class Mechazilla {
   /** The whole tower in its own frame: turn it to the tower's heading. */
@@ -257,14 +260,20 @@ export class Mechazilla {
     return group;
   }
 
-  /** The hoist ropes down the back to the winch below the pad, and the propellant lines up the back to the ship arm. */
+  /** The winch house at the foot, its cables up to the crown, and the propellant lines up the back to the ship arm. */
   private backOfTower(): THREE.Group {
     const g = this.g;
     const group = new THREE.Group();
-    // No winch house stands at the foot: the ropes drop from the back sheaves straight into the pad.
+    const house = new THREE.Mesh(new THREE.BoxGeometry(WINCH_SIZE[0], WINCH_SIZE[1], WINCH_SIZE[2]), this.m.cladding);
+    house.position.set(WINCH[0], WINCH[1], WINCH_SIZE[2] / 2 - 0.2);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(WINCH_SIZE[0] + 0.6, WINCH_SIZE[1] + 0.6, 0.5), this.m.darkSteel);
+    roof.position.set(WINCH[0], WINCH[1], WINCH_SIZE[2] - 0.2 + 0.2);
+    for (const o of [house, roof]) o.castShadow = o.receiveShadow = true;
+    group.add(house, roof);
+    // The hoist ropes leave the winch house through its roof and climb to the back sheaves.
     const back = -(CABLE_U - SHEAVE_RADIUS) - SHEAVE_RADIUS;
     for (const v of [-CABLE_V - 0.25, CABLE_V + 0.25]) {
-      group.add(rod([back, v, -0.5], [back, v, g.height + 2.0], 0.08, this.m.cable, 6));
+      group.add(rod([WINCH[0] + WINCH_SIZE[0] / 2 - 1.2, v, WINCH_SIZE[2]], [back, v, g.height + 2.0], 0.08, this.m.cable, 6));
     }
     // Propellant and pressurant lines up the open back face, then out to the ship arm's hinge post behind the
     // tower's -v corner (the carriage wraps the front and both sides, so nothing can be fixed there).
