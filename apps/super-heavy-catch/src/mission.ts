@@ -78,6 +78,12 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
   worldGroups: new Set(["weather", "planet"]),
   hiddenScenarios: new Set(),
   supercutScenario: "calm",
+  // From the catch point on top of the mount (three's frame, y up, x east, z south): at the mount's foot 120 m out
+  // on the side away from the tower, 4 m above the ground, and a long lens 600 m east, looking back at the tower.
+  siteCameras: {
+    site: { label: "Pad", offset: [100, -18, 67], frame: 150 },
+    far: { label: "Far", offset: [599, -17, 42], frame: 200 },
+  },
 
   createVehicle: (parent, options) => new SuperHeavyModel(parent, options),
   createSite: (environment) => new StarbaseSite(environment),
