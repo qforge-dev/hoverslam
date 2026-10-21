@@ -27,6 +27,8 @@ const SLOSH_LENGTH = 1.0;
 const PHYSICS_DT = 0.01;
 const SUBSTEPS = 5;
 export const MAX_TIME = 60.0;
+/** The flight computer only lets the legs out below this dynamic pressure, kPa: the weakest legs' limit. */
+export const LEG_INTERLOCK_Q = 7.0;
 /** Spinning faster than this (rad/s, about 570 deg/s) a real stage breaks up: the attempt is lost. */
 export const MAX_SPIN = 10.0;
 const LATENCY_SLOTS = 5;
@@ -458,21 +460,24 @@ export class DroneshipSimulator implements Simulator<DroneshipState, DroneshipFr
   }
 
   /**
-   * Landing legs: commanded once (action 9 above +0.3), they swing down over leg_deploy_time and lock; out above
-   * leg_max_q of dynamic pressure the airflow tears them off (see physicsStep). Pilots trained before legs could
-   * be commanded have nine outputs; for them the legs deploy as an autopilot would, below 600 m above the deck
-   * and with the airflow under half the legs' limit.
+   * Landing legs: commanded once (action 9 above +0.3), they swing down over leg_deploy_time and lock; a command is
+   * ignored while the dynamic pressure is above LEG_INTERLOCK_Q, and out above leg_max_q the airflow tears them off
+   * (see physicsStep). Pilots trained before legs could be commanded have nine outputs; for them the legs deploy as
+   * an autopilot would, below 600 m above the deck and with the airflow under half the legs' limit.
    */
   private legLogic(s: DroneshipState, action: readonly number[], P: DroneshipParams, dt: number): void {
     const wanted = action[9] ?? (this.legsSafe(s, P) ? 1 : 0);
-    s.legsCmd = Math.max(s.legsCmd, wanted > 0.3 ? 1 : 0);
+    s.legsCmd = Math.max(s.legsCmd, wanted > 0.3 && this.dynamicPressure(s, P) < LEG_INTERLOCK_Q * 1000 ? 1 : 0);
     s.legs = Math.min(s.legs + (s.legsCmd * dt) / P.leg_deploy_time, 1);
   }
 
-  private legsSafe(s: DroneshipState, P: DroneshipParams): boolean {
+  private dynamicPressure(s: DroneshipState, P: DroneshipParams): number {
     const vAir = sub(s.vel, windAt(s.pos[2], s.t, s, P));
-    const q = 0.5 * airDensity(s.pos[2], P) * dot(vAir, vAir);
-    return s.pos[2] - deckAt(s.t, s, P).centre[2] < 600 && q < 0.5 * P.leg_max_q * 1000;
+    return 0.5 * airDensity(s.pos[2], P) * dot(vAir, vAir);
+  }
+
+  private legsSafe(s: DroneshipState, P: DroneshipParams): boolean {
+    return s.pos[2] - deckAt(s.t, s, P).centre[2] < 600 && this.dynamicPressure(s, P) < 0.5 * P.leg_max_q * 1000;
   }
 
   private engineLogic(s: DroneshipState, action: readonly number[], P: DroneshipParams, dt: number): void {

@@ -350,13 +350,23 @@ def test_coming_down_on_the_deck_without_legs_is_a_crash():
     assert half.outcome == env.CRASHED
 
 
-def test_legs_deployed_into_too_strong_an_airflow_are_torn_off():
+def test_legs_out_in_too_strong_an_airflow_are_torn_off():
     P = quiet(leg_max_q=10.0)
-    fast = Flight(P, pos=(0, 0, 500), vel=(0, 0, -150), quat=UPRIGHT).fly(0.2, legs=1)  # q ≈ 13 kPa
+    fast = Flight(P, pos=(0, 0, 500), vel=(0, 0, -150), quat=UPRIGHT, legs=1.0).fly(0.2)  # q ≈ 13 kPa
     assert float(fast.s.legs_broken) == 1
     assert float(fast.obs[LEGS_SEEN]) == -1  # the flight computer knows
     slow = Flight(P, pos=(0, 0, 500), vel=(0, 0, -60), quat=UPRIGHT).fly(0.2, legs=1)  # q ≈ 2 kPa
     assert float(slow.s.legs_broken) == 0
+
+
+def test_the_flight_computer_ignores_a_leg_command_in_too_strong_an_airflow():
+    P = quiet(leg_max_q=40.0)
+    fast = Flight(P, pos=(0, 0, 500), vel=(0, 0, -150), quat=UPRIGHT).fly(0.2, legs=1)  # q ≈ 13 kPa, over 7 kPa
+    assert float(fast.s.legs_cmd) == 0
+    assert float(fast.s.legs) == 0
+    slower = Flight(P, pos=(0, 0, 500), vel=(0, 0, -100), quat=UPRIGHT).fly(0.2, legs=1)  # q ≈ 6 kPa
+    assert float(slower.s.legs_cmd) == 1
+    assert float(slower.s.legs) > 0
 
 
 def test_torn_off_legs_cannot_be_landed_on():

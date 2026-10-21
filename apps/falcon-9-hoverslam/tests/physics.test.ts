@@ -294,13 +294,23 @@ describe("legs, thrusters and sensors", () => {
     expect(new Flight(slow, { pos: onDeck(slow), vel: [0, 0, -1], quat: UPRIGHT, fuel: 500, legs: 0.9 }).fly(5).s.outcome).toBe(Outcome.CRASHED);
   });
 
-  test("legs deployed into too strong an airflow are torn off", () => {
+  test("legs out in too strong an airflow are torn off", () => {
     const P = quiet({ leg_max_q: 10 });
-    const fast = new Flight(P, { pos: [0, 0, 500], vel: [0, 0, -150], quat: UPRIGHT }).fly(0.2, { legs: 1 }); // q ≈ 13 kPa
+    const fast = new Flight(P, { pos: [0, 0, 500], vel: [0, 0, -150], quat: UPRIGHT, legs: 1 }).fly(0.2); // q ≈ 13 kPa
     expect(fast.s.legsBroken).toBe(1);
     expect(legsSeen(fast)).toBe(-1); // the flight computer knows
     const slow = new Flight(P, { pos: [0, 0, 500], vel: [0, 0, -60], quat: UPRIGHT }).fly(0.2, { legs: 1 }); // q ≈ 2 kPa
     expect(slow.s.legsBroken).toBe(0);
+  });
+
+  test("the flight computer ignores a leg command in too strong an airflow", () => {
+    const P = quiet({ leg_max_q: 40 });
+    const fast = new Flight(P, { pos: [0, 0, 500], vel: [0, 0, -150], quat: UPRIGHT }).fly(0.2, { legs: 1 }); // q ≈ 13 kPa, over 7 kPa
+    expect(fast.s.legsCmd).toBe(0);
+    expect(fast.s.legs).toBe(0);
+    const slower = new Flight(P, { pos: [0, 0, 500], vel: [0, 0, -100], quat: UPRIGHT }).fly(0.2, { legs: 1 }); // q ≈ 6 kPa
+    expect(slower.s.legsCmd).toBe(1);
+    expect(slower.s.legs).toBeGreaterThan(0);
   });
 
   test("torn-off legs cannot be landed on", () => {

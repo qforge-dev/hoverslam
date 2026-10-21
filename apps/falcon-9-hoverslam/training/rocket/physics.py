@@ -33,6 +33,10 @@ FIN_STALL_FALLOFF = math.radians(4)  # how quickly lift drops past the stall
 FIN_DRAG_AREA = 3.0  # drag area (Cd × A) of the four grid fins in line with the flow, m²
 FIN_INDUCED_DRAG = 1.0  # extra fin drag at full lift, as a share of that
 LEG_DRAG_AREA = 4.0  # drag area of the four deployed legs, m²
+# The flight computer only lets the legs out below this dynamic pressure, kPa: the weakest legs' limit (leg_max_q's
+# low end). Without it every pilot first learns, while the legs are still easy to keep, to deploy them at the start,
+# and few unlearn it once the airflow tears them off (scratch10 and scratch11 never did).
+LEG_INTERLOCK_Q = 7.0
 PLUME_SHIELD = 0.8  # share of the base drag the exhaust plume can blank out when firing into the flow
 PLUME_THRUST_SCALE = 0.5  # thrust coefficient T / (q A) at which the shielding is two-thirds established
 DECK_HEIGHT = 3.0  # deck above the barge's still waterline (freeboard), m
@@ -422,8 +426,12 @@ def legs_seen(s: State) -> jax.Array:
 
 def leg_logic(s: State, action: jax.Array, dt: float) -> State:
     """Landing legs: commanded once (action 9 above +0.3), they swing down over leg_deploy_time and lock.
-    Out above leg_max_q of dynamic pressure, the airflow tears them off (see physics_step)."""
-    cmd = jnp.maximum(s.legs_cmd, (action[9] > 0.3).astype(s.params.dtype))
+    A command is ignored while the dynamic pressure is above LEG_INTERLOCK_Q. Out above leg_max_q, the airflow
+    tears them off (see physics_step)."""
+    v_air = s.vel - wind_at(s.pos[2], s.t, s)
+    q = 0.5 * air_density(s.pos[2], s.params) * jnp.dot(v_air, v_air)
+    asked = (action[9] > 0.3) & (q < LEG_INTERLOCK_Q * 1000.0)
+    cmd = jnp.maximum(s.legs_cmd, asked.astype(s.params.dtype))
     legs = jnp.minimum(s.legs + cmd * dt / p_(s.params, "leg_deploy_time"), 1.0)
     return s._replace(legs=legs, legs_cmd=cmd)
 
