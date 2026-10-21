@@ -16,6 +16,11 @@ export class ExhaustEmitter {
   private readonly dir = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
   private readonly other = new THREE.Vector3();
+  // Scratch for each puff (emit copies them): a thousand puffs a second would otherwise each leave garbage.
+  private readonly vel = new THREE.Vector3();
+  private readonly ground = new THREE.Vector3();
+  private readonly p = new THREE.Vector3();
+  private readonly v = new THREE.Vector3();
   /** Which way the trail's sideways push points now, radians; it turns slowly so the trail winds. */
   private swirl = 0;
 
@@ -41,7 +46,7 @@ export class ExhaustEmitter {
     if (f.thrust < 0.01) return;
     const nozzle = vehicle.nozzle(this.nozzle);
     const dir = vehicle.exhaustDir(this.dir);
-    const vel = new THREE.Vector3(f.vx, f.vz, -f.vy);
+    const vel = this.vel.set(f.vx, f.vz, -f.vy);
     const plumeLength = vehicle.plumeLength;
     const scale = THREE.MathUtils.clamp(plumeLength / 20, 0.4, 3);
     const cluster = vehicle.exhaustRadius ?? 0;
@@ -59,14 +64,14 @@ export class ExhaustEmitter {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = cluster * Math.sqrt(Math.random());
-      const p = nozzle.clone()
+      const p = this.p.copy(nozzle)
         .addScaledVector(dir, plumeLength * (0.72 + 0.2 * Math.random()))
         .addScaledVector(side, Math.cos(a) * r)
         .addScaledVector(other, Math.sin(a) * r);
       const push = 4 * (0.8 + 0.4 * Math.random());
       // The exhaust jet carries far more momentum than the descent: it always leaves faster than the booster
       // falls, so the trail stays below it rather than being overtaken.
-      const v = vel.clone()
+      const v = this.v.copy(vel)
         .addScaledVector(dir, Math.max(-vel.dot(dir), 0) + 80 + 50 * Math.random())
         .addScaledVector(side, Math.cos(this.swirl) * push + (Math.random() - 0.5) * 1.5)
         .addScaledVector(other, Math.sin(this.swirl) * push + (Math.random() - 0.5) * 1.5);
@@ -82,7 +87,7 @@ export class ExhaustEmitter {
     // lingers and drifts off after the engine stops.
     const groundY = site.surfaceAt(nozzle).y;
     const height = nozzle.y - groundY;
-    const ground = nozzle.clone();
+    const ground = this.ground.copy(nozzle);
     ground.y = groundY + 0.5;
     // Where the flame itself reaches the surface it spreads out flat across it as a sheet of fire.
     const fireReach = plumeLength * 1.6 + 2;
@@ -93,7 +98,7 @@ export class ExhaustEmitter {
         const a = Math.random() * Math.PI * 2;
         const sp = 35 + Math.random() * 40;
         const start = 1 + Math.random() * 2 + cluster;
-        this.fire.emit(ground.clone().add(new THREE.Vector3(Math.cos(a) * start, 1.5, Math.sin(a) * start)), new THREE.Vector3(Math.cos(a) * sp, 0.5 + Math.random() * 2, Math.sin(a) * sp), {
+        this.fire.emit(this.p.set(ground.x + Math.cos(a) * start, ground.y + 1.5, ground.z + Math.sin(a) * start), this.v.set(Math.cos(a) * sp, 0.5 + Math.random() * 2, Math.sin(a) * sp), {
           life: 0.35 + Math.random() * 0.3, size0: 3 * scale, size1: (10 + 6 * Math.random()) * scale, alpha: 0.4 * touching,
           instant: true, cooling: 0.6, color: [3.2, 1.6, 0.45], color1: [1.8, 0.5, 0.08], drag: 2, buoy: 1.5,
         });
@@ -111,7 +116,7 @@ export class ExhaustEmitter {
     for (let i = 0; i < ring; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = 30 + Math.random() * 50;
-      this.smoke.emit(ground.clone().add(new THREE.Vector3(Math.cos(a) * 4, 0, Math.sin(a) * 4)), new THREE.Vector3(Math.cos(a) * sp, 2 + Math.random() * 6, Math.sin(a) * sp), {
+      this.smoke.emit(this.p.set(ground.x + Math.cos(a) * 4, ground.y, ground.z + Math.sin(a) * 4), this.v.set(Math.cos(a) * sp, 2 + Math.random() * 6, Math.sin(a) * sp), {
         life: 3 + Math.random() * 3, size0: 5, size1: 32 + Math.random() * 18, alpha: 0.5 * strength,
         color: lit, color1: cooled, drag: 1.4, buoy: 3,
       });
@@ -120,7 +125,7 @@ export class ExhaustEmitter {
     for (let i = 0; i < billow; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = 6 + Math.random() * 14;
-      this.smoke.emit(ground.clone().add(new THREE.Vector3(Math.cos(a) * r, 2, Math.sin(a) * r)), new THREE.Vector3(Math.cos(a) * 6, 8 + Math.random() * 14, Math.sin(a) * 6), {
+      this.smoke.emit(this.p.set(ground.x + Math.cos(a) * r, ground.y + 2, ground.z + Math.sin(a) * r), this.v.set(Math.cos(a) * 6, 8 + Math.random() * 14, Math.sin(a) * 6), {
         life: 4 + Math.random() * 3, size0: 8, size1: 40 + Math.random() * 20, alpha: 0.4 * strength,
         color: lit, color1: cooled, drag: 1.2, buoy: 4,
       });
@@ -131,7 +136,7 @@ export class ExhaustEmitter {
   puffs<F extends CoreFrame>(vehicle: VehicleModel<F>, f: F): number {
     const puffs = vehicle.thrusterPuffs(f);
     for (const { position, direction } of puffs) {
-      this.smoke.emit(position, direction.clone().multiplyScalar(18), { life: 0.6, size0: 0.6, size1: 4, alpha: 0.6, color: [0.95, 0.97, 1], drag: 2, buoy: 0 });
+      this.smoke.emit(position, this.v.copy(direction).multiplyScalar(18), { life: 0.6, size0: 0.6, size1: 4, alpha: 0.6, color: [0.95, 0.97, 1], drag: 2, buoy: 0 });
     }
     return puffs.length;
   }

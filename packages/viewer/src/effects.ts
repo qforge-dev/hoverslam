@@ -14,6 +14,14 @@ export type SurfaceProbe = (point: THREE.Vector3) => Surface;
 
 const flatSea: SurfaceProbe = () => ({ deck: false, y: 0 });
 
+// Scratch for the particles a blast throws out (emit copies them).
+const P = new THREE.Vector3();
+const V = new THREE.Vector3();
+const D = new THREE.Vector3();
+const STILL = new THREE.Vector3();
+/** A random direction, a little more often up than down. */
+const rnd = (out: THREE.Vector3) => out.set(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize();
+
 interface Debris {
   mesh: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
   v: THREE.Vector3;
@@ -48,16 +56,15 @@ export class Effects {
    * surroundings (the sea, the deck), dimmer for those so they stay in the background.
    */
   explode(p: THREE.Vector3, v: THREE.Vector3, scale = 1, glow = scale): void {
-    const rnd = () => new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize();
     for (let i = 0; i < 700 * scale; i++) {
-      const d = rnd().multiplyScalar((10 + Math.random() * 45) * Math.sqrt(scale));
-      this.fire.emit(p.clone().addScaledVector(rnd(), Math.random() * 6), d.add(v.clone().multiplyScalar(0.2)), {
+      const d = rnd(V).multiplyScalar((10 + Math.random() * 45) * Math.sqrt(scale));
+      this.fire.emit(P.copy(p).addScaledVector(rnd(D), Math.random() * 6), d.addScaledVector(v, 0.2), {
         life: 0.8 + Math.random() * 1.6, size0: 6, size1: 22 + Math.random() * 18, alpha: 0.9,
         color: [1.0, 0.85, 0.5], color1: [0.9, 0.25, 0.05], drag: 2.5, buoy: 8,
       });
     }
     for (let i = 0; i < 500 * scale; i++) {
-      this.smoke.emit(p.clone().addScaledVector(rnd(), Math.random() * 10), rnd().multiplyScalar(5 + Math.random() * 20), {
+      this.smoke.emit(P.copy(p).addScaledVector(rnd(D), Math.random() * 10), rnd(V).multiplyScalar(5 + Math.random() * 20), {
         life: 6 + Math.random() * 8, size0: 8, size1: 45 + Math.random() * 40, alpha: 0.55,
         color: [0.12, 0.1, 0.09], color1: [0.32, 0.31, 0.3], drag: 0.6, buoy: 3,
       });
@@ -68,7 +75,7 @@ export class Effects {
       mesh.position.copy(p);
       mesh.castShadow = true;
       this.scene.add(mesh);
-      this.debris.push({ mesh, v: rnd().multiplyScalar(15 + Math.random() * 40).add(new THREE.Vector3(0, 10, 0)), w: rnd().multiplyScalar(6), state: "flying", age: 0 });
+      this.debris.push({ mesh, v: rnd(new THREE.Vector3()).multiplyScalar(15 + Math.random() * 40).add(new THREE.Vector3(0, 10, 0)), w: rnd(new THREE.Vector3()).multiplyScalar(6), state: "flying", age: 0 });
     }
     this.light.position.copy(p);
     this.light.intensity = Math.max(this.light.intensity, 3e6 * glow);
@@ -79,7 +86,7 @@ export class Effects {
     for (let i = 0; i < 900 * scale; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = 5 + Math.random() * 25;
-      this.smoke.emit(p.clone(), new THREE.Vector3(Math.cos(a) * s, 15 + Math.random() * 45, Math.sin(a) * s), {
+      this.smoke.emit(p, V.set(Math.cos(a) * s, 15 + Math.random() * 45, Math.sin(a) * s), {
         life: 2 + Math.random() * 3, size0: 2, size1: 14, alpha: 0.7, color: [0.92, 0.95, 0.97], drag: 0.4, buoy: -12,
       });
     }
@@ -91,14 +98,14 @@ export class Effects {
     for (let i = 0; i < 30 + 30 * size; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = 1 + Math.random() * 3;
-      this.smoke.emit(p.clone(), new THREE.Vector3(Math.cos(a) * s, 6 + Math.random() * 10 * (0.6 + size * 0.4), Math.sin(a) * s), {
+      this.smoke.emit(p, V.set(Math.cos(a) * s, 6 + Math.random() * 10 * (0.6 + size * 0.4), Math.sin(a) * s), {
         life: 1.1 + Math.random() * 1.0, size0: 0.6, size1: 4 + 2 * size, alpha: 0.7, color: [0.93, 0.96, 0.98], drag: 0.5, buoy: -9.8,
       });
     }
     for (let i = 0; i < 16 + 12 * size; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = 4 + Math.random() * 5;
-      this.smoke.emit(p.clone(), new THREE.Vector3(Math.cos(a) * s, 1 + Math.random() * 2, Math.sin(a) * s), {
+      this.smoke.emit(p, V.set(Math.cos(a) * s, 1 + Math.random() * 2, Math.sin(a) * s), {
         life: 1.2 + Math.random() * 0.8, size0: 1, size1: 5 + 2 * size, alpha: 0.45, color: [0.9, 0.94, 0.96], drag: 1.2, buoy: -3,
       });
     }
@@ -134,7 +141,7 @@ export class Effects {
         d.mesh.rotation.x += d.w.x * dt;
         d.mesh.rotation.y += d.w.y * dt;
         if (Math.random() < 0.3) {
-          this.smoke.emit(p, new THREE.Vector3(), { life: 2.5, size0: 1.5, size1: 7, alpha: 0.35, color: [0.15, 0.13, 0.12], color1: [0.4, 0.4, 0.4], drag: 1, buoy: 2 });
+          this.smoke.emit(p, STILL, { life: 2.5, size0: 1.5, size1: 7, alpha: 0.35, color: [0.15, 0.13, 0.12], color1: [0.4, 0.4, 0.4], drag: 1, buoy: 2 });
         }
         const below = this.surface(p);
         if (d.v.y < 0 && p.y <= below.y) {

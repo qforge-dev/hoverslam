@@ -31,33 +31,56 @@ export class Hud {
   private readonly confFill = byId("conf-fill");
   private readonly confValue = byId("conf-value");
   private readonly spark = byId("spark", HTMLCanvasElement);
+  /** What each element shows now: the page is only touched where something changed. */
+  private readonly shown = new Map<HTMLElement, string>();
+  private readonly styled = new Map<HTMLElement, Partial<Record<string, string>>>();
+  private sparkDrawn: { data: ArrayLike<number> | null; length: number; index: number } = { data: null, length: -1, index: -1 };
+
+  private text(el: HTMLElement, value: string): void {
+    if (this.shown.get(el) === value) return;
+    this.shown.set(el, value);
+    el.textContent = value;
+  }
+
+  private style(el: HTMLElement, property: "width" | "height" | "transform" | "background", value: string): void {
+    const styled = this.styled.get(el) ?? {};
+    if (styled[property] === value) return;
+    styled[property] = value;
+    this.styled.set(el, styled);
+    el.style[property] = value;
+  }
 
   update(f: CoreFrame, readout: Readout, confidence: ArrayLike<number> | null): void {
     const { altitude } = readout;
-    this.time.textContent = `T+ ${String(Math.floor(f.t / 60)).padStart(2, "0")}:${String(Math.floor(f.t % 60)).padStart(2, "0")}`;
-    this.speed.textContent = Math.round(Math.hypot(f.vx, f.vy, f.vz) * 3.6).toLocaleString();
-    this.alt.textContent = altitude > 1000 ? (altitude / 1000).toFixed(2) : String(Math.round(altitude));
-    this.altUnit.textContent = altitude > 1000 ? "KM" : "M";
-    this.vs.textContent = `${f.vz >= 0 ? "▲" : "▼"} ${Math.abs(f.vz).toFixed(1)} m/s`;
-    this.dist.textContent = `${readout.distanceToTarget.toFixed(1)} m from target`;
-    this.throttleBar.style.width = `${100 * f.thrust}%`;
-    this.fuelBar.style.width = `${100 * f.fuel}%`;
-    this.throttle.textContent = f.engine_on > 0.5 ? `${Math.round(100 * f.thrust)}%` : f.starting > 0.5 ? "IGN" : "OFF";
-    this.fuel.textContent = `${Math.round(100 * f.fuel)}%`;
-    this.gimbalDot.style.transform = `translate(${f.gimbal_x * 26}px, ${-f.gimbal_y * 26}px)`;
-    this.gimbalDeg.textContent = `${(f.gimbal_x * readout.gimbalRange).toFixed(1)}° ${(f.gimbal_y * readout.gimbalRange).toFixed(1)}°`;
-    this.wind.textContent = `${Math.hypot(f.wind_x, f.wind_y).toFixed(0)} m/s`;
-    this.windArrow.style.transform = `rotate(${-Math.atan2(f.wind_y, f.wind_x)}rad)`;
+    this.text(this.time, `T+ ${String(Math.floor(f.t / 60)).padStart(2, "0")}:${String(Math.floor(f.t % 60)).padStart(2, "0")}`);
+    this.text(this.speed, Math.round(Math.hypot(f.vx, f.vy, f.vz) * 3.6).toLocaleString());
+    this.text(this.alt, altitude > 1000 ? (altitude / 1000).toFixed(2) : String(Math.round(altitude)));
+    this.text(this.altUnit, altitude > 1000 ? "KM" : "M");
+    this.text(this.vs, `${f.vz >= 0 ? "▲" : "▼"} ${Math.abs(f.vz).toFixed(1)} m/s`);
+    this.text(this.dist, `${readout.distanceToTarget.toFixed(1)} m from target`);
+    this.style(this.throttleBar, "width", `${100 * f.thrust}%`);
+    this.style(this.fuelBar, "width", `${100 * f.fuel}%`);
+    this.text(this.throttle, f.engine_on > 0.5 ? `${Math.round(100 * f.thrust)}%` : f.starting > 0.5 ? "IGN" : "OFF");
+    this.text(this.fuel, `${Math.round(100 * f.fuel)}%`);
+    this.style(this.gimbalDot, "transform", `translate(${f.gimbal_x * 26}px, ${-f.gimbal_y * 26}px)`);
+    this.text(this.gimbalDeg, `${(f.gimbal_x * readout.gimbalRange).toFixed(1)}° ${(f.gimbal_y * readout.gimbalRange).toFixed(1)}°`);
+    this.text(this.wind, `${Math.hypot(f.wind_x, f.wind_y).toFixed(0)} m/s`);
+    this.style(this.windArrow, "transform", `rotate(${-Math.atan2(f.wind_y, f.wind_x)}rad)`);
     // The model's own estimate that this attempt will land.
     const c = Math.max(0, Math.min(1, f.confidence));
-    this.confFill.style.height = `${100 * c}%`;
-    this.confFill.style.background = c > 0.6 ? "#b5d7b4" : c > 0.3 ? "#e9d29a" : "#e58f7c";
-    this.confValue.textContent = `${Math.round(100 * c)}%`;
+    this.style(this.confFill, "height", `${100 * c}%`);
+    this.style(this.confFill, "background", c > 0.6 ? "#b5d7b4" : c > 0.3 ? "#e9d29a" : "#e58f7c");
+    this.text(this.confValue, `${Math.round(100 * c)}%`);
     this.drawSpark(confidence, f.index);
   }
 
   /** The confidence over the attempt so far. */
   private drawSpark(data: ArrayLike<number> | null, index: number): void {
+    // Only a new point (or a new attempt) changes the line: not every frame.
+    const drawn = this.sparkDrawn;
+    const length = data?.length ?? 0;
+    if (drawn.data === data && drawn.length === length && drawn.index === index) return;
+    this.sparkDrawn = { data, length, index };
     const canvas = this.spark;
     const g = canvas.getContext("2d");
     if (!g) return;

@@ -10,6 +10,7 @@ import {
 } from "@hoverslam/data";
 import { Policy, type CoreFrame, type Params, type ParamTable } from "@hoverslam/sim";
 import type { Sound, Volume } from "./audio";
+import { PartBatches } from "./batch";
 import { CAMERA_KEYS, CameraDirector, type CameraMode, type CameraSubject } from "./cameras";
 import { all, byId, isTyping, store } from "./dom";
 import type { Effects } from "./effects";
@@ -52,6 +53,8 @@ interface Ghost<F extends CoreFrame> {
   attempt: number | null;
   label: string | null;
   model: VehicleModel<F>;
+  /** Its meshes drawn a few at a time. */
+  parts: PartBatches;
   flight: Flight;
   ended: boolean;
 }
@@ -65,6 +68,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
   private readonly cameras: CameraDirector;
   private readonly landing: LandingSite<F>;
   private readonly model: VehicleModel<F>;
+  private readonly parts: PartBatches;
   private readonly learning: LearningPanel;
   private readonly timeline: Timeline;
   private readonly supercutView: SupercutPresenter;
@@ -106,6 +110,9 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
   private labelLandedAt = 0;
   private elapsed = 0;
   private readonly clock = new THREE.Clock();
+  private readonly swarmPoints: THREE.Vector3[] = [];
+  private readonly wind = new THREE.Vector3();
+  private readonly anchor = new THREE.Vector3();
   private worldTimer: ReturnType<typeof setTimeout> | null = null;
   /** How the mission names success. */
   private readonly success: SuccessWords;
@@ -119,11 +126,21 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     this.success = mission.success ?? LANDING;
     this.landing = mission.createSite(environment);
     this.model = mission.createVehicle(environment.root);
+    this.parts = new PartBatches(this.model.group);
+    stage.onPrepare(() => {
+      this.parts.update();
+      for (const g of this.ghosts) if (g.model.group.visible) g.parts.update();
+    });
     effects.setSurface((p) => this.landing.surfaceAt(p));
     environment.onLightning = (distance) => sound.thunder(distance);
     const subject: CameraSubject = {
       vehicle: (out) => this.model.group.getWorldPosition(out),
-      swarm: () => this.ghosts.filter((g) => g.model.group.visible).map((g) => g.model.group.getWorldPosition(new THREE.Vector3())),
+      swarm: () => {
+        // Asked every frame of the swarm shot: the same vectors each time rather than a hundred new ones.
+        const shown = this.ghosts.filter((g) => g.model.group.visible);
+        while (this.swarmPoints.length < shown.length) this.swarmPoints.push(new THREE.Vector3());
+        return shown.map((g, i) => g.model.group.getWorldPosition(this.swarmPoints[i]!));
+      },
       site: (out) => this.landing.anchor(out),
       floor: () => this.landing.floor(),
       shake: () => effects.shake,
@@ -421,8 +438,19 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
   // ---------------------------------------------------------------- ghosts: other checkpoints flying the same attempt
 
   private clearGhosts(): void {
-    for (const g of this.ghosts) g.model.dispose();
+    for (const g of this.ghosts) {
+      g.parts.dispose();
+      g.model.dispose();
+      // Their buffers on the GPU go with them (the time-lapse builds new ghosts at every checkpoint).
+      g.model.group.traverse((o) => (o as Partial<THREE.Mesh>).geometry?.dispose());
+    }
     this.ghosts = [];
+  }
+
+  /** Another checkpoint's booster: see-through, tinted, its meshes batched. */
+  private ghostModel(tint: THREE.Color, opacity?: number): { model: VehicleModel<F>; parts: PartBatches } {
+    const model = this.mission.createVehicle(this.services.environment.root, { ghost: true, tint, opacity });
+    return { model, parts: new PartBatches(model.group) };
   }
 
   private async buildGhosts(): Promise<void> {
@@ -435,9 +463,9 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     for (const e of picks) {
       if (e === this.exam) continue;
       const progress = this.exam ? e / this.exam : 0;
-      const model = this.mission.createVehicle(this.services.environment.root, { ghost: true, tint: new THREE.Color().setHSL(0.33 * progress, 0.9, 0.55) });
+      const { model, parts } = this.ghostModel(new THREE.Color().setHSL(0.33 * progress, 0.9, 0.55));
       model.setComHeight(com);
-      this.ghosts.push({ exam: e, attempt: null, label: null, model, flight: await run.flightsOf(e), ended: false });
+      this.ghosts.push({ exam: e, attempt: null, label: null, model, parts, flight: await run.flightsOf(e), ended: false });
     }
   }
 
@@ -477,10 +505,11 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       const tint = pick.label
         ? new THREE.Color().setHSL(0.33, 0.55, 0.62) // a landing worth noticing
         : new THREE.Color().setHSL(0.11 * progress, 0.85, 0.55); // red early, amber later
-      const model = this.mission.createVehicle(this.services.environment.root, { ghost: true, tint, opacity: pick.label ? 0.8 : 0.55 });
-      model.setComHeight(com);
       const flight = flights[pick.exam];
-      if (flight) this.ghosts.push({ exam: pick.exam, attempt: pick.attempt, label: pick.label ?? null, model, flight, ended: false });
+      if (!flight) continue;
+      const { model, parts } = this.ghostModel(tint, pick.label ? 0.8 : 0.55);
+      model.setComHeight(com);
+      this.ghosts.push({ exam: pick.exam, attempt: pick.attempt, label: pick.label ?? null, model, parts, flight, ended: false });
     }
     this.plan = plan;
     // The attempts on screen are the ones the exams filmed; training flew far more in between.
@@ -827,8 +856,8 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     this.model.setComHeight(this.mission.comHeight(f, params));
     const readout = this.mission.readout(f, params);
     this.landing.update(f, this.elapsed);
-    const wind = new THREE.Vector3(f.wind_x, f.wind_z, -f.wind_y);
-    environment.update(dt, this.elapsed, f.t + this.endHold, stage.camera.position, wind, this.landing.anchor(new THREE.Vector3()));
+    const wind = this.wind.set(f.wind_x, f.wind_z, -f.wind_y);
+    environment.update(dt, this.elapsed, f.t + this.endHold, stage.camera.position, wind, this.landing.anchor(this.anchor));
     const airDensity = this.mission.airDensity(f, params);
     this.model.update(f, dt, this.elapsed, airDensity, params);
     environment.root.updateMatrixWorld(true);

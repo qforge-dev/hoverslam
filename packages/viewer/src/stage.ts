@@ -13,18 +13,25 @@ export class Stage {
   readonly composer: EffectComposer;
   readonly bloom: UnrealBloomPass;
   private readonly resizeListeners: (() => void)[] = [];
+  private readonly prepareListeners: (() => void)[] = [];
 
   constructor(container: HTMLElement) {
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    // No multisampling on the canvas: the scene is drawn into the composer's own targets, and all that reaches
+    // the canvas is the finished image on one full-screen quad, so 4x samples there only cost memory and time.
+    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.42;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Redrawn once a frame in render(): the water's mirror draws the scene a second time with the same sun.
+    renderer.shadowMap.autoUpdate = false;
     container.appendChild(renderer.domElement);
     this.renderer = renderer;
 
+    // Transforms are worked out once a frame in render(), not again by every pass (the view, the mirror).
+    this.scene.matrixWorldAutoUpdate = false;
     this.camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.8, 60000);
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -44,6 +51,11 @@ export class Stage {
     this.resizeListeners.push(listener);
   }
 
+  /** Called each frame once the scene's transforms are final, before anything is drawn (batched parts). */
+  onPrepare(listener: () => void): void {
+    this.prepareListeners.push(listener);
+  }
+
   /** Back to the window's own size and pixel ratio. */
   fitWindow(): void {
     this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -56,6 +68,9 @@ export class Stage {
   }
 
   render(): void {
+    this.scene.updateMatrixWorld();
+    for (const l of this.prepareListeners) l();
+    this.renderer.shadowMap.needsUpdate = true;
     this.composer.render();
   }
 }

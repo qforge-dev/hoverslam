@@ -126,6 +126,9 @@ interface Cloud {
   seeds: Float32Array;
   /** 0..1: clouds below the weather's coverage are shown. */
   rank: number;
+  /** The puffs far to near as last drawn (indices into puffs), and the camera that order was for (cloud space). */
+  order: Uint16Array;
+  sortedFor: THREE.Vector3 | null;
 }
 
 export interface CloudLook {
@@ -160,8 +163,7 @@ export class CloudField {
   };
   private readonly material: THREE.ShaderMaterial;
   private readonly tmp = new THREE.Vector3();
-  private readonly order: number[] = [];
-  private readonly dist: number[] = [];
+  private readonly dist = new Float64Array(256);
 
   constructor() {
     this.material = new THREE.ShaderMaterial({
@@ -222,6 +224,8 @@ export class CloudField {
         puffs,
         seeds,
         rank: rand(),
+        order: Uint16Array.from({ length: n }, (_, i) => i),
+        sortedFor: null,
       });
     }
   }
@@ -236,33 +240,55 @@ export class CloudField {
       c.mesh.visible = c.rank < look.coverage;
       c.mesh.position.lerpVectors(c.clear, c.offset, storm).setY(look.base);
       c.mesh.scale.set(1 + 0.4 * look.stretch, 1 + look.stretch, 1 + 0.4 * look.stretch);
+      c.sortedFor = null;
     }
   }
 
-  /** Sort each visible cloud's puffs far to near for the camera. */
+  /**
+   * Sort each visible cloud's puffs far to near for the camera. The order barely changes from one frame to the
+   * next, so it is brought up to date in place, and sent to the GPU only when it did change.
+   */
   update(time: number, cameraPos: THREE.Vector3): void {
     this.uniforms.uTime.value = time;
+    const dist = this.dist;
     for (const c of this.clouds) {
       if (!c.mesh.visible) continue;
-      const n = c.mesh.geometry.instanceCount;
       const local = c.mesh.worldToLocal(this.tmp.copy(cameraPos));
-      this.order.length = this.dist.length = n;
+      if (c.sortedFor?.equals(local)) continue;
+      const n = c.mesh.geometry.instanceCount;
       for (let i = 0; i < n; i++) {
         const dx = (c.puffs[i * 4] ?? 0) - local.x;
         const dy = (c.puffs[i * 4 + 1] ?? 0) - local.y;
         const dz = (c.puffs[i * 4 + 2] ?? 0) - local.z;
-        this.dist[i] = dx * dx + dy * dy + dz * dz;
-        this.order[i] = i;
+        dist[i] = dx * dx + dy * dy + dz * dz;
       }
-      this.order.sort((a, b) => (this.dist[b] ?? 0) - (this.dist[a] ?? 0));
+      // Insertion sort from the last order: next to nothing to do when the camera has moved a little.
+      const order = c.order;
+      let changed = c.sortedFor === null;
+      for (let k = 1; k < n; k++) {
+        const i = order[k] ?? 0;
+        const d = dist[i] ?? 0;
+        let j = k - 1;
+        while (j >= 0 && (dist[order[j] ?? 0] ?? 0) < d) {
+          order[j + 1] = order[j] ?? 0;
+          j--;
+        }
+        if (j !== k - 1) {
+          order[j + 1] = i;
+          changed = true;
+        }
+      }
+      c.sortedFor = (c.sortedFor ?? new THREE.Vector3()).copy(local);
+      if (!changed) continue;
       const puff = c.mesh.geometry.getAttribute("aPuff") as THREE.InstancedBufferAttribute;
       const seed = c.mesh.geometry.getAttribute("aSeed") as THREE.InstancedBufferAttribute;
       const pa = puff.array as Float32Array;
       const sa = seed.array as Float32Array;
       for (let k = 0; k < n; k++) {
-        const i = this.order[k] ?? 0;
-        pa.set(c.puffs.subarray(i * 4, i * 4 + 4), k * 4);
-        sa.set(c.seeds.subarray(i * 2, i * 2 + 2), k * 2);
+        const i = order[k] ?? 0;
+        for (let a = 0; a < 4; a++) pa[k * 4 + a] = c.puffs[i * 4 + a] ?? 0;
+        sa[k * 2] = c.seeds[i * 2] ?? 0;
+        sa[k * 2 + 1] = c.seeds[i * 2 + 1] ?? 0;
       }
       puff.needsUpdate = seed.needsUpdate = true;
     }

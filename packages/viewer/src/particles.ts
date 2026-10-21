@@ -12,6 +12,12 @@ const VERT = /* glsl */ `
   varying float vSeed;
   void main() {
     vSeed = aSeed;
+    if (aAlpha <= 0.0) {
+      // Spent: nothing to draw, so no sprite to fill (and discard) at all.
+      gl_PointSize = 0.0;
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     float dist = -mv.z;
     // Puffs the camera is about to fly through fade away instead of filling the screen.
@@ -114,7 +120,10 @@ export class Particles {
     geo.setAttribute("aSize", this.sizeAttr);
     geo.setAttribute("aAlpha", this.alphaAttr);
     geo.setAttribute("aColor", this.colorAttr);
-    this.seedAttr = new THREE.BufferAttribute(new Float32Array(count), 1);
+    // Each slot keeps one random seed for every particle that passes through it (its own generator, leaving
+    // Math.random's sequence to the scene).
+    let r = 0x2f6b;
+    this.seedAttr = new THREE.BufferAttribute(Float32Array.from({ length: count }, () => (r = (r * 16807) % 2147483647) / 2147483647), 1);
     geo.setAttribute("aSeed", this.seedAttr);
     this.points = new THREE.Points(
       geo,
@@ -134,8 +143,12 @@ export class Particles {
     const { life = 3, size0 = 2, size1 = 12, alpha = 0.5, color = [0.8, 0.8, 0.8], color1 = null, drag = 0.6, buoy = 1, instant = false, cooling = 1 / 3 } = style;
     const i = this.next;
     this.next = (this.next + 1) % this.count;
-    this.pos.set([p.x, p.y, p.z], i * 3);
-    this.vel.set([v.x, v.y, v.z], i * 3);
+    this.pos[i * 3] = p.x;
+    this.pos[i * 3 + 1] = p.y;
+    this.pos[i * 3 + 2] = p.z;
+    this.vel[i * 3] = v.x;
+    this.vel[i * 3 + 1] = v.y;
+    this.vel[i * 3 + 2] = v.z;
     this.life[i] = life;
     this.maxLife[i] = life;
     this.size0[i] = size0;
@@ -147,15 +160,16 @@ export class Particles {
     this.buoy[i] = buoy;
     this.fadeIn[i] = instant ? 1000 : 8;
     this.cooling[i] = 1 / cooling;
-    (this.seedAttr.array as Float32Array)[i] = Math.random();
-    this.seedAttr.needsUpdate = true;
   }
 
   clear(): void {
     this.life.fill(0);
   }
 
-  /** Wind in three's frame: particles drift towards it. */
+  /**
+   * Wind in three's frame: particles drift towards it. Only the span of slots holding live particles is drawn
+   * and sent to the GPU (often none at all, and rarely the whole pool).
+   */
   update(dt: number, wind: THREE.Vector3): void {
     const size = this.sizeAttr.array as Float32Array;
     const alpha = this.alphaAttr.array as Float32Array;
@@ -163,11 +177,15 @@ export class Particles {
     const life = this.life;
     const pos = this.pos;
     const vel = this.vel;
+    let first = this.count;
+    let last = -1;
     for (let i = 0; i < this.count; i++) {
       if ((life[i] ?? 0) <= 0) {
         alpha[i] = 0;
         continue;
       }
+      if (i < first) first = i;
+      last = i;
       life[i] = (life[i] ?? 0) - dt;
       const t = 1 - (life[i] ?? 0) / (this.maxLife[i] ?? 1);
       const k = Math.exp(-(this.drag[i] ?? 0) * dt);
@@ -187,6 +205,14 @@ export class Particles {
         col[i * 3 + a] = c0 + ((this.color1[i * 3 + a] ?? 0) - c0) * Math.min(t * (this.cooling[i] ?? 3), 1);
       }
     }
-    this.posAttr.needsUpdate = this.sizeAttr.needsUpdate = this.alphaAttr.needsUpdate = this.colorAttr.needsUpdate = true;
+    const n = last - first + 1;
+    this.points.geometry.setDrawRange(Math.max(first, 0), Math.max(n, 0));
+    this.points.visible = n > 0;
+    if (n <= 0) return;
+    for (const [attr, size] of [[this.posAttr, 3], [this.sizeAttr, 1], [this.alphaAttr, 1], [this.colorAttr, 3]] as const) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(first * size, n * size);
+      attr.needsUpdate = true;
+    }
   }
 }

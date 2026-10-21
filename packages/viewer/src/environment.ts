@@ -70,6 +70,10 @@ export class Environment {
   private flashLevel = 0;
   private restrike: number | null = null;
   private lightningTimer = 3;
+  private readonly fall = new THREE.Vector3();
+  private readonly streak = new THREE.Vector3();
+  private readonly step = new THREE.Vector3();
+  private readonly tail = new THREE.Vector3();
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -212,9 +216,11 @@ export class Environment {
 
     if (this.rain.visible) {
       const pos = this.rain.geometry.attributes.position as THREE.BufferAttribute;
-      const fall = new THREE.Vector3(wind.x, -28, wind.z);
-      const streak = fall.clone().multiplyScalar(0.035);
-      this.drops.forEach((d, i) => {
+      const fall = this.fall.set(wind.x, -28, wind.z);
+      const streak = this.streak.copy(fall).multiplyScalar(0.035);
+      const out = pos.array as Float32Array;
+      for (let i = 0; i < this.drops.length; i++) {
+        const d = this.drops[i]!;
         d.addScaledVector(fall, dt);
         if (d.y < -2) {
           d.y += 160;
@@ -224,23 +230,25 @@ export class Environment {
         const x = d.x + cameraPos.x;
         const y = d.y + cameraPos.y - 60;
         const z = d.z + cameraPos.z;
-        writeSegment(pos.array as Float32Array, i, x, y, z, streak);
-      });
+        writeSegment(out, i, x, y, z, streak);
+      }
       pos.needsUpdate = true;
     }
     {
       const pos = this.streaks.geometry.attributes.position as THREE.BufferAttribute;
       this.streaks.material.opacity = Math.min(0.02 + wind.length() * 0.006, 0.18) * (this.look.mars ? 2 : 1);
-      const step = wind.clone().multiplyScalar(dt);
-      const tail = wind.clone().multiplyScalar(0.25);
-      this.streakItems.forEach((p, i) => {
+      const step = this.step.copy(wind).multiplyScalar(dt);
+      const tail = this.tail.copy(wind).multiplyScalar(0.25);
+      const out = pos.array as Float32Array;
+      for (let i = 0; i < this.streakItems.length; i++) {
+        const p = this.streakItems[i]!;
         p.add(step);
         if (Math.abs(p.x) > 300 || Math.abs(p.z) > 300) p.set((Math.random() - 0.5) * 600, Math.random() * 400, (Math.random() - 0.5) * 600);
         const x = p.x + cameraPos.x;
         const y = p.y + cameraPos.y - 200;
         const z = p.z + cameraPos.z;
-        writeSegment(pos.array as Float32Array, i, x, y, z, tail);
-      });
+        writeSegment(out, i, x, y, z, tail);
+      }
       pos.needsUpdate = true;
     }
     // Lightning in storms: a stroke and a quick re-strike, each a short pulse of light.
