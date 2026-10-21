@@ -15,8 +15,8 @@
   "unit": "kg/m\u00b3",
   "nominal": 1.225,
   "easy": 1.225,
-  "lo": 1.05,
-  "hi": 1.35,
+  "lo": 1.15,
+  "hi": 1.3,
   "help": "Air density at sea level"
  },
  {
@@ -25,8 +25,8 @@
   "unit": "m",
   "nominal": 8500,
   "easy": 8500,
-  "lo": 7000,
-  "hi": 9500,
+  "lo": 8000,
+  "hi": 9000,
   "help": "How fast the air thins with altitude"
  },
  {
@@ -128,16 +128,6 @@
   "lo": 6,
   "hi": 25,
   "help": "Downdraft speed at the core of a microburst"
- },
- {
-  "name": "storm",
-  "group": "weather",
-  "unit": "0-1",
-  "nominal": 0,
-  "easy": 0,
-  "lo": 0,
-  "hi": 1,
-  "help": "Master knob: scales gusts, turbulence, waves and rain"
  },
  {
   "name": "rain",
@@ -388,6 +378,26 @@
   "lo": 4.5,
   "hi": 7,
   "help": "Touchdown speed that crushes the legs"
+ },
+ {
+  "name": "leg_side_speed",
+  "group": "booster",
+  "unit": "m/s",
+  "nominal": 2,
+  "easy": 3,
+  "lo": 1.5,
+  "hi": 2.5,
+  "help": "Sideways foot speed at touchdown the legs survive (estimated)"
+ },
+ {
+  "name": "leg_touch_tilt",
+  "group": "booster",
+  "unit": "deg",
+  "nominal": 10,
+  "easy": 15,
+  "lo": 7,
+  "hi": 12,
+  "help": "Lean against the deck at touchdown the legs survive (estimated)"
  },
  {
   "name": "max_thrust",
