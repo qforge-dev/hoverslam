@@ -68,6 +68,9 @@ CONTINUE: dict[str, dict[str, float]] = {
     "lr1": {"learning_rate": 1e-4},  # gentler steps: fine-tuning
     "cur30fast": {"curriculum_threshold": 0.3, "curriculum_step": 0.02},  # harder weather sooner
     "lr1-cur30": {"learning_rate": 1e-4, "curriculum_threshold": 0.3, "curriculum_step": 0.01},
+    # A from-scratch pilot carried on gently: its own curriculum, smaller steps that ease down to a tenth.
+    "simple-gentle": _CURRICULUM | {"dials": 0.0, "learning_rate": 1e-4, "lr_decay": 0.1},
+    "dials-gentle": _CURRICULUM | {"dials": 1.0, "learning_rate": 1e-4, "lr_decay": 0.1},
 }
 
 
@@ -264,8 +267,9 @@ async def continue_best(
     warm_run: str = "first-flight",
     warm_exam: str = "exam_0052",
     warm_checkpoint: str = "491db808-4fd6-4349-915e-f046badbe2c4",
+    only: list[str] | None = None,
 ) -> dict[str, float]:
-    """Keep training the best model on one GPU per CONTINUE setting, all at the same time."""
+    """Keep training the best model on one GPU per CONTINUE setting (or ONLY some), all at the same time."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
 
     async def one(i: int, label: str) -> Trained:
@@ -283,10 +287,11 @@ async def continue_best(
         )
         return await handle.result_async()
 
-    done = await asyncio.gather(*(one(i, label) for i, label in enumerate(CONTINUE)), return_exceptions=True)
+    labels = only or list(CONTINUE)
+    done = await asyncio.gather(*(one(i, label) for i, label in enumerate(labels)), return_exceptions=True)
     results = {
         f"{prefix}-{label}": r.landing_rates[label]
-        for label, r in zip(CONTINUE, done)
+        for label, r in zip(labels, done)
         if not isinstance(r, BaseException)
     }
     errors = [r for r in done if isinstance(r, BaseException)]
