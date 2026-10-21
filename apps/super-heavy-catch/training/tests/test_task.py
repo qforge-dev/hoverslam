@@ -315,6 +315,17 @@ def test_the_scratch_lineup_uses_known_settings():
         assert set(agent) <= set(ppo.HYPER_DEFAULTS) and hidden in (256, 512)
 
 
+def test_scratch_passes_the_rollout_shape_and_lambda_on_with_trains_defaults():
+    import inspect
+
+    import app
+
+    scratch = inspect.signature(app.scratch.local).parameters
+    train = inspect.signature(app.train.local).parameters
+    for name in ("rollout", "num_envs", "lam"):
+        assert scratch[name].default == train[name].default
+
+
 # ---------------------------------------------------------------- the task can be done
 
 

@@ -51,6 +51,11 @@ class Settings:
     max_steps: int = 0  # per agent; 0: no limit besides time
     num_envs: int = 8192  # per agent: large batches keep the GPU busy
     rollout: int = 32
+    # GAE's lambda: how far back within a rollout an attempt's real outcome reaches (0.95: about a second of 50 ms
+    # steps; 0.99: about five). Super Heavy's 30-60 s attempts unlearnt the catch with 32-step rollouts at 0.95: on
+    # high starts most of each batch was descent judged on the critic's guess (catch18-30). 128 steps x 2048
+    # environments at 0.99, the same batch, climbed past every earlier pilot without collapsing (catch31).
+    lam: float = 0.95
     hidden: int = 256
     seed: int = 0
     # label -> PPO settings (ppo.HYPER_DEFAULTS, or the mission's Task.hyper)
@@ -194,7 +199,7 @@ def run(
     labels = list(settings.agents)
     variants = [settings.agents[k] for k in labels]
     count = len(labels)
-    cfg = ppo.Config(num_envs=settings.num_envs, rollout=settings.rollout, hidden=settings.hidden)
+    cfg = ppo.Config(num_envs=settings.num_envs, rollout=settings.rollout, lam=settings.lam, hidden=settings.hidden)
     defaults = ppo.hyper_defaults(task)
     hyper = ppo.hyper_stack(variants, defaults)
     table_j = jnp.asarray(table)

@@ -385,3 +385,18 @@ def test_a_bounds_cost_pulls_the_mean_action_back_inside_the_actuators_range():
     # (Still within the optimizer's warm-up, so small steps: compare which way the output layer moved.)
     assert float(held.params["actor"][-1]["b"].mean()) < float(free.params["actor"][-1]["b"].mean()) - 1e-3
     assert float(m_held["saturated"][0]) > 0  # the share of saturated means is reported
+
+
+def test_lambda_is_a_run_setting_that_defaults_to_the_earlier_training():
+    from rud_rl import loop
+
+    assert loop.Settings().lam == ppo.Config().lam == 0.95  # runs that do not set it train as before
+    cfg = ppo.Config(num_envs=16, rollout=8, hidden=8)
+    losses = []
+    for lam in (0.95, 0.99):
+        c = cfg._replace(lam=lam)
+        iteration = ppo.make_iteration(c, TABLE, TOY)
+        ts = jax.vmap(lambda k, c=c: ppo.init_state(k, c, TABLE, TOY))(jax.random.split(jax.random.PRNGKey(0), 1))
+        _, m = iteration(ts, ppo.hyper_stack([{}]), jnp.float32(0))
+        losses.append(float(m["value_loss"][0]))
+    assert losses[0] != losses[1]  # lambda shapes the value targets
