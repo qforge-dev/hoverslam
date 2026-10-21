@@ -216,8 +216,13 @@ def trained_range(i: int) -> list[float]:
     return [float(f"{min(easy, lo):.6g}"), float(f"{max(easy, hi):.6g}")]
 
 
+def published() -> list[dict]:
+    """The table as public/params.json carries it: every spec with its trained range."""
+    return [p.__dict__ | {"train": trained_range(i)} for i, p in enumerate(PARAMS)]
+
+
 if __name__ == "__main__":
     # Writes the table for the simulator and the viewer: `python -m catch.params > ../public/params.json`
     import json
 
-    print(json.dumps([p.__dict__ | {"train": trained_range(i)} for i, p in enumerate(PARAMS)], indent=1, ensure_ascii=False))
+    print(json.dumps(published(), indent=1, ensure_ascii=False))

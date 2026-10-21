@@ -14,7 +14,7 @@ from hoverslam_rl import ppo
 
 from app import SCRATCH
 from catch import benchmark, env, exam, physics
-from catch.params import ENVELOPE, INDEX, PARAMS, columns, vector
+from catch.params import ENVELOPE, INDEX, PARAMS, columns, published, vector
 from tests.world import QUIET, SETTLED, Flight, action, aligned, over_catch, quiet, tilted_x, yawed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,8 +32,8 @@ def ts_list(name: str) -> list[str]:
 
 
 def test_the_simulator_reads_this_parameter_table():
-    published = json.loads((ROOT / "public/params.json").read_text())
-    assert published == json.loads(json.dumps([p.__dict__ for p in PARAMS]))
+    table = json.loads((ROOT / "public/params.json").read_text())
+    assert table == json.loads(json.dumps(published()))
 
 
 def test_both_computers_see_and_command_the_slots_the_simulator_names():
