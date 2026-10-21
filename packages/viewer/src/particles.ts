@@ -188,16 +188,20 @@ export class Particles {
       last = i;
       life[i] = (life[i] ?? 0) - dt;
       const t = 1 - (life[i] ?? 0) / (this.maxLife[i] ?? 1);
-      const k = Math.exp(-(this.drag[i] ?? 0) * dt);
+      // Velocity relaxes towards the wind exactly (not one Euler step), so a long step (a sped-up playback, a
+      // slow frame) carries a particle as far as many short ones would.
+      const c = this.drag[i] ?? 0;
+      const k = Math.exp(-c * dt);
+      const carry = c > 1e-6 ? (1 - k) / c : dt;
+      const buoy = this.buoy[i] ?? 0;
       for (let a = 0; a < 3; a++) {
         const w = a === 0 ? wind.x : a === 2 ? wind.z : 0;
-        vel[i * 3 + a] = w + ((vel[i * 3 + a] ?? 0) - w) * k;
+        const v0 = vel[i * 3 + a] ?? 0;
+        pos[i * 3 + a] = (pos[i * 3 + a] ?? 0) + w * dt + (v0 - w) * carry + (a === 1 ? 0.5 * buoy * dt * dt : 0);
+        vel[i * 3 + a] = w + (v0 - w) * k + (a === 1 ? buoy * dt : 0);
       }
-      vel[i * 3 + 1] = (vel[i * 3 + 1] ?? 0) + (this.buoy[i] ?? 0) * dt;
-      pos[i * 3] = (pos[i * 3] ?? 0) + (vel[i * 3] ?? 0) * dt;
-      pos[i * 3 + 1] = Math.max((pos[i * 3 + 1] ?? 0) + (vel[i * 3 + 1] ?? 0) * dt, 0.5);
-      if ((this.buoy[i] ?? 0) < -5 && (pos[i * 3 + 1] ?? 0) <= 0.5) life[i] = 0; // spray falls back into the sea
-      pos[i * 3 + 2] = (pos[i * 3 + 2] ?? 0) + (vel[i * 3 + 2] ?? 0) * dt;
+      pos[i * 3 + 1] = Math.max(pos[i * 3 + 1] ?? 0, 0.5);
+      if (buoy < -5 && (pos[i * 3 + 1] ?? 0) <= 0.5) life[i] = 0; // spray falls back into the sea
       size[i] = (this.size0[i] ?? 0) + ((this.size1[i] ?? 0) - (this.size0[i] ?? 0)) * Math.sqrt(t);
       alpha[i] = (this.alpha0[i] ?? 0) * Math.min(t * (this.fadeIn[i] ?? 8), 1) * (1 - t) * (1 - t);
       for (let a = 0; a < 3; a++) {

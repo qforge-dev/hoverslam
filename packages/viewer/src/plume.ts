@@ -4,11 +4,11 @@
 // oncoming air at high dynamic pressure during the landing burn.
 //
 // It is drawn after footage of Falcon landings, where a sea-level flame is never one smooth shape: a
-// straight, steady white-yellow jet swelling to about three times the bell's width, wrapped in orange,
-// with lumpy, lopsided edges that boil downstream and tear off at the tip, its length and brightness
-// flickering many times a second and a warm haze in the air around it. Below the flame the exhaust turns
-// into a pale, wavy trail; for the booster the camera follows that trail is a stream of particles thrown
-// into the world (ExhaustEmitter), for the many ghosts of a supercut it is drawn here.
+// straight, steady white-yellow column about twice the bell's width, wrapped in orange, with lumpy,
+// lopsided edges that boil downstream, an end that tears into ragged tongues rather than a point, and a
+// length and brightness that flicker many times a second. Below the flame the exhaust turns into a pale,
+// wavy trail; for the booster the camera follows that trail is a stream of particles thrown into the world
+// (ExhaustEmitter), for the many ghosts of a supercut it is drawn here.
 
 import * as THREE from "three";
 
@@ -90,24 +90,24 @@ const FRAG = /* glsl */ `
       float lumps = noise(vec3(xy * 0.5 + 3.0, z * 0.3 - uTime * 45.0));
       vec3 eddy = vec3(xy * 1.3, z * 0.6 - uTime * 80.0) + vec3(0.0, 0.0, uTime * 4.0);
       float turb = noise(eddy) * 0.6 + noise(eddy * 2.4 + 7.0) * 0.4;
-      // At sea level the flame swells to about three times the bell's width within a few metres of the
-      // nozzle, then tapers to its tip; in thin air it opens into a widening cone.
-      float candle = EXIT * (1.0 + 3.0 * (1.0 - exp(-6.0 * s))) * pow(max(1.0 - s * s, 0.0), 0.7) * (1.0 + uPress);
-      float cone = (EXIT + z * uSpread) * (1.0 - smoothstep(0.7, 1.0, s));
-      float R = mix(candle, cone, uThin) * mix(1.0, 0.55 + 0.9 * lumps, smoothstep(0.05, 0.4, s));
+      // At sea level the flame is a column: it widens to about twice the bell within a couple of metres and
+      // then barely grows, with no pointed tip; in thin air it opens into a widening cone.
+      float column = EXIT * (1.0 + 1.2 * (1.0 - exp(-8.0 * s)) + 0.3 * s) * (1.0 + uPress);
+      float cone = EXIT + z * uSpread;
+      float R = mix(column, cone, uThin) * mix(1.0, 0.6 + 0.8 * lumps, smoothstep(0.05, 0.4, s));
       float u = r / max(R * (0.8 + 0.4 * turb), 1e-3);
       float inside = (1.0 - smoothstep(mix(0.6, 0.35, uThin), 1.0, u)) * smoothstep(0.0, 0.2, z);
-      // Near the tip it tears into separate tongues.
-      inside *= mix(1.0, smoothstep(0.35, 0.65, lumps), smoothstep(0.55, 1.0, s));
+      // Its end is ragged, not a point: the last third tears into tongues that thin out into the trail.
+      inside *= mix(1.0, smoothstep(0.3, 0.7, lumps), smoothstep(0.6, 1.0, s)) * (1.0 - smoothstep(0.8, 1.1, s + 0.25 * (turb - 0.5)));
       // White-yellow inside, orange where it burns into the air, cooling along its length.
       float temp = (1.0 - 0.45 * s) * (1.0 - smoothstep(0.45, 1.0, u)) * mix(1.0, 0.6, uThin);
-      vec3 glow = flame(temp) * inside * (2.6 + 9.0 * pow(max(temp, 0.0), 3.0)) * pulse;
+      vec3 glow = flame(temp) * inside * (2.2 + 6.0 * pow(max(temp, 0.0), 3.0)) * pulse;
       // Faint Mach disks in the first few metres at sea level.
       float disks = pow(max(0.5 + 0.5 * cos(6.2831 * (z - 0.6) / 1.9), 0.0), 10.0) * uDiamonds * exp(-z / 3.5) * (1.0 - smoothstep(0.2, 0.6, u));
       glow += vec3(1.0, 0.97, 0.9) * disks * 5.0;
-      // The air around the upper flame glows with its light.
-      float halo = exp(-pow(r / (R * 2.4 + 0.8), 2.0)) * (1.0 - smoothstep(0.1, 1.1, s)) * smoothstep(0.0, 1.0, z);
-      glow += vec3(1.0, 0.42, 0.12) * halo * 0.22 * pulse;
+      // A thin warm glow hugs the jet (the bloom adds the rest); a wide round halo would read as a candle.
+      float halo = exp(-pow(r / (R * 1.5 + 0.3), 2.0)) * (1.0 - smoothstep(0.2, 0.8, s)) * smoothstep(0.0, 1.0, z);
+      glow += vec3(1.0, 0.42, 0.12) * halo * 0.08 * pulse;
       float sigma = inside * 0.5;
       // Below the tip (ghosts only): the cooled exhaust, a pale, ragged, wavy trail lit by the sky.
       float trailR = EXIT * 1.6 + max(z - 0.8 * F, 0.0) * 0.12;
@@ -142,6 +142,7 @@ export class EnginePlume {
   /** Metres from the nozzle exit to the flame's tip; 0 when the engine is off. */
   length = 0;
   private readonly mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>;
+  private glowScale = 1;
   private readonly uniforms = {
     uScale: { value: new THREE.Vector3(1, 1, 10) },
     uFlame: { value: 10 },
@@ -169,6 +170,8 @@ export class EnginePlume {
     if (tint) {
       this.uniforms.uTint.value.lerp(tint, 0.2);
       this.uniforms.uSteps.value = 28;
+      // Dozens of ghosts burn at once: dimmer, so their glows don't merge into one bright haze.
+      this.glowScale = 0.55;
     }
     this.uniforms.uTrail.value = followed ? 0 : 1;
     // A raymarched volume in a unit cylinder (radius 1, z from 0 down to -1), scaled each frame.
@@ -205,8 +208,8 @@ export class EnginePlume {
     this.mesh.visible = length > 0;
     if (length > 0) {
       const total = length * (this.followed ? 1.15 : 1 + 0.6 * (1 - thin));
-      const widest = Math.max(0.46 * 3.6 * (1 + press) * 1.45, thin * (0.46 + length * spread));
-      const rMax = (widest * 2.4 + 0.8) * 1.2 + 0.07 * length;
+      const widest = Math.max(0.46 * 2.5 * (1 + press) * 1.4, thin * (0.46 + length * spread));
+      const rMax = (widest * 1.5 + 0.3) * 1.3 + 0.07 * length;
       this.mesh.scale.set(rMax, rMax, total);
       this.mesh.position.set(0, 0, this.exitZ);
       this.uniforms.uScale.value.set(rMax, rMax, total);
@@ -216,7 +219,7 @@ export class EnginePlume {
       this.uniforms.uPress.value = press;
       this.uniforms.uDiamonds.value = (1 - thin) * thrust * (airDensity > 0.5 ? 1 : 0);
     }
-    this.uniforms.uThrottle.value = (0.4 + 0.6 * thrust) * (1 - 0.5 * thin) * dim;
+    this.uniforms.uThrottle.value = (0.4 + 0.6 * thrust) * (1 - 0.5 * thin) * dim * this.glowScale;
     this.uniforms.uTime.value = time;
   }
 
