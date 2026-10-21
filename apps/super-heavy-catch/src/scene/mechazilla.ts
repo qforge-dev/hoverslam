@@ -184,7 +184,7 @@ export class Mechazilla {
     const core = 1.9;
     const coreShade = s.tint(1.12);
     for (const [x, y] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-      s.box([x * core, y * core, (g.height - 0.7) / 2], [0.4, 0.4, g.height - 0.7], coreShade);
+      s.box([x * core, y * core, g.height / 2], [0.4, 0.4, g.height - 1.4], coreShade);
     }
     for (let z = 3.3; z < g.height - 2; z += 3.3) {
       for (let f = 0; f < 4; f++) {
@@ -198,9 +198,14 @@ export class Mechazilla {
       s.member([-core, side * (core - 0.6), z - 3.3 + 0.2], [core, side * (core - 0.6), z - 0.1], 1.1, 0.18, [0, 0, 1], coreShade);
     }
     for (let k = 1; k < SECTIONS; k++) s.box([0, 0, k * section + 1.6], [2 * core - 0.1, 2 * core - 0.1, 0.16], coreShade);
-    // The columns go straight into the pad, as the real tower's do: no raised base.
     const group = new THREE.Group();
     group.add(s.mesh(this.m.steel));
+    // The foundation the columns stand on.
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(2 * g.halfWidth + 3, 2 * g.halfWidth + 3, 1.2), this.m.cladding);
+    plinth.material = new THREE.MeshStandardMaterial({ color: 0x9a968d, roughness: 0.95 });
+    plinth.position.z = 0.35;
+    plinth.receiveShadow = plinth.castShadow = true;
+    group.add(plinth);
     return group;
   }
 
