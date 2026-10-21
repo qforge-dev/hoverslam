@@ -2,7 +2,7 @@
 // the best model's own landing. Of the landings before it only the first ever and two in between are
 // kept (the rest would pile up on the deck); failures are spread over training.
 
-import { formatCount, formatDuration, type Flight, type Run } from "@hoverslam/data";
+import { formatCount, formatDuration, type Flight, type Run } from "@rud/data";
 import { byId } from "./dom";
 import type { TallySpec } from "./mission";
 

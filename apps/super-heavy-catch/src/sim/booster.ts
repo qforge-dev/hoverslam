@@ -3,7 +3,7 @@
 // the bottoms of the LOX and methane tanks. Every figure is in RESEARCH.md under the section named beside it;
 // "estimated" there says why where nothing was published.
 
-import { GridFins, rad, type Vec2, type Vec3 } from "@hoverslam/sim";
+import { GridFins, rad, type Vec2, type Vec3 } from "@rud/sim";
 
 export const G0 = 9.80665;
 

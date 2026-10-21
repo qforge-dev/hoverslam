@@ -1,7 +1,7 @@
 // What the page says out loud, like a launch webcast: short callouts, the big end-of-attempt banner, and
 // a card on the left whenever the checkpoint on screen is where something new was learned.
 
-import type { Milestone, MilestoneKind } from "@hoverslam/data";
+import type { Milestone, MilestoneKind } from "@rud/data";
 import { byId } from "../dom";
 
 export type Tone = "" | "good" | "bad" | "warn";

@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mulberry32, StandardRandom, type Quat, type Vec2, type Vec3 } from "@hoverslam/sim";
+import { mulberry32, StandardRandom, type Quat, type Vec2, type Vec3 } from "@rud/sim";
 import { CatchSimulator, OUTCOME_NAMES, type CatchState } from "../src/sim/catch";
 import { CATCH_TABLE } from "../src/sim/params";
 import { TOWER } from "./world";

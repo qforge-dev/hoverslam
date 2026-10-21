@@ -24,8 +24,8 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
-from hoverslam_rl import bench, ppo
-from hoverslam_rl.bench import Suite, wilson  # noqa: F401 (part of this module's interface)
+from rud_rl import bench, ppo
+from rud_rl.bench import Suite, wilson  # noqa: F401 (part of this module's interface)
 
 from rocket import env as E
 from rocket import exam, physics

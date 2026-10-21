@@ -3,7 +3,7 @@
 // (Beaufort wind, sea state and rain words) for the rest, every value in its natural unit. What a
 // mission's parameters are called and how they read comes in a ControlsVocabulary.
 
-import type { ParamSpec } from "@hoverslam/sim";
+import type { ParamSpec } from "@rud/sim";
 
 /** A direction drawn as a compass, together with the magnitude it goes with (e.g. wind speed). */
 export interface CompassSpec {

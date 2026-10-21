@@ -12,8 +12,8 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-from hoverslam_rl.task import Task
-from hoverslam_rl.task import sample_params as _sample
+from rud_rl.task import Task
+from rud_rl.task import sample_params as _sample
 
 from catch import physics as ph
 from catch.params import CURRICULUM, INDEX, INTEGERS, PACES, SLIDERS
@@ -218,7 +218,7 @@ def place(
 
 
 def restart(done: jax.Array, fresh: Env, env: Env) -> Env:
-    """The environment to go on with after a step (hoverslam_rl Task.restart): FRESH where the attempt ended, else ENV.
+    """The environment to go on with after a step (rud_rl Task.restart): FRESH where the attempt ended, else ENV.
     The fresh attempt's first frames go into the ring's next row; the rest of the ring is left as it is, as the new
     attempt never looks further back than its own start."""
     tick = env.tick + done.astype(env.tick.dtype)

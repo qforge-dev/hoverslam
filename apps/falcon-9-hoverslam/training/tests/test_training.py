@@ -6,9 +6,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from hoverslam_rl import ppo
-from hoverslam_rl.recorder import policy_blob
-from hoverslam_rl.task import step_autoreset
+from rud_rl import ppo
+from rud_rl.recorder import policy_blob
+from rud_rl.task import step_autoreset
 
 from rocket import env, exam
 from rocket import task as T
@@ -243,7 +243,7 @@ def test_one_dial_for_all_draws_every_group_at_one_level_with_previews_and_the_w
 
 
 def test_the_shared_trainer_steps_exactly_as_the_environment_restarts():
-    """The shared trainer's step (hoverslam_rl) with this task, its dials and its practice on weak spots does exactly
+    """The shared trainer's step (rud_rl) with this task, its dials and its practice on weak spots does exactly
     what env.step_autoreset does: the same next attempt, the same ring of frames, the same probe."""
     table = jnp.asarray(columns())
     focus = env.make_focus(WEAK, 0.5)

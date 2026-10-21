@@ -10,9 +10,9 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-from hoverslam_world import aerodynamics as world_aero
-from hoverslam_world import atmosphere
-from hoverslam_world.rotation import axis_angle, quat_mul, quat_to_mat, tilt_of  # noqa: F401 (re-exported as ph.*)
+from rud_world import aerodynamics as world_aero
+from rud_world import atmosphere
+from rud_world.rotation import axis_angle, quat_mul, quat_to_mat, tilt_of  # noqa: F401 (re-exported as ph.*)
 
 from rocket.params import INDEX
 
@@ -112,7 +112,7 @@ class State(NamedTuple):
 # ---------------------------------------------------------------- rotations
 
 
-# quat_to_mat, quat_mul, axis_angle and tilt_of: hoverslam_world.rotation (packages/sim's math.ts).
+# quat_to_mat, quat_mul, axis_angle and tilt_of: rud_world.rotation (packages/sim's math.ts).
 
 
 # ---------------------------------------------------------------- the sea
@@ -312,7 +312,7 @@ def aerodynamics(
     axial_area = cd * AXIAL_AREA * (1 - shield) + LEG_DRAG_AREA * legs * drag_rise(mach)
     axial = -0.5 * air * axial_area * speed * v_air_b[2]
     # Side load: the slender-body model, potential-flow lift at the leading end plus crossflow drag slice by slice
-    # (hoverslam_world.aerodynamics.slender_body).
+    # (rud_world.aerodynamics.slender_body).
     drag_b, drag_torque = world_aero.slender_body(
         v_air_b, omega_b, air, sound, axial, h, com_xy, LENGTH, 2 * RADIUS, BASE_AREA, CROSSFLOW_FACTOR, CROSSFLOW_DRAG
     )

@@ -1,6 +1,6 @@
 // What counts as progress for a booster learning to land on a droneship, found from the exam statistics.
 
-import type { ExamRecord, MilestoneBook, MilestoneKind, MilestoneRule, ScenarioStats } from "@hoverslam/data";
+import type { ExamRecord, MilestoneBook, MilestoneKind, MilestoneRule, ScenarioStats } from "@rud/data";
 
 export const MILESTONE_KINDS: Readonly<Record<string, MilestoneKind>> = {
   control: { label: "Control", color: "#c3a6dd" },

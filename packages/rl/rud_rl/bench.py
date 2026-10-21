@@ -22,8 +22,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hoverslam_rl import ppo
-from hoverslam_rl.task import Task
+from rud_rl import ppo
+from rud_rl.task import Task
 
 
 @dataclass(frozen=True)
@@ -115,9 +115,16 @@ def build_suite(d: Design, scale: float = 1.0) -> Suite:
     return Suite(np.concatenate(rows), tuple(groups))
 
 
+# The shared packages' names before they were renamed (hoverslam_* -> rud_*). The physics source is hashed as it read
+# then, so the rename alone leaves scores comparable.
+FORMER_NAMES = ((b"rud_world", b"hoverslam_world"), (b"rud_rl", b"hoverslam_rl"))
+
+
 def fingerprints(version: str, suite: Suite, sources: Sequence[Path]) -> dict[str, str]:
     """What a score depends on besides the pilot: the suite's worlds and seeds, and the physics source."""
     physics = b"".join(p.read_bytes() for p in sources)
+    for name, former in FORMER_NAMES:
+        physics = physics.replace(name, former)
     return {
         "suite": f"{version}-{suite.attempts}-" + hashlib.sha256(suite.table.tobytes()).hexdigest()[:12],
         "physics": hashlib.sha256(physics).hexdigest()[:12],

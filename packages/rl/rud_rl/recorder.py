@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from hoverslam_rl.ppo import Normalizer, Params, log_std_of
+from rud_rl.ppo import Normalizer, Params, log_std_of
 
 
 def policy_blob(params: Params, norm: Normalizer, noise: bool = False) -> tuple[bytes, list[dict]]:

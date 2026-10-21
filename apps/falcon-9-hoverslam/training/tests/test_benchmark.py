@@ -9,8 +9,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from hoverslam_rl import ppo
-from hoverslam_rl.recorder import policy_blob
+from rud_rl import ppo
+from rud_rl.recorder import policy_blob
 
 from rocket import benchmark, env, exam
 from rocket import task as T

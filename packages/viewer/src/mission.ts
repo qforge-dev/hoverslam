@@ -3,8 +3,8 @@
 // (watching training, flying the model live, the supercut) works from this.
 
 import type * as THREE from "three";
-import type { MilestoneBook, MilestoneKind, SuccessWords } from "@hoverslam/data";
-import type { CoreFrame, Simulator } from "@hoverslam/sim";
+import type { MilestoneBook, MilestoneKind, SuccessWords } from "@rud/data";
+import type { CoreFrame, Simulator } from "@rud/sim";
 import type { Sound } from "./audio";
 import type { SiteCameras } from "./cameras";
 import type { Surface } from "./effects";

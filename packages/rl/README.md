@@ -1,6 +1,6 @@
-# hoverslam_rl
+# rud_rl
 
-What every Hoverslam mission's training shares, mission-agnostic: PPO with a two-headed critic, the training
+What every mission's training shares, mission-agnostic: PPO with a two-headed critic, the training
 loop with its self-paced curriculum, exams and checkpoints, the flight-log recorder, and the benchmark's core.
 A mission supplies a `Task` (its environment's sizes and functions), its exam and its benchmark suite.
 

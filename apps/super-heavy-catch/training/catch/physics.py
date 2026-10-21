@@ -13,9 +13,9 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 import numpy as np
-from hoverslam_world import aerodynamics as aero
-from hoverslam_world import atmosphere
-from hoverslam_world.rotation import quat_mul, quat_to_mat, tilt_of  # noqa: F401 (tilt_of: for env.py, as ph.tilt_of)
+from rud_world import aerodynamics as aero
+from rud_world import atmosphere
+from rud_world.rotation import quat_mul, quat_to_mat, tilt_of  # noqa: F401 (tilt_of: for env.py, as ph.tilt_of)
 
 from catch.params import INDEX
 
@@ -166,7 +166,7 @@ class State(NamedTuple):
 # ---------------------------------------------------------------- rotations
 
 
-# quat_to_mat, quat_mul and tilt_of: hoverslam_world.rotation (packages/sim's math.ts).
+# quat_to_mat, quat_mul and tilt_of: rud_world.rotation (packages/sim's math.ts).
 
 
 def body_point(s: State, p) -> jax.Array:

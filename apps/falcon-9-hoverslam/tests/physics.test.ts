@@ -2,7 +2,7 @@
 // the engine and its limits, steering, touchdown and every way an attempt ends.
 
 import { describe, expect, test } from "bun:test";
-import { col, quatToMat } from "@hoverslam/sim";
+import { col, quatToMat } from "@rud/sim";
 import {
   ambientPressure, BODY, comHeightOf, CONTROL_DT, DECK_HEIGHT, deckAt, engineThrust, FOOT_DROP, inertiaOf, LEG_SPAN, MAX_SPIN, MAX_TIME,
   HISTORY, massFlow, Outcome,

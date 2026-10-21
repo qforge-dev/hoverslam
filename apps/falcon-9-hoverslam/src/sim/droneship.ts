@@ -6,7 +6,7 @@ import {
   Aerodynamics, add, advanceWeather, airDensity, clamp, col, cross, dot, FLYING, mtv, mul, mv, norm, quatMul, quatToMat, rad, speedOfSound, startAir,
   startMicroburst, StandardRandom, sub, windAt,
   type CoreFrame, type Mat3, type Quat, type Random, type Simulator, type Vec2, type Vec3, type WeatherState,
-} from "@hoverslam/sim";
+} from "@rud/sim";
 import type { DroneshipParams } from "./params";
 
 export const LENGTH = 47.7;

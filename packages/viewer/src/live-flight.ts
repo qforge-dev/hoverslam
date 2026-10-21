@@ -1,7 +1,7 @@
 // Test mode's live flight: the trained network flies the mission's simulator in the browser, in real time
 // (or at the playback speed), while the world controls change its parameters.
 
-import { FLYING, type CoreFrame, type Policy, type PolicyOutput, type Simulator } from "@hoverslam/sim";
+import { FLYING, type CoreFrame, type Policy, type PolicyOutput, type Simulator } from "@rud/sim";
 
 export class LiveFlight<F extends CoreFrame, S, P extends Record<string, number>> {
   policy: Policy | null = null;

@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from hoverslam_rl import ppo
+from rud_rl import ppo
 
 from app import SCRATCH
 from catch import benchmark, env, exam, physics

@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mulberry32, StandardRandom, type Quat, type Vec2, type Vec3 } from "@hoverslam/sim";
+import { mulberry32, StandardRandom, type Quat, type Vec2, type Vec3 } from "@rud/sim";
 import { DroneshipSimulator, OUTCOME_NAMES, type DroneshipState } from "../src/sim/droneship";
 import { table } from "./world";
 

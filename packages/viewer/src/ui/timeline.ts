@@ -1,7 +1,7 @@
 // The training timeline: the checkpoint slider with its milestone marks, the checkpoint label, and the
 // numbered list of milestones.
 
-import { formatDuration, formatSteps, LANDING, type Milestone, type MilestoneKind, type Run, type SuccessWords } from "@hoverslam/data";
+import { formatDuration, formatSteps, LANDING, type Milestone, type MilestoneKind, type Run, type SuccessWords } from "@rud/data";
 import { byId } from "../dom";
 
 export class Timeline {

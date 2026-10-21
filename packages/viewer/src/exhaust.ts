@@ -5,7 +5,7 @@
 // and a cloud billows up around the vehicle, lit orange from within.
 
 import * as THREE from "three";
-import type { CoreFrame } from "@hoverslam/sim";
+import type { CoreFrame } from "@rud/sim";
 import type { LandingSite, VehicleModel } from "./mission";
 import { Particles } from "./particles";
 

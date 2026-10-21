@@ -3,7 +3,7 @@
 // checkpoint, click jumps the 3D view to it. What the outcome and strategy views show comes from the
 // mission.
 
-import { formatDuration, formatSteps, LANDING, type Milestone, type MilestoneKind, type Run, type ScenarioStats, type SuccessWords } from "@hoverslam/data";
+import { formatDuration, formatSteps, LANDING, type Milestone, type MilestoneKind, type Run, type ScenarioStats, type SuccessWords } from "@rud/data";
 import { byId, store } from "../dom";
 
 // Muted, distinguishable hues that sit with Labqoat's sage-and-paper palette.

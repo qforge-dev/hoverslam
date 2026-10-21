@@ -1,4 +1,4 @@
-"""Train Falcon 9 pilots, through the shared training loop (hoverslam_rl.loop): the Labqoat app and local runs.
+"""Train Falcon 9 pilots, through the shared training loop (rud_rl.loop): the Labqoat app and local runs.
 
 A run trains a population: every agent has its own seed and PPO settings, and all of them step together inside one
 compiled program, so one GPU trains many agents at once.
@@ -11,8 +11,8 @@ import logging
 from pathlib import Path
 
 import numpy as np
-from hoverslam_rl import loop
-from hoverslam_rl.loop import Progress, Settings, WarmStart, agent_dirs, load_state, save_state  # noqa: F401 (for app.py)
+from rud_rl import loop
+from rud_rl.loop import Progress, Settings, WarmStart, agent_dirs, load_state, save_state  # noqa: F401 (for app.py)
 
 from rocket import env as E
 from rocket.exam import LandingExam

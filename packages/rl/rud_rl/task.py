@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 import jax
 import jax.numpy as jnp
 
-from hoverslam_rl.curriculum import Curriculum, Mix, Sliders, draw_levels, slider_paces  # noqa: F401 (re-exported)
+from rud_rl.curriculum import Curriculum, Mix, Sliders, draw_levels, slider_paces  # noqa: F401 (re-exported)
 
 
 @dataclass(frozen=True)

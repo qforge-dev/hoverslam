@@ -1,4 +1,4 @@
-"""Train catch pilots locally, through the shared training loop (hoverslam_rl.loop).
+"""Train catch pilots locally, through the shared training loop (rud_rl.loop).
 
     PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python -m catch.train --minutes 2 --num-envs 256 --out ../public/runs/local
 """
@@ -8,9 +8,9 @@ import logging
 from pathlib import Path
 
 import numpy as np
-from hoverslam_rl import loop
+from rud_rl import loop
 
-log = logging.getLogger("hoverslam")
+log = logging.getLogger("rud")
 
 from catch import env as E
 from catch.exam import CatchExam

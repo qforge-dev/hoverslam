@@ -1,7 +1,7 @@
 // The droneship mission's parameters, as in training/rocket/params.py (public/params.json is generated from
 // it). The simulator needs every one of these names; ParamTable checks the table has them.
 
-import type { Params } from "@hoverslam/sim";
+import type { Params } from "@rud/sim";
 
 export const DRONESHIP_PARAMS = [
   "gravity", "air_density", "scale_height",

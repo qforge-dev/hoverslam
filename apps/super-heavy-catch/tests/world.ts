@@ -1,6 +1,6 @@
 // Test helpers: a quiet world with every disturbance off, exact starting states and a flight driver.
 
-import { mulberry32, StandardRandom, type Quat, type Vec3 } from "@hoverslam/sim";
+import { mulberry32, StandardRandom, type Quat, type Vec3 } from "@rud/sim";
 import { PIN_HEIGHT } from "../src/sim/booster";
 import { CatchSimulator, CONTROL_DT, type CatchState, type Placement, type TowerPilot } from "../src/sim/catch";
 import { CATCH_TABLE, type CatchParams } from "../src/sim/params";

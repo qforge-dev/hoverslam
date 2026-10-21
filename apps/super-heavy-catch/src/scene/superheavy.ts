@@ -4,7 +4,7 @@
 // three rings (booster.ts), the inner 13 lighting with a plume each as the frames say. Dimensions: RESEARCH.md §1-§5.
 
 import * as THREE from "three";
-import { EnginePlume, type ParamValues, type ThrusterPuff, type VehicleModel, type VehicleOptions } from "@hoverslam/viewer";
+import { EnginePlume, type ParamValues, type ThrusterPuff, type VehicleModel, type VehicleOptions } from "@rud/viewer";
 import { ENGINES, FIN_HEIGHT, FIN_SPAN, FINS, LENGTH, PIN_AZIMUTHS, PIN_HEIGHT, PIN_REACH, RADIUS, RINGS } from "../sim/booster";
 import type { CatchFrame } from "../sim/catch";
 

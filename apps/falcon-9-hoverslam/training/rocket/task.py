@@ -1,4 +1,4 @@
-"""The landing as the shared trainer (hoverslam_rl) sees it: the environment's functions, the curriculum's dials, and
+"""The landing as the shared trainer (rud_rl) sees it: the environment's functions, the curriculum's dials, and
 the PPO settings and guards Falcon 9 pilots train with.
 
 The environment itself (rocket/env.py, with rocket/physics.py and rocket/params.py) is left as it is: the benchmark's
@@ -10,9 +10,9 @@ from typing import Any
 
 import jax
 import jax.numpy as jnp
-from hoverslam_rl.curriculum import Levels
-from hoverslam_rl.task import Guards, Task
-from hoverslam_rl.task import sample_params as _sample
+from rud_rl.curriculum import Levels
+from rud_rl.task import Guards, Task
+from rud_rl.task import sample_params as _sample
 
 from rocket import env as E
 from rocket.params import INDEX, INTEGERS
@@ -74,7 +74,7 @@ def update_dials(
 
 @dataclass(frozen=True)
 class Dials:
-    """Falcon 9's curriculum (hoverslam_rl.curriculum.Curriculum): a dial per group of the world (env.CURRICULUM), each
+    """Falcon 9's curriculum (rud_rl.curriculum.Curriculum): a dial per group of the world (env.CURRICULUM), each
     judged on its own probes (update_dials), with previews and whole-range draws (env.curriculum_levels); or, with the
     `dials` setting at 0, one dial for all of it, up when enough of every attempt lands, down when landings fall well
     short. Reads the agent settings dials, curriculum_threshold and curriculum_step."""

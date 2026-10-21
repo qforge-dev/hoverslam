@@ -11,10 +11,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from hoverslam_rl import bench, ppo
-from hoverslam_rl.curriculum import Levels
-from hoverslam_rl.recorder import Recorder, policy_blob
-from hoverslam_rl.task import (
+from rud_rl import bench, ppo
+from rud_rl.curriculum import Levels
+from rud_rl.recorder import Recorder, policy_blob
+from rud_rl.task import (
     Guards,
     Mix,
     Task,
@@ -201,6 +201,35 @@ def test_a_task_may_skip_non_finite_updates_instead_of_cleaning_its_inputs():
     assert all(jax.tree.leaves(jax.tree.map(lambda a, b: bool(jnp.all(a == b)), new.params, ts.params)))  # skipped
 
 
+def test_training_states_saved_before_the_rename_still_load(tmp_path: Path, monkeypatch):
+    import sys
+
+    import rud_rl
+    from rud_rl import loop
+
+    cfg = ppo.Config(num_envs=4, rollout=2, hidden=4)
+    ts = ppo.init_state(jax.random.PRNGKey(0), cfg, TABLE, TOY)
+    # Saved as the package was called before (hoverslam_rl): its classes pickled under that module name.
+    monkeypatch.setitem(sys.modules, "hoverslam_rl", rud_rl)
+    monkeypatch.setitem(sys.modules, "hoverslam_rl.ppo", ppo)
+    for cls in (ppo.TrainState, ppo.Normalizer):
+        monkeypatch.setattr(cls, "__module__", "hoverslam_rl.ppo")
+    loop.save_state(tmp_path / "state.pkl", ts, loop.Progress(iteration=3))
+    assert b"hoverslam_rl.ppo" in (tmp_path / "state.pkl").read_bytes()
+    monkeypatch.undo()
+    loaded, progress = loop.load_state(tmp_path / "state.pkl")
+    assert isinstance(loaded, ppo.TrainState) and progress.iteration == 3
+    assert np.allclose(loaded.params["actor"][0]["w"], ts.params["actor"][0]["w"])
+
+
+def test_the_physics_fingerprint_reads_the_packages_by_their_former_names(tmp_path: Path):
+    before, after = tmp_path / "before.py", tmp_path / "after.py"
+    before.write_text("from hoverslam_world import atmosphere\nfrom hoverslam_rl.task import Task\n")
+    after.write_text("from rud_world import atmosphere\nfrom rud_rl.task import Task\n")
+    suite = bench.Suite(np.zeros((1, 1), np.float32), ())
+    assert bench.fingerprints("v1", suite, [before]) == bench.fingerprints("v1", suite, [after])
+
+
 def test_wilson_and_the_headline_interval():
     lo, hi = bench.wilson(50, 100)
     assert lo < 0.5 < hi and math.isclose(lo + hi, 1.0, abs_tol=1e-9)
@@ -257,7 +286,7 @@ def test_sliders_move_their_own_parameters():
 
 
 def test_sliders_move_as_a_band_none_far_ahead_of_the_slowest():
-    from hoverslam_rl.ppo import CURRICULUM_BAND, keep_in_band
+    from rud_rl.ppo import CURRICULUM_BAND, keep_in_band
 
     difficulty, peak = keep_in_band(jnp.array([0.17, 1.0, 0.6, 1.0, 0.3]), jnp.array([0.17, 1.0, 0.6, 1.0, 0.3]))
     assert np.allclose(difficulty, [0.17, 0.17 + CURRICULUM_BAND, 0.17 + CURRICULUM_BAND, 0.17 + CURRICULUM_BAND, 0.3])
@@ -268,7 +297,7 @@ def test_sliders_move_as_a_band_none_far_ahead_of_the_slowest():
 
 
 def test_a_slider_never_falls_below_most_of_its_peak():
-    from hoverslam_rl.ppo import CURRICULUM_FLOOR
+    from rud_rl.ppo import CURRICULUM_FLOOR
 
     cfg = ppo.Config(num_envs=64, rollout=32, hidden=32, curriculum_evidence=16)
     iteration = ppo.make_iteration(cfg, jnp.array([[2.0, 2.0, 2.0]]), TOY)  # always far off: probes mostly fail
@@ -298,7 +327,7 @@ def test_a_poisoned_environment_cannot_put_nan_into_the_network():
 
 
 def test_the_exploration_noise_stays_between_its_bounds():
-    from hoverslam_rl.ppo import LOG_STD_RANGE
+    from rud_rl.ppo import LOG_STD_RANGE
 
     cfg = ppo.Config(num_envs=16, rollout=8, hidden=8)
     iteration = ppo.make_iteration(cfg, TABLE, TOY)

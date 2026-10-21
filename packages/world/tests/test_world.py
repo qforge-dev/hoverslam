@@ -7,9 +7,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from hoverslam_world import aerodynamics as aero
-from hoverslam_world import atmosphere
-from hoverslam_world.rotation import axis_angle, quat_mul, quat_to_mat, tilt_of
+from rud_world import aerodynamics as aero
+from rud_world import atmosphere
+from rud_world.rotation import axis_angle, quat_mul, quat_to_mat, tilt_of
 
 AIR = {
     "air_density": 1.2, "scale_height": 8500.0, "wind_speed": 6.0, "wind_shear": 0.14,

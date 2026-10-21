@@ -3,7 +3,7 @@
 // and the waves' phases come from every frame.
 
 import * as THREE from "three";
-import type { Environment, LandingSite, ParamValues, Particles, Surface } from "@hoverslam/viewer";
+import type { Environment, LandingSite, ParamValues, Particles, Surface } from "@rud/viewer";
 import { SHIP_LENGTH_FACTOR, type DroneshipFrame } from "../sim/droneship";
 
 function deckTexture(): THREE.CanvasTexture {

@@ -13,7 +13,7 @@ import jax
 import jax.numpy as jnp
 
 if TYPE_CHECKING:
-    from hoverslam_rl.task import Task
+    from rud_rl.task import Task
 
 # Sliders never fall below this share of the highest level they reached: a bad stretch slows the curriculum instead
 # of sending the pilot back to the start, where it would unlearn what it had mastered.

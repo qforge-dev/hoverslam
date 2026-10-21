@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mulberry32, ParamTable, quatToMat, StandardRandom, type ParamSpec, type Quat, type Vec3 } from "@hoverslam/sim";
+import { mulberry32, ParamTable, quatToMat, StandardRandom, type ParamSpec, type Quat, type Vec3 } from "@rud/sim";
 import {
   comHeightOf, CONTROL_DT, DECK_HEIGHT, DroneshipSimulator, FOOT_DROP, LEG_SPAN, type DroneshipState, type Placement,
 } from "../src/sim/droneship";

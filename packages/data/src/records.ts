@@ -1,7 +1,7 @@
 // The shapes of what training writes for the viewer: a run's index.json (training/rocket/exam.py Recorder,
 // packed for the web by the app's site build) and the runs listing.
 
-import type { TensorLayout } from "@hoverslam/sim";
+import type { TensorLayout } from "@rud/sim";
 
 /** Exam statistics of one scenario at one checkpoint, e.g. landing_rate, miss_distance, rate_crashed. */
 export type ScenarioStats = Readonly<Record<string, number>>;

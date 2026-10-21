@@ -1,5 +1,5 @@
 {
-  "name": "@hoverslam/falcon-9-hoverslam",
+  "name": "@rud/falcon-9-hoverslam",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,9 +10,9 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@hoverslam/sim": "workspace:*",
-    "@hoverslam/data": "workspace:*",
-    "@hoverslam/viewer": "workspace:*",
+    "@rud/sim": "workspace:*",
+    "@rud/data": "workspace:*",
+    "@rud/viewer": "workspace:*",
     "three": "0.170.0"
   },
   "devDependencies": {

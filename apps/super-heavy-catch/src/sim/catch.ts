@@ -13,7 +13,7 @@ import {
   Aerodynamics, add, advanceWeather, airDensity, clamp, col, cross, FLYING, mtv, mul, mv, norm, quatMul, quatToMat, rad, speedOfSound,
   StandardRandom, startAir, startMicroburst, sub, windAt,
   type CoreFrame, type Quat, type Random, type Simulator, type Vec2, type Vec3, type WeatherState,
-} from "@hoverslam/sim";
+} from "@rud/sim";
 import {
   comHeight, ENGINES, engineFlow, engineThrust, FIN_HEIGHT, FIN_SPAN, FINS, inertia, LENGTH, PIN_AZIMUTHS, PIN_HEIGHT, PIN_REACH, puddles,
   RADIUS, RINGS, SEA_LEVEL_PRESSURE, sloshMode,

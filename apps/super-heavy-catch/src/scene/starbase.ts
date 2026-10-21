@@ -4,7 +4,7 @@
 // (pad.ts). The site is land only: no sea is simulated or drawn.
 
 import * as THREE from "three";
-import type { Environment, LandingSite, ParamValues, Particles, Surface } from "@hoverslam/viewer";
+import type { Environment, LandingSite, ParamValues, Particles, Surface } from "@rud/viewer";
 import type { CatchFrame } from "../sim/catch";
 import { PAD_1, Tower } from "../sim/tower";
 import { Mechazilla, towerMaterials } from "./mechazilla";

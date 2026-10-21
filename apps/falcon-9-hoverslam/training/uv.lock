@@ -107,7 +107,7 @@ wheels = [
 ]
 
 [[package]]
-name = "hoverslam"
+name = "falcon-9-hoverslam"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

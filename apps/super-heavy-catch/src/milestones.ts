@@ -1,6 +1,6 @@
 // What counts as progress for a booster learning to be caught by the tower, found from the exam statistics.
 
-import type { ExamRecord, MilestoneBook, MilestoneKind, MilestoneRule } from "@hoverslam/data";
+import type { ExamRecord, MilestoneBook, MilestoneKind, MilestoneRule } from "@rud/data";
 
 export const MILESTONE_KINDS: Readonly<Record<string, MilestoneKind>> = {
   control: { label: "Control", color: "#c3a6dd" },

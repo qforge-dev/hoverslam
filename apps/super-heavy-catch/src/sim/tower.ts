@@ -7,7 +7,7 @@
 // World frame: origin at the foot of the tower's centre, x east, y north, z up. The tower's own frame turns that
 // so u points from the tower to the launch mount (the way the arms reach) and v across the arms.
 
-import { clamp, rad, type Vec2, type Vec3 } from "@hoverslam/sim";
+import { clamp, rad, type Vec2, type Vec3 } from "@rud/sim";
 import { LENGTH, PIN_HEIGHT, RADIUS } from "./booster";
 
 export interface TowerGeometry {

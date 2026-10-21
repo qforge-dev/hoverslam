@@ -1,6 +1,6 @@
 // The Super Heavy tower catch, as a Mission for the shared viewer: what it simulates, draws, calls out and measures.
 
-import { stormLook, type Mission, type ParamValues, type WorldLook } from "@hoverslam/viewer";
+import { stormLook, type Mission, type ParamValues, type WorldLook } from "@rud/viewer";
 import { MILESTONE_KINDS, catchMilestones } from "./milestones";
 import { StarbaseSite } from "./scene/starbase";
 import { SuperHeavyModel } from "./scene/superheavy";

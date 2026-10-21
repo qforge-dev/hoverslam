@@ -1,6 +1,6 @@
 """The benchmark: the fixed final check every trained catch pilot takes before it is called the best.
 
-About 41,000 attempts per pilot, always the same ones (fixed worlds, fixed seeds), in four parts (hoverslam_rl.bench):
+About 41,000 attempts per pilot, always the same ones (fixed worlds, fixed seeds), in four parts (rud_rl.bench):
 
     realistic   4,000  worlds drawn around the real catches (Flights 5, 7, 8): a sea breeze, real start conditions,
                        realistic sensor noise and engine faults; the headline "would it catch a real booster"
@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from hoverslam_rl import bench, ppo
+from rud_rl import bench, ppo
 
 from catch import env as E
 from catch import exam, physics

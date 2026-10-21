@@ -2,7 +2,7 @@
 // A full run (local) has one flights file and one model per exam; a packed run (the published page) has
 // one compact file per scenario and only the best model.
 
-import { CORE_FIELDS, type CoreFrame } from "@hoverslam/sim";
+import { CORE_FIELDS, type CoreFrame } from "@rud/sim";
 import type { ExamRecord, PackedRecordings, RunIndex, RunListing, ScenarioRecord } from "./records";
 
 /** One exam's recorded attempts. */

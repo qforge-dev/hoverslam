@@ -1,11 +1,11 @@
 // The composition root: builds every service once and hands them to the viewer with the droneship mission.
 
-import "@hoverslam/viewer/style.css";
-import { RunStore } from "@hoverslam/data";
-import { ParamTable, type ParamSpec } from "@hoverslam/sim";
+import "@rud/viewer/style.css";
+import { RunStore } from "@rud/data";
+import { ParamTable, type ParamSpec } from "@rud/sim";
 import {
   Announcer, CameraHelp, Effects, Environment, ExhaustEmitter, Hud, Keyboard, MissionViewer, Recorder, Sound, Stage, byId,
-} from "@hoverslam/viewer";
+} from "@rud/viewer";
 import { droneshipMission } from "./mission";
 import { DRONESHIP_PARAMS } from "./sim/params";
 

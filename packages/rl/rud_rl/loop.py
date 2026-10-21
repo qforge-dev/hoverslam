@@ -20,11 +20,11 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hoverslam_rl import ppo
-from hoverslam_rl.recorder import Recorder
-from hoverslam_rl.task import Task
+from rud_rl import ppo
+from rud_rl.recorder import Recorder
+from rud_rl.task import Task
 
-log = logging.getLogger("hoverslam")
+log = logging.getLogger("rud")
 
 
 class Exam(Protocol):
@@ -87,8 +87,18 @@ def save_state(path: Path, ts: ppo.TrainState, progress: Progress) -> None:
     path.write_bytes(pickle.dumps({"state": jax.device_get(ts), "progress": progress.__dict__}))
 
 
+class _Renamed(pickle.Unpickler):
+    """Reads a training state saved before the shared packages were renamed (hoverslam_* -> rud_*)."""
+
+    def find_class(self, module: str, name: str):
+        for former, now in (("hoverslam_rl", "rud_rl"), ("hoverslam_world", "rud_world")):
+            if module == former or module.startswith(former + "."):
+                module = now + module[len(former) :]
+        return super().find_class(module, name)
+
+
 def load_state(path: Path) -> tuple[ppo.TrainState, Progress]:
-    blob = pickle.loads(path.read_bytes())
+    blob = _Renamed(io.BytesIO(path.read_bytes())).load()
     return jax.device_put(blob["state"]), Progress(**blob["progress"])
 
 
@@ -108,7 +118,7 @@ class _Loose(pickle.Unpickler):
     """Reads a saved training state from older code: the project's own classes become plain tuples."""
 
     def find_class(self, module: str, name: str):
-        return _Fields if module.startswith(("rocket", "catch", "hoverslam_rl")) else super().find_class(module, name)
+        return _Fields if module.startswith(("rocket", "catch", "rud_rl", "hoverslam_rl")) else super().find_class(module, name)
 
 
 class _Fields(tuple):

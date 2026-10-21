@@ -3,7 +3,7 @@
 // of the plan needs is there from the start: a pilot is trained against this table, and adding a parameter
 // afterwards would mean training from scratch.
 
-import { ParamTable, type ParamSpec, type Params } from "@hoverslam/sim";
+import { ParamTable, type ParamSpec, type Params } from "@rud/sim";
 import specs from "../../public/params.json";
 
 export const CATCH_SPECS: readonly ParamSpec[] = specs as ParamSpec[];

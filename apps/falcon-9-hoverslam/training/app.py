@@ -10,7 +10,7 @@
 Each agent's exam flights land in the `rocket-flights` volume as NAME-AGENT; fetch them for the
 viewer with `bun run fetch NAME-AGENT` (in apps/falcon-9-hoverslam).
 
-The shared training code (packages/rl, the `hoverslam_rl` package) travels in the image beside this project.
+The shared training code (packages/rl, the `rud_rl` package) travels in the image beside this project.
 """
 
 import asyncio
@@ -23,7 +23,7 @@ from labqoat import Artifact, Checkpoint, Resources, RunContext, compute
 
 # Where the shared code is (packages/rl: training; packages/world: world physics): in the image, and in this checkout.
 _PACKAGES = Path(__file__).resolve().parents[3] / "packages"
-_SHARED = ("/opt/hoverslam", str(_PACKAGES / "rl"), str(_PACKAGES / "world"))
+_SHARED = ("/opt/rud", str(_PACKAGES / "rl"), str(_PACKAGES / "world"))
 for _path in _SHARED:
     if Path(_path).is_dir() and _path not in sys.path:
         sys.path.insert(0, _path)
@@ -31,8 +31,8 @@ for _path in _SHARED:
 image = (
     compute.Image.debian_slim(python_version="3.13")
     .uv_sync(".")
-    .add_local_dir("../../../packages/rl/hoverslam_rl", "/opt/hoverslam/hoverslam_rl", ignore=("__pycache__",))
-    .add_local_dir("../../../packages/world/hoverslam_world", "/opt/hoverslam/hoverslam_world", ignore=("__pycache__",))
+    .add_local_dir("../../../packages/rl/rud_rl", "/opt/rud/rud_rl", ignore=("__pycache__",))
+    .add_local_dir("../../../packages/world/rud_world", "/opt/rud/rud_world", ignore=("__pycache__",))
 )
 app = compute.App("labqoat-rl-rocket", image=image)
 flights = compute.Volume("rocket-flights")
@@ -148,7 +148,7 @@ def train(
     import math
 
     import jax
-    from hoverslam_rl.recorder import Recorder
+    from rud_rl.recorder import Recorder
 
     from rocket import train as trainer
 

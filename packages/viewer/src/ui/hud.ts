@@ -1,6 +1,6 @@
 // The flight telemetry along the bottom, and the model's own confidence on the right.
 
-import type { CoreFrame } from "@hoverslam/sim";
+import type { CoreFrame } from "@rud/sim";
 import { byId } from "../dom";
 
 /** The mission's reading of a frame for the telemetry. */

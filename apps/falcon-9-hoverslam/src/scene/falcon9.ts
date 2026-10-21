@@ -3,7 +3,7 @@
 // one gimbals), titanium grid fins, carbon-fibre landing legs with their struts, and the engine plume.
 
 import * as THREE from "three";
-import { EnginePlume, type ParamValues, type ThrusterPuff, type VehicleModel, type VehicleOptions } from "@hoverslam/viewer";
+import { EnginePlume, type ParamValues, type ThrusterPuff, type VehicleModel, type VehicleOptions } from "@rud/viewer";
 import { FOOT_DROP, LEG_SPAN, LENGTH, RADIUS, type DroneshipFrame } from "../sim/droneship";
 
 const STAGE = 41.2; // the white first-stage tank, engine plane to the interstage

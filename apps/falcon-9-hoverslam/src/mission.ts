@@ -1,7 +1,7 @@
 // The Falcon 9 droneship landing, as a Mission for the shared viewer: what it simulates, draws, calls out
 // and measures.
 
-import { stormLook, type Mission, type ParamValues, type WaveTrainSpec, type WorldLook } from "@hoverslam/viewer";
+import { stormLook, type Mission, type ParamValues, type WaveTrainSpec, type WorldLook } from "@rud/viewer";
 import { MILESTONE_KINDS, droneshipMilestones } from "./milestones";
 import { DroneshipSite } from "./scene/droneship";
 import { Falcon9Model } from "./scene/falcon9";

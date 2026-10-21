@@ -1,6 +1,6 @@
 // How the droneship mission's parameters read in the test-mode world controls.
 
-import type { ControlsVocabulary, WordScale } from "@hoverslam/viewer";
+import type { ControlsVocabulary, WordScale } from "@rud/viewer";
 
 const BEAUFORT: WordScale = [[0.5, "Calm"], [1.6, "Light air"], [3.4, "Light breeze"], [5.5, "Gentle breeze"], [8, "Moderate breeze"], [10.8, "Fresh breeze"], [13.9, "Strong breeze"], [17.2, "Near gale"], [20.8, "Gale"], [24.5, "Strong gale"], [28.5, "Storm"], [Infinity, "Violent storm"]];
 const SEA_STATE: WordScale = [[0.05, "Glassy"], [0.1, "Rippled"], [0.5, "Smooth"], [1.25, "Slight"], [2.5, "Moderate"], [4, "Rough"], [6, "Very rough"], [9, "High"], [Infinity, "Phenomenal"]];

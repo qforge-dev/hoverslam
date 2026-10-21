@@ -1,6 +1,6 @@
-# hoverslam_world
+# rud_world
 
-The world physics every Hoverslam mission's Python training twin shares, as `packages/sim` is for the TypeScript
+The world physics every mission's Python training twin shares, as `packages/sim` is for the TypeScript
 simulators: rotations, the atmosphere, the wind and its gusts, and the air loads of a slender booster and its grid
 fins. Each function is a line-by-line port of its TypeScript counterpart in `packages/sim/src` (named beside it), so
 each mission's parity test, which flies its TypeScript simulator against its JAX twin in float64, checks these too.

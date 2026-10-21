@@ -1,5 +1,5 @@
 {
-  "name": "hoverslam",
+  "name": "rud",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -7,8 +7,8 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "bun run --filter @hoverslam/falcon-9-hoverslam dev",
-    "build": "bun run --filter @hoverslam/falcon-9-hoverslam build",
+    "dev": "bun run --filter @rud/falcon-9-hoverslam dev",
+    "build": "bun run --filter @rud/falcon-9-hoverslam build",
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test"
   },

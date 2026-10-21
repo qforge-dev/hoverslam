@@ -10,8 +10,8 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import numpy as np
-from hoverslam_rl import ppo
-from hoverslam_rl.recorder import Recorder
+from rud_rl import ppo
+from rud_rl.recorder import Recorder
 
 from rocket import env as E
 from rocket import physics
@@ -317,7 +317,7 @@ def headline(stats: dict[str, dict[str, float]], worlds: dict[str, dict[str, flo
 
 
 class LandingExam:
-    """The exam as the shared training loop (hoverslam_rl.loop) runs it."""
+    """The exam as the shared training loop (rud_rl.loop) runs it."""
 
     def make(self, population: bool = False):
         return make_exam(population)

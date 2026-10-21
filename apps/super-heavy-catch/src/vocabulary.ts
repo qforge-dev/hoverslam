@@ -1,6 +1,6 @@
 // How the catch mission's parameters read in the test-mode world controls.
 
-import type { ControlsVocabulary, WordScale } from "@hoverslam/viewer";
+import type { ControlsVocabulary, WordScale } from "@rud/viewer";
 
 const BEAUFORT: WordScale = [[0.5, "Calm"], [1.6, "Light air"], [3.4, "Light breeze"], [5.5, "Gentle breeze"], [8, "Moderate breeze"], [10.8, "Fresh breeze"], [13.9, "Strong breeze"], [17.2, "Near gale"], [Infinity, "Gale"]];
 const COMPASS = ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"];

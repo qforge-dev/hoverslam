@@ -7,8 +7,8 @@ import * as THREE from "three";
 import {
   findMilestones, formatCount, formatDuration, formatSteps, LANDING, practiceFlights,
   type Flight, type Milestone, type Run, type RunStore, type SuccessWords,
-} from "@hoverslam/data";
-import { Policy, type CoreFrame, type Params, type ParamTable } from "@hoverslam/sim";
+} from "@rud/data";
+import { Policy, type CoreFrame, type Params, type ParamTable } from "@rud/sim";
 import type { Sound, Volume } from "./audio";
 import { PartBatches } from "./batch";
 import { CAMERA_KEYS, CameraDirector, type CameraMode, type CameraSubject } from "./cameras";

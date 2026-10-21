@@ -1,10 +1,10 @@
 // The composition root: builds every service once and hands them to the viewer with the catch mission.
 
-import "@hoverslam/viewer/style.css";
-import { RunStore } from "@hoverslam/data";
+import "@rud/viewer/style.css";
+import { RunStore } from "@rud/data";
 import {
   Announcer, CameraHelp, Effects, Environment, ExhaustEmitter, Hud, Keyboard, MissionViewer, Recorder, Sound, Stage, byId,
-} from "@hoverslam/viewer";
+} from "@rud/viewer";
 import { catchMission } from "./mission";
 import { CATCH_TABLE } from "./sim/params";
 

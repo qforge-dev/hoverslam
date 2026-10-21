@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 import optax
 
-from hoverslam_rl.curriculum import (  # noqa: F401 (the curriculum's constants, re-exported)
+from rud_rl.curriculum import (  # noqa: F401 (the curriculum's constants, re-exported)
     CURRICULUM_BAND,
     CURRICULUM_EVIDENCE,
     CURRICULUM_FLOOR,
@@ -19,7 +19,7 @@ from hoverslam_rl.curriculum import (  # noqa: F401 (the curriculum's constants,
     Mix,
     keep_in_band,
 )
-from hoverslam_rl.task import Guards, Task, step_autoreset
+from rud_rl.task import Guards, Task, step_autoreset
 
 Params = dict[str, Any]
 

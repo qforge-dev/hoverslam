@@ -3,7 +3,7 @@
 // way an attempt ends.
 
 import { describe, expect, test } from "bun:test";
-import { col, norm, quatToMat, rad } from "@hoverslam/sim";
+import { col, norm, quatToMat, rad } from "@rud/sim";
 import {
   dryComHeight, dryParts, ENGINE_EXIT_AREA, ENGINE_HEIGHT, ENGINES, engineFlow, engineThrust, FIN_HEIGHT, FIN_MASS, FIN_SPAN, FINS, inertia, LENGTH,
   puddles, RADIUS, RINGS, sloshMode, TANK_RADIUS,

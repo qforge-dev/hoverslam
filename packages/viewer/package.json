@@ -1,5 +1,5 @@
 {
-  "name": "@hoverslam/viewer",
+  "name": "@rud/viewer",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@hoverslam/sim": "workspace:*",
-    "@hoverslam/data": "workspace:*",
+    "@rud/sim": "workspace:*",
+    "@rud/data": "workspace:*",
     "three": "0.170.0"
   },
   "devDependencies": {
