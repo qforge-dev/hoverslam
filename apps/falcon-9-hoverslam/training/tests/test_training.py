@@ -260,3 +260,18 @@ def test_exploration_noise_stays_within_half_the_action_range():
         ts, metrics = iteration(ts, hyper, jnp.float32(0.0), jnp.bool_(True))
     assert float(np.max(metrics["action_std"])) <= np.exp(ppo.LOG_STD_RANGE[1]) + 1e-5
     assert np.all(np.asarray(ppo.log_std_of(jax.tree.map(lambda x: x[0], ts.params))) <= ppo.LOG_STD_RANGE[1] + 1e-6)
+
+
+def test_exploration_noise_at_its_cap_can_come_back_down():
+    """The bound is a projection, so the loss still has a gradient at the cap: noise there can shrink again."""
+    cfg = ppo.Config(num_envs=16, rollout=4, minibatches=2, hidden=8)
+    table = jnp.asarray(columns())
+    iteration = ppo.make_iteration(cfg, table)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table))(jax.random.split(jax.random.PRNGKey(0), 1))
+    ts = ts._replace(params={**ts.params, "log_std": jnp.full_like(ts.params["log_std"], 0.0)})  # past the cap
+    hyper = ppo.hyper_stack([{"entropy": -10.0, "learning_rate": 1e-2}])  # a strong pull towards less noise
+    for _ in range(3):
+        ts, _ = iteration(ts, hyper, jnp.float32(0.0), jnp.bool_(True))
+    log_std = np.asarray(ts.params["log_std"][0])
+    assert np.all(log_std >= ppo.LOG_STD_RANGE[0] - 1e-6)
+    assert np.all(log_std < ppo.LOG_STD_RANGE[1] - 1e-5)  # below the cap (small steps: the optimizer ramps up)

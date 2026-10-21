@@ -4,7 +4,7 @@ The critic has two heads: the usual value, and the model's own estimate of the c
 that this attempt ends in a landing ("confidence"), which the viewer shows live.
 """
 
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import jax
 import jax.numpy as jnp
@@ -104,6 +104,9 @@ def policy_mean(params: Params, obs: jax.Array) -> jax.Array:
 # an action the reward barely depends on let the entropy bonus grow its noise without limit: scratch6 reached a mean
 # std of 1e8, the pilot learned to fly on saturated random actions, and its noise-free exams collapsed (74% to 2%).
 # Below, too little noise lets an update's probability ratios overflow (a Super Heavy pilot's NaN; packages/rl).
+# The bound is a projection after each update, not a clip inside the loss: a clip has no gradient, so a noise the
+# entropy bonus had pushed to the cap could never come down again. cont7s's best had six of its ten actions (the
+# gimbal and the fins among them) stuck at 0.5 for good, and continued training only declined from there.
 LOG_STD_RANGE = (-3.0, -0.69)
 
 
@@ -300,14 +303,14 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
     def loss_fn(params, batch, entropy_coef):
         tr, adv, ret, s_target = batch
         mean = policy_mean(params, tr.obs)
-        logp = log_prob(mean, log_std_of(params), tr.action)
+        logp = log_prob(mean, params["log_std"], tr.action)
         ratio = jnp.exp(logp - tr.logp)
         adv_n = (adv - adv.mean()) / (adv.std() + 1e-8)
         policy_loss = -jnp.minimum(ratio * adv_n, jnp.clip(ratio, 1 - cfg.clip, 1 + cfg.clip) * adv_n).mean()
         value, s_logit = critic(params, tr.obs)
         value_loss = 0.5 * ((value - ret) ** 2).mean()
         success_loss = optax.sigmoid_binary_cross_entropy(s_logit, s_target).mean()
-        entropy = jnp.sum(log_std_of(params) + 0.5 * jnp.log(2 * jnp.pi * jnp.e))
+        entropy = jnp.sum(params["log_std"] + 0.5 * jnp.log(2 * jnp.pi * jnp.e))
         total = policy_loss + cfg.value_coef * value_loss + cfg.success_coef * success_loss - entropy_coef * entropy
         return total, (
             policy_loss,
@@ -354,7 +357,9 @@ def make_iteration(cfg: Config, table: jax.Array, focus: E.Focus | None = None):
                 # Never apply a non-finite step: skip it, keeping the network as it was.
                 finite = jnp.all(jnp.array([jnp.all(jnp.isfinite(u)) for u in jax.tree.leaves(updates)]))
                 updates = jax.tree.map(lambda u: jnp.where(finite, u, 0.0), updates)
-                return (optax.apply_updates(params, updates), opt_state), aux
+                params = cast(Params, optax.apply_updates(params, updates))
+                params = {**params, "log_std": log_std_of(params)}  # projected back into its range
+                return (params, opt_state), aux
 
             return jax.lax.scan(minibatch, (params, opt_state), perm)
 
