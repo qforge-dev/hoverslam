@@ -43,6 +43,7 @@ class Hyper(NamedTuple):
     full_missions: jax.Array  # up to this share of attempts fly the whole real mission (Mix.full; 0: none)
     max_noise: jax.Array  # the exploration noise's ceiling (action standard deviation), at most LOG_STD_RANGE's
     epochs: jax.Array  # passes over each batch, at most Config.epochs: fewer move the policy less per batch
+    bounds: jax.Array  # weight of the cost on the policy's mean action beyond the +-1 the actuators take
 
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
@@ -83,6 +84,7 @@ HYPER_DEFAULTS = {
     "full_missions": DEFAULT_MIX.full,
     "max_noise": math.exp(LOG_STD_RANGE[1]),
     "epochs": float(Config().epochs),
+    "bounds": 0.0,
 }
 
 
@@ -276,7 +278,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         _, (adv, success_target) = jax.lax.scan(back, init, tr, reverse=True)
         return adv, adv + tr.value, jnp.clip(success_target, 0.0, 1.0)
 
-    def loss_fn(params, batch, entropy_coef):
+    def loss_fn(params, batch, entropy_coef, bounds_coef):
         tr, adv, ret, s_target = batch
         mean = policy_mean(params, tr.obs)
         log_std = log_std_of(params)
@@ -288,8 +290,14 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         value_loss = 0.5 * ((value - ret) ** 2).mean()
         success_loss = optax.sigmoid_binary_cross_entropy(s_logit, s_target).mean()
         entropy = jnp.sum(log_std + 0.5 * jnp.log(2 * jnp.pi * jnp.e))
-        total = policy_loss + cfg.value_coef * value_loss + cfg.success_coef * success_loss - entropy_coef * entropy
-        return total, (policy_loss, value_loss, success_loss, entropy, jnp.abs(ratio - 1).mean())
+        # Actions are clipped to +-1. A mean beyond that makes every noisy sample the same clipped command, so the
+        # attempts say nothing about it: it drifts on unchecked, and the steering it stands for is lost (Super Heavy
+        # pilots' grid-fin means wandered to +-9 and the pilots unlearned their sideways control). Cost it back in.
+        beyond = jnp.maximum(jnp.abs(mean) - 1.0, 0.0)
+        bounds = jnp.sum(beyond**2, axis=-1).mean()
+        total = policy_loss + cfg.value_coef * value_loss + cfg.success_coef * success_loss - entropy_coef * entropy + bounds_coef * bounds
+        saturated = (beyond > 0).mean()
+        return total, (policy_loss, value_loss, success_loss, entropy, jnp.abs(ratio - 1).mean(), saturated)
 
     def iteration(ts: TrainState, hyper: Hyper, progress: jax.Array):
         """One rollout and update; `progress` (0..1) is how far through its budget the run is."""
@@ -311,7 +319,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
                 params, opt_state = carry
                 before = (params, opt_state)
                 mb = jax.tree.map(lambda x: x[idx], flat)
-                grads, aux = jax.grad(loss_fn, has_aux=True)(params, mb, hyper.entropy)
+                grads, aux = jax.grad(loss_fn, has_aux=True)(params, mb, hyper.entropy, hyper.bounds)
                 updates, opt_state = optimizer.update(grads, opt_state, params)
                 # Ramp the step size up over the first updates: a fresh Adam state takes full-size steps at once,
                 # which knocks a trained network (a continued model) off its peak.
@@ -330,7 +338,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         key, k_epochs = jax.random.split(ts.key)
         passes = (jax.random.split(k_epochs, cfg.epochs), jnp.arange(cfg.epochs, dtype=jnp.float32))
         (params, opt_state), aux = jax.lax.scan(epoch, (ts.params, ts.opt_state), passes)
-        policy_loss, value_loss, success_loss, entropy, ratio_dev = jax.tree.map(jnp.mean, aux)
+        policy_loss, value_loss, success_loss, entropy, ratio_dev, saturated = jax.tree.map(jnp.mean, aux)
 
         finished = done.sum()
         succeeded = success.sum()
@@ -377,6 +385,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
             "success_loss": success_loss,
             "entropy": entropy,
             "ratio_deviation": ratio_dev,
+            "saturated": saturated,
             "action_std": jnp.exp(log_std_of(params)).mean(),
             "learning_rate": hyper.learning_rate * schedule,
             "outcomes": outcomes,

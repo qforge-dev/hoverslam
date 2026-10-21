@@ -262,3 +262,20 @@ def test_full_missions_come_in_as_the_pilot_learns():
     # A run may set its own share (Hyper.full_missions), none at all included.
     assert float(Mix().full_share(jnp.ones(5), 0.03)) == pytest.approx(0.03)
     assert float(Mix().full_share(jnp.ones(5), jnp.float32(0.0))) == 0
+
+
+def test_a_bounds_cost_pulls_the_mean_action_back_inside_the_actuators_range():
+    cfg = ppo.Config(num_envs=16, rollout=8, hidden=8)
+    iteration = ppo.make_iteration(cfg, TABLE, TOY)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, TABLE, TOY))(jax.random.split(jax.random.PRNGKey(0), 1))
+    last = ts.params["actor"][-1]
+    pushed = {**ts.params, "actor": [*ts.params["actor"][:-1], {"w": last["w"], "b": last["b"] + 5.0}]}  # means far beyond +1
+    ts = ts._replace(params=pushed)
+    free = held = ts
+    m_held = {}
+    for _ in range(20):
+        free, _ = iteration(free, ppo.hyper_stack([{}]), jnp.float32(0))
+        held, m_held = iteration(held, ppo.hyper_stack([{"bounds": 1.0}]), jnp.float32(0))
+    # (Still within the optimizer's warm-up, so small steps: compare which way the output layer moved.)
+    assert float(held.params["actor"][-1]["b"].mean()) < float(free.params["actor"][-1]["b"].mean()) - 1e-3
+    assert float(m_held["saturated"][0]) > 0  # the share of saturated means is reported

@@ -66,6 +66,11 @@ SCRATCH: dict[str, tuple[dict[str, float], int]] = {
     # `steady` unlearned all the same (catch23, 20 minutes in), while every update moved the policy a lot (probability
     # ratios 10% off on average, each batch flown four times over). `short` passes over each batch twice.
     "short": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "epochs": 2.0}, 256),
+    # `short` unlearned too (36 minutes in). What every pilot shares: its grid-fin means sit beyond the +-1 the fins
+    # take for most of the flight (up to +-9), where noisy attempts carry no lesson about them, and more so as it
+    # unlearns. `bounded` and `hard` cost the policy's mean back inside, a little or firmly.
+    "bounded": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "bounds": 0.1}, 256),
+    "hard": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "bounds": 1.0}, 256),
 }
 
 
