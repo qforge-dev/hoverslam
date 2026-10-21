@@ -60,6 +60,8 @@ SCRATCH: dict[str, tuple[dict[str, float], int]] = {
     # then), and a dial per group of the world moving as a band.
     "simple": (_CURRICULUM | {"dials": 0.0}, 256),
     "dials": (_CURRICULUM | {"dials": 1.0}, 256),
+    # dials with its learning rate easing down to a tenth by the end: the 2-3 h runs plateau at a constant rate.
+    "dials-decay": (_CURRICULUM | {"dials": 1.0, "lr_decay": 0.1}, 256),
 }
 
 # Settings to continue the best model with, one per GPU.
@@ -530,6 +532,8 @@ WEAK_SPOTS: dict[str, list[float]] = {
     "wave_height": [2.5, 3.5],
 }
 GENTLE = {"learning_rate": 1e-4, "lr_decay": 0.1, "curriculum_threshold": 0.3, "curriculum_step": 0.01}
+# Wind alone: the benchmark's weakest factor for the realistic-envelope pilots (52% at 8.6 m/s, 38% at 11.4 m/s).
+WIND_SPOT: dict[str, list[float]] = {"wind_speed": [8.0, 12.0]}
 
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
@@ -542,11 +546,15 @@ async def continue_targeted(
     warm_exam: str = "exam_0002",
     share: float = 0.25,
     only: list[str] | None = None,
+    setting: str = "",
 ) -> dict[str, float]:
-    """Continue one pilot twice side by side, each on its own GPU: `plain` as before, `focus` with SHARE of its
-    practice attempts on WEAK_SPOTS. Benchmark both afterwards to see whether the targeted practice helped."""
+    """Continue one pilot side by side on one GPU each: `plain` as before, `focus` with SHARE of its practice
+    attempts on WEAK_SPOTS, `wind` with SHARE on WIND_SPOT. SETTING names a CONTINUE setting to continue with (it
+    should match the pilot's curriculum, e.g. simple-gentle for a simple pilot); GENTLE otherwise. Benchmark them
+    afterwards to see whether the targeted practice helped."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
-    variants = {"plain": ({}, 0.0), "focus": (WEAK_SPOTS, share)}
+    variants = {"plain": ({}, 0.0), "focus": (WEAK_SPOTS, share), "wind": (WIND_SPOT, share)}
+    agent = CONTINUE[setting] if setting else GENTLE
     labels = only or list(variants)
 
     async def one(i: int, label: str) -> Trained:
@@ -557,7 +565,7 @@ async def continue_targeted(
             train,
             name=f"{prefix}-{label}",
             minutes=minutes,
-            agents={label: GENTLE},
+            agents={label: agent},
             warm_run=warm_run,
             warm_exam=warm_exam,
             focus=focus,

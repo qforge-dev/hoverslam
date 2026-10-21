@@ -111,10 +111,10 @@ def test_presets_count_as_trained_only_inside_the_training_ranges():
 
 
 def test_the_weak_spots_lie_inside_the_training_ranges():
-    from app import GENTLE, WEAK_SPOTS
+    from app import GENTLE, WEAK_SPOTS, WIND_SPOT
 
     train = columns()
-    for name, (lo, hi) in WEAK_SPOTS.items():
+    for name, (lo, hi) in (WEAK_SPOTS | WIND_SPOT).items():
         assert train[INDEX[name], 1] <= lo <= hi <= train[INDEX[name], 2], name
     assert set(GENTLE) <= set(ppo.HYPER_DEFAULTS)
 

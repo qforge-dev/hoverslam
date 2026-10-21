@@ -10,7 +10,7 @@ def test_every_lineup_uses_known_settings():
 
 
 def test_the_scratch_lineup():
-    assert list(SCRATCH) == ["base", "decay", "big", "decay-seed2", "simple", "dials"]
+    assert list(SCRATCH) == ["base", "decay", "big", "decay-seed2", "simple", "dials", "dials-decay"]
     assert {label: hidden for label, (_, hidden) in SCRATCH.items()} == {
         "base": 256,
         "decay": 256,
@@ -18,7 +18,9 @@ def test_the_scratch_lineup():
         "decay-seed2": 256,
         "simple": 256,
         "dials": 256,
+        "dials-decay": 256,
     }
+    assert SCRATCH["dials-decay"][0] == SCRATCH["dials"][0] | {"lr_decay": 0.1}  # dials, easing down
     assert SCRATCH["decay"] == SCRATCH["decay-seed2"]  # the same pilot, another seed
     assert "lr_decay" not in SCRATCH["base"][0]
     for agent, _ in SCRATCH.values():
