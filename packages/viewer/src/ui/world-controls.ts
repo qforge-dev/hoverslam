@@ -131,7 +131,7 @@ export class WorldControls {
     if (this.table.some((p) => p.train)) {
       this.root.insertAdjacentHTML(
         "afterbegin",
-        `<div class="trained-legend"><span class="swatch"></span>the range it trained on<span class="beyond">yellow</span>a value it never trained on</div>`,
+        `<div class="trained-legend"><span class="swatch"></span>trained on<span class="swatch beyond"></span>never trained on: a test beyond its practice</div>`,
       );
     }
     this.wire();
@@ -146,12 +146,11 @@ export class WorldControls {
   private slider(p: ParamSpec): string {
     const [lo, hi] = sliderRange(p);
     const bipolar = lo < 0 && hi > 0 ? "bipolar" : "";
-    const input = `<input type="range" class="${bipolar}" min="${lo}" max="${hi}" step="${(hi - lo) / 400}" value="${this.value(p.name)}" data-param="${p.name}" />`;
-    if (!p.train) return input;
-    // The trained range as a bar under the track, which the browser's own track would hide.
+    // A trained range colours the track itself: green where the pilot practised, yellow beyond it.
     const at = (v: number) => Math.min(Math.max((v - lo) / (hi - lo), 0), 1);
-    const [t0 = lo, t1 = hi] = p.train;
-    return `<div class="slider-wrap" style="--t0:${at(t0).toFixed(4)};--t1:${at(t1).toFixed(4)}">${input}</div>`;
+    const [t0 = lo, t1 = hi] = p.train ?? [];
+    const zones = p.train ? ` style="--t0:${at(t0).toFixed(4)};--t1:${at(t1).toFixed(4)}"` : "";
+    return `<input type="range" class="${bipolar}${p.train ? " zoned" : ""}"${zones} min="${lo}" max="${hi}" step="${(hi - lo) / 400}" value="${this.value(p.name)}" data-param="${p.name}" />`;
   }
 
   /** Whether a value lies outside what training met (with a little slack for the slider's steps). */
@@ -256,7 +255,9 @@ export class WorldControls {
       el.title = beyond && p.train ? `Never trained: training met ${num(p.train[0] ?? p.lo)} to ${num(p.train[1] ?? p.hi)} ${p.unit}` : "";
     }
     for (const input of this.root.querySelectorAll<HTMLInputElement>("input[type=range]")) {
+      const p = this.byName.get(input.dataset.param ?? "");
       if (document.activeElement !== input) input.value = String(this.value(input.dataset.param ?? ""));
+      input.classList.toggle("beyond", !!p && this.untrained(p, this.value(p.name)));
     }
     for (const seg of this.root.querySelectorAll<HTMLElement>(".segmented[data-param]")) {
       const p = this.byName.get(seg.dataset.param ?? "");
