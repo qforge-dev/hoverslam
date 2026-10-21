@@ -773,10 +773,10 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     if (!spec) return;
     if (this.plan) {
       this.supercutView.add(spec.tally);
-      if (spec.name === this.success.outcome) {
-        this.supercutView.heroLanded(this.t);
-        byId("sc-next").classList.add("show");
-      }
+      if (spec.name === this.success.outcome) this.supercutView.heroLanded(this.t);
+      // The supercut has played to its end (the best model's landing, or the latest attempt where none
+      // landed yet): the page points onwards.
+      byId("sc-next").classList.add("show");
     }
     announcer.showBanner(spec.banner, spec.tone, this.plan && spec.name === this.success.outcome ? this.supercutView.heroDetail() : undefined);
     const where = this.model.group.getWorldPosition(new THREE.Vector3());
