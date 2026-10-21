@@ -12,8 +12,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from hoverslam_rl import bench, ppo
+from hoverslam_rl.curriculum import Levels
 from hoverslam_rl.recorder import Recorder, policy_blob
-from hoverslam_rl.task import Mix, Task, draw_levels, sample_params, step_autoreset
+from hoverslam_rl.task import (
+    Guards,
+    Mix,
+    Task,
+    draw_levels,
+    sample_params,
+    step_autoreset,
+)
 
 
 class Cart(NamedTuple):
@@ -59,7 +67,7 @@ def test_parameters_are_drawn_between_easy_and_the_range_with_whole_numbers_wher
 
 def test_an_ended_episode_restarts_and_reports_its_ending():
     env, _ = reset(jax.random.PRNGKey(0), jnp.array([0.0]))
-    out = step_autoreset(TOY, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), Mix(), jnp.float32(0))
+    out = step_autoreset(TOY, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), jnp.float32(0))
     assert int(out.outcome) == 1 and bool(out.done) and float(out.success) == 1 and int(out.tag) == 0
     assert int(out.env.outcome) == 0  # a fresh one
 
@@ -67,8 +75,55 @@ def test_an_ended_episode_restarts_and_reports_its_ending():
 def test_a_task_may_restart_its_environments_its_own_way():
     marked = dataclasses.replace(TOY, restart=lambda done, fresh, env: jax.tree.map(lambda a, b: jnp.where(done, a + 100, b), fresh, env))
     env, _ = reset(jax.random.PRNGKey(0), jnp.array([0.0]))
-    out = step_autoreset(marked, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), Mix(), jnp.float32(0))
+    out = step_autoreset(marked, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), jnp.float32(0))
     assert bool(out.done) and int(out.env.outcome) == 100  # the task's restart, not the default
+
+
+def test_practice_changes_every_training_attempts_parameters():
+    centred = dataclasses.replace(TOY, practice=lambda key, params: params.at[0].set(0.0))  # every cart on the mark
+    env, _ = reset(jax.random.PRNGKey(0), jnp.array([0.0]))
+    out = step_autoreset(centred, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), jnp.float32(0))
+    assert bool(out.done) and float(out.env.x) == 0.0
+    plain = step_autoreset(TOY, env, jnp.int32(0), jnp.zeros(1), jax.random.PRNGKey(1), TABLE, jnp.zeros(1), jnp.float32(0))
+    assert float(plain.env.x) != 0.0
+
+
+@dataclasses.dataclass(frozen=True)
+class Fixed:
+    """A curriculum that draws every attempt at LEVEL and moves its one slider to 0.3, logging it as stage_all."""
+
+    level: float = 1.0
+    levels_metric: str = "stage_"
+
+    def setting(self, peak, hyper):
+        return hyper["curriculum_step"]
+
+    def draw(self, key, levels, setting, task):
+        return jnp.full_like(levels, self.level), jnp.int32(-1)
+
+    def judge(self, levels, done, success, tag, hyper, task, evidence):
+        moved = jnp.full_like(levels.difficulty, 0.3)
+        return Levels(moved, jnp.maximum(levels.peak, moved), levels.won, levels.flown), {"stage_": levels.difficulty}
+
+
+def test_a_task_may_bring_its_own_curriculum_and_settings():
+    task = dataclasses.replace(TOY, curriculum=Fixed(), hyper={k: v for k, v in ppo.HYPER_DEFAULTS.items() if k != "full_missions"})
+    cfg = ppo.Config(num_envs=16, rollout=8, hidden=8)
+    iteration = ppo.make_iteration(cfg, TABLE, task)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, TABLE, task))(jax.random.split(jax.random.PRNGKey(0), 1))
+    ts, m = iteration(ts, ppo.hyper_stack([{}], ppo.hyper_defaults(task)), jnp.float32(0))
+    assert float(ts.difficulty[0, 0]) == pytest.approx(0.3) and float(m["stage_"][0, 0]) == 0
+    assert "full_mission_share" not in m and "probe_rate_" not in m
+
+
+def test_a_continued_models_critic_may_learn_alone_first():
+    cfg = ppo.Config(num_envs=16, rollout=8, hidden=8)
+    iteration = ppo.make_iteration(cfg, TABLE, TOY)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, TABLE, TOY))(jax.random.split(jax.random.PRNGKey(0), 1))
+    new, _ = iteration(ts, ppo.hyper_stack([{"learning_rate": 1e-2}]), jnp.float32(0), False)
+    same = lambda a, b: all(jax.tree.leaves(jax.tree.map(lambda x, y: bool(jnp.all(x == y)), a, b)))
+    assert same(new.params["actor"], ts.params["actor"]) and same(new.params["log_std"], ts.params["log_std"])
+    assert not same(new.params["critic"], ts.params["critic"])
 
 
 def train_toy(curriculum_step: float, iterations: int = 60, table=TABLE, evidence: int = 16):
@@ -122,6 +177,28 @@ def test_the_recorder_writes_an_index_and_a_policy_a_browser_can_read(tmp_path: 
     assert sum(math.prod(p["shape"]) for p in layout) * 4 == len(blob) == (tmp_path / "run/exam_0000.policy.bin").stat().st_size
     loaded, _ = bench.load_policy(tmp_path / "run/exam_0000.policy.bin", 2)
     assert np.allclose(loaded["actor"][0]["w"], params["actor"][0]["w"])
+
+
+def test_the_recorder_may_keep_the_exploration_noise_and_name_the_levels(tmp_path: Path):
+    params = ppo.init_params(jax.random.PRNGKey(0), 8, 2, 1)
+    rec = Recorder(tmp_path / "run", "run", {}, {}, noise=True, levels="levels")
+    rec.write(iteration=1, steps=10, seconds=1.0, difficulty=0.1, frames=np.zeros(1), stats={}, params=params, norm=ppo.normalizer_init(2), difficulties={"all": 0.1})
+    index = json.loads((tmp_path / "run/index.json").read_text())
+    assert index["policy_layout"][-1]["name"] == "log_std" and index["exams"][0]["levels"] == {"all": 0.1}
+
+
+def test_a_task_may_skip_non_finite_updates_instead_of_cleaning_its_inputs():
+    def bad_step(env, action, key):
+        env, obs, reward, info = step(env, action, key)
+        return env, obs, reward * jnp.nan, info
+
+    strict = Guards(clean_inputs=False, zero_nan_gradients=False, bound_ratios=False, skip_nonfinite=True, clip_noise_in_loss=False)
+    bad = dataclasses.replace(TOY, step=bad_step, guards=strict)
+    cfg = ppo.Config(num_envs=16, rollout=8, hidden=8)
+    iteration = ppo.make_iteration(cfg, TABLE, bad)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, TABLE, bad))(jax.random.split(jax.random.PRNGKey(0), 1))
+    new, _ = iteration(ts, ppo.hyper_stack([{}]), jnp.float32(0))
+    assert all(jax.tree.leaves(jax.tree.map(lambda a, b: bool(jnp.all(a == b)), new.params, ts.params)))  # skipped
 
 
 def test_wilson_and_the_headline_interval():

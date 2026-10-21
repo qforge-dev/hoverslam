@@ -1,5 +1,4 @@
-"""The training loop, shared by every mission's Labqoat app and local runs. Generalised from Falcon 9's
-rocket/train.py.
+"""The training loop, shared by every mission's Labqoat app and local runs.
 
 A run trains a population: every agent has its own seed and PPO settings, and all of them step together inside one
 compiled program, so one GPU trains many agents at once. Exams (the mission's fixed test flights) are queued on the
@@ -54,7 +53,7 @@ class Settings:
     rollout: int = 32
     hidden: int = 256
     seed: int = 0
-    # label -> PPO settings (learning_rate, entropy, gamma, curriculum_threshold, curriculum_step, lr_decay)
+    # label -> PPO settings (ppo.HYPER_DEFAULTS, or the mission's Task.hyper)
     agents: dict[str, dict[str, float]] = field(default_factory=lambda: {"base": {}})
     exam_growth: float = 1.12  # next exam after this factor more steps...
     exam_min_gap: int = 1_500_000  # ...but at least this many steps later
@@ -62,8 +61,16 @@ class Settings:
     # choose the best model from.
     exam_every_minutes: float = 30.0
     log_every: int = 5
+    # The mission draws its training table from these (and records them with the run)...
     ranges: dict[str, list[float]] = field(default_factory=dict)
     fixed: dict[str, float] = field(default_factory=dict)
+    # ...and its practice on weak spots (Task.practice), where it has one: FOCUS_SHARE of new attempts draw one of
+    # FOCUS's parameters from its given hard range (Falcon 9).
+    focus: dict[str, list[float]] = field(default_factory=dict)
+    focus_share: float = 0.0
+    # A continued model: for this many iterations only its critic learns, re-learning its values when the reward
+    # or the discount changed since the model was trained, before the pilot itself trains again.
+    critic_warmup: int = 0
 
 
 @dataclass
@@ -143,8 +150,11 @@ def load_warm_start(run_dir: Path, exam_name: str, log_std: np.ndarray | None, a
         net: [{"w": jnp.asarray(parts[f"{net}.{i}.w"]), "b": jnp.asarray(parts[f"{net}.{i}.b"])} for i in range(3)]
         for net in ("actor", "critic")
     }
-    # Without the trained noise, -2.2 holds a trained model's level; the -1.0 a fresh network starts from adds so
-    # much noise that continued training first unlearns what it could do.
+    # The noise the exam file saved, if it saved one (Recorder's noise); otherwise -2.2, which holds a trained model's
+    # level: the -1.0 a fresh network starts from adds so much noise that continued training first unlearns what it
+    # could do.
+    if log_std is None and "log_std" in parts:
+        log_std = np.asarray(parts["log_std"])
     params["log_std"] = jnp.asarray(log_std if log_std is not None else np.full(action_size, -2.2), jnp.float32)
     return WarmStart(params, parts["norm_mean"], parts["norm_var"], float(entry["difficulty"]), int(entry["steps"]), float(entry["seconds"]))
 
@@ -175,10 +185,11 @@ def run(
     variants = [settings.agents[k] for k in labels]
     count = len(labels)
     cfg = ppo.Config(num_envs=settings.num_envs, rollout=settings.rollout, hidden=settings.hidden)
-    hyper = ppo.hyper_stack(variants)
+    defaults = ppo.hyper_defaults(task)
+    hyper = ppo.hyper_stack(variants, defaults)
     table_j = jnp.asarray(table)
     recorders = [
-        exam.recorder(d, d.name, {"ppo": cfg._asdict(), "agent": label, "hyper": {**ppo.HYPER_DEFAULTS, **v}, "settings": settings.__dict__})
+        exam.recorder(d, d.name, {"ppo": cfg._asdict(), "agent": label, "hyper": {**defaults, **v}, "settings": settings.__dict__})
         for d, label, v in zip(agent_dirs(out, labels), labels, variants)
     ]
     iteration_fn = ppo.make_iteration(cfg, table_j, task)
@@ -201,7 +212,7 @@ def run(
             sliders = len(task.group_names)
             ts = ts._replace(
                 params=params,
-                opt_state=jax.vmap(ppo.make_optimizer(cfg).init)(params),
+                opt_state=jax.vmap(ppo.make_optimizer(cfg, task.guards).init)(params),
                 norm=norm,
                 difficulty=jnp.full((count, sliders), warm.difficulty, jnp.float32),
                 peak=jnp.full((count, sliders), warm.difficulty, jnp.float32),
@@ -253,10 +264,10 @@ def run(
     def report(metrics, steps: int, iteration: int, steps_per_second: float) -> None:
         metrics = jax.device_get(metrics)
         for a, label in enumerate(labels):
-            flat = {k: float(v[a]) for k, v in metrics.items() if k not in ("outcomes", "info", "difficulties", "probe_rates")}
-            for i, name in enumerate(task.group_names):
-                flat[f"difficulty_{name}"] = float(metrics["difficulties"][a][i])
-                flat[f"probe_rate_{name}"] = float(metrics["probe_rates"][a][i])
+            flat = {k: float(v[a]) for k, v in metrics.items() if k not in ("outcomes", "info") and not k.endswith("_")}
+            for k in (k for k in metrics if k.endswith("_")):  # one value per slider (Curriculum.judge)
+                for i, name in enumerate(task.group_names):
+                    flat[f"{k}{name}"] = float(metrics[k][a][i])
             flat["fps"] = steps_per_second / count
             flat["env_steps_millions"] = steps / 1e6
             for code, name in enumerate(task.outcomes[1:]):
@@ -264,14 +275,15 @@ def run(
             for i, name in enumerate(task.info_names):
                 flat[name] = float(metrics["info"][a][i])
             log_metrics(label, flat, iteration)
+        full = f"{success}_full_mission"
         log.info(
-            "%.1fM steps/agent  %.0f steps/s total  %s %s  full mission %s  sliders %s",
+            "%.1fM steps/agent  %.0f steps/s total  %s %s%s  sliders %s",
             steps / 1e6,
             steps_per_second,
             task.success,
             " ".join(f"{x:.2f}" for x in metrics[success]),
-            " ".join(f"{x:.2f}" for x in metrics[f"{success}_full_mission"]),
-            " | ".join(" ".join(f"{n[:4]}={x:.2f}" for n, x in zip(task.group_names, d)) for d in metrics["difficulties"]),
+            f"  full mission {' '.join(f'{x:.2f}' for x in metrics[full])}" if full in metrics else "",
+            " | ".join(" ".join(f"{n[:4]}={x:.2f}" for n, x in zip(task.group_names, d)) for d in metrics[task.curriculum.levels_metric]),
         )
 
     heads: dict[str, dict[str, float]] = {}
@@ -299,7 +311,8 @@ def run(
         through = (progress.seconds - budget_offset) / (settings.minutes * 60)
         if settings.max_steps:
             through = max(through, progress.steps / settings.max_steps)
-        ts, metrics = iteration_fn(ts, hyper, jnp.float32(min(max(through, 0.0), 1.0)))
+        train_actor = warm is None or progress.iteration >= settings.critic_warmup
+        ts, metrics = iteration_fn(ts, hyper, jnp.float32(min(max(through, 0.0), 1.0)), train_actor)
         progress.iteration += 1
         progress.steps += batch
         if pending_exam is not None:

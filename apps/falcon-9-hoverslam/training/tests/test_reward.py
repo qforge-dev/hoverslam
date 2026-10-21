@@ -8,7 +8,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from rocket import env, physics, ppo
+from rocket import env, physics
+from rocket.task import HYPER_DEFAULTS
 from tests.world import UPRIGHT, action, quiet
 
 FAILURES = (env.CRASHED, env.TIPPED, env.SPLASHED)
@@ -77,7 +78,7 @@ def test_trying_and_nearly_making_it_always_beats_giving_up(outcome):
 
 
 def test_ppo_discounts_with_the_gamma_the_shaping_is_built_for():
-    assert ppo.HYPER_DEFAULTS["gamma"] == env.GAMMA
+    assert HYPER_DEFAULTS["gamma"] == env.GAMMA
 
 
 def test_the_potential_is_bounded():

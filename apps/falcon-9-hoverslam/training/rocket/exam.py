@@ -4,18 +4,18 @@ Every checkpoint meets exactly the same scenarios with exactly the same random s
 so differences between checkpoints come from the model alone.
 """
 
-import json
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+from hoverslam_rl import ppo
+from hoverslam_rl.recorder import Recorder
 
 from rocket import env as E
-from rocket import physics, ppo
-from rocket.params import COUNT, INDEX, NAMES, PARAMS, columns, vector
+from rocket import physics
+from rocket.params import INDEX, NAMES, PARAMS, columns, vector
 
 
 @dataclass(frozen=True)
@@ -316,105 +316,38 @@ def headline(stats: dict[str, dict[str, float]], worlds: dict[str, dict[str, flo
     return result
 
 
-def policy_blob(params: ppo.Params, norm: ppo.Normalizer) -> tuple[bytes, list[dict]]:
-    """Weights as one float32 blob plus a layout, so a browser can run the policy and critic."""
-    parts: list[tuple[str, np.ndarray]] = [
-        ("norm_mean", np.asarray(norm.mean)),
-        ("norm_var", np.asarray(norm.var)),
-    ]
-    for net in ("actor", "critic"):
-        for i, layer in enumerate(params[net]):
-            parts.append((f"{net}.{i}.w", np.asarray(layer["w"])))
-            parts.append((f"{net}.{i}.b", np.asarray(layer["b"])))
-    # The exploration noise too, so a continued model starts from it, not from a guess (the browser ignores it).
-    parts.append(("log_std", np.asarray(ppo.log_std_of(params))))
-    layout, offset, blobs = [], 0, []
-    for name, arr in parts:
-        arr = arr.astype(np.float32)
-        layout.append({"name": name, "shape": list(arr.shape), "offset": offset})
-        offset += arr.size
-        blobs.append(arr.ravel())
-    return np.concatenate(blobs).tobytes(), layout
+class LandingExam:
+    """The exam as the shared training loop (hoverslam_rl.loop) runs it."""
+
+    def make(self, population: bool = False):
+        return make_exam(population)
+
+    def report(self, out) -> tuple[np.ndarray, dict, dict]:
+        frames, outcome, info, ignition_alt, ignitions = out
+        stats = summarise(outcome, info, ignition_alt, ignitions, scenario_params())
+        return frames, stats, summarise_range(outcome)
+
+    def headline(self, stats, worlds) -> dict[str, float]:
+        return headline(stats, worlds)
+
+    def recorder(self, root: Path, run: str, config: dict) -> Recorder:
+        # The policy files keep the exploration noise, so a continued model starts from it; the exams' curriculum
+        # levels are kept as "levels".
+        return Recorder(root, run, config, recorder_meta(), noise=True, levels="levels")
 
 
-class Recorder:
-    """Writes the flight log of one training run: index.json plus one binary file per exam."""
-
-    def __init__(self, root: Path, run: str, config: dict):
-        self.root = root
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.index_path = root / "index.json"
-        self.index: dict[str, Any]
-        if self.index_path.exists():
-            self.index = json.loads(self.index_path.read_text())
-        else:
-            self.index = {
-                "run": run,
-                "config": config,
-                "frame_fields": list(FRAME_FIELDS),
-                "frame_hz": 1.0 / (physics.CONTROL_DT * FRAME_EVERY),
-                "frames": FRAMES,
-                "recorded": RECORDED,
-                "seeds": SEEDS,
-                "range_exam": {"difficulties": list(RANGE_DIFFICULTIES), "seeds": RANGE_SEEDS},
-                "params": [p.__dict__ for p in PARAMS],
-                "scenarios": [
-                    {
-                        "key": s.key,
-                        "title": s.title,
-                        "in_training": s.in_training,
-                        "params": dict(zip(NAMES, map(float, v))),
-                    }
-                    for s, v in zip(SCENARIOS, scenario_params())
-                ],
-                "exams": [],
-            }
-        assert len(NAMES) == COUNT
-
-    def write(
-        self,
-        *,
-        iteration: int,
-        steps: int,
-        seconds: float,
-        difficulty: float,
-        frames,
-        stats,
-        params,
-        norm,
-        worlds=None,
-        levels: dict[str, float] | None = None,
-    ):
-        name = f"exam_{len(self.index['exams']):04d}"
-        flights = np.asarray(frames, dtype=np.float32)
-        (self.root / f"{name}.flights.bin").write_bytes(flights.tobytes())
-        blob, layout = policy_blob(params, norm)
-        (self.root / f"{name}.policy.bin").write_bytes(blob)
-        self.index["policy_layout"] = layout
-        self.index["exams"].append(
-            {
-                "name": name,
-                "iteration": iteration,
-                "steps": steps,
-                "seconds": seconds,
-                "difficulty": difficulty,
-                **({"levels": levels} if levels else {}),
-                "shape": list(flights.shape),
-                "stats": clean(stats),
-                **({"range": clean(worlds)} if worlds else {}),
-            }
-        )
-        self.flush()
-
-    def flush(self) -> None:
-        tmp = self.index_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.index, allow_nan=False))
-        tmp.replace(self.index_path)
-
-
-def clean(stats: dict) -> dict:
-    """Replace NaN by None so the index stays valid JSON."""
+def recorder_meta() -> dict:
+    """The mission's part of a flight log's index.json."""
     return {
-        k: {kk: (None if isinstance(vv, float) and np.isnan(vv) else vv) for kk, vv in v.items()}
-        for k, v in stats.items()
+        "frame_fields": list(FRAME_FIELDS),
+        "frame_hz": 1.0 / (physics.CONTROL_DT * FRAME_EVERY),
+        "frames": FRAMES,
+        "recorded": RECORDED,
+        "seeds": SEEDS,
+        "range_exam": {"difficulties": list(RANGE_DIFFICULTIES), "seeds": RANGE_SEEDS},
+        "params": [p.__dict__ for p in PARAMS],
+        "scenarios": [
+            {"key": s.key, "title": s.title, "in_training": s.in_training, "params": dict(zip(NAMES, map(float, v)))}
+            for s, v in zip(SCENARIOS, scenario_params())
+        ],
     }

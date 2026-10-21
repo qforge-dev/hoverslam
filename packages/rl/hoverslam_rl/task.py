@@ -1,15 +1,31 @@
-"""A mission as the trainer sees it: the sizes of its observations and actions, its environment's functions, and how
-its parameters group into curriculum sliders.
+"""A mission as the trainer sees it: the sizes of its observations and actions, its environment's functions, how its
+parameters group into curriculum sliders, and where its training differs from the package's defaults.
 
 Every function works on ONE environment and is `vmap`ed by the trainer. An environment is any pytree.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+
+from hoverslam_rl.curriculum import Curriculum, Mix, Sliders, draw_levels, slider_paces  # noqa: F401 (re-exported)
+
+
+@dataclass(frozen=True)
+class Guards:
+    """How the trainer keeps non-finite numbers out of a pilot. The defaults are this package's; Falcon 9 keeps the
+    update it trained with before the package existed (its environment cleans its own output)."""
+
+    clean_inputs: bool = True  # clip and clean the observations, rewards and info an environment returns
+    zero_nan_gradients: bool = True  # a NaN gradient (a bad minibatch) is zeroed before it can reach the weights
+    bound_ratios: bool = True  # an update's probability ratios come from log-ratios clipped to ±20
+    skip_nonfinite: bool = False  # an update with any non-finite step is skipped whole
+    # The loss sees the exploration noise clipped into its range (ppo.LOG_STD_RANGE). Off, it sees the noise as it is:
+    # kept in range by the projection after each update alone, the loss's gradient reaches noise at the cap in full.
+    clip_noise_in_loss: bool = True
 
 
 @dataclass(frozen=True)
@@ -20,7 +36,8 @@ class Task:
     outcomes: tuple[str, ...]
     # What a successful attempt is called in the metrics, e.g. "landing" or "catch": logged as <success>_rate.
     success: str
-    # The fields of the info vector each step returns, averaged over successful attempts in the metrics.
+    # The fields of the info vector each step returns (its first ones), averaged over successful attempts in the
+    # metrics.
     info_names: tuple[str, ...]
     # (key, params) -> (env, obs)
     reset: Callable[[jax.Array, jax.Array], tuple[Any, jax.Array]]
@@ -32,43 +49,26 @@ class Task:
     succeeded: Callable[[Any], jax.Array]
     # (key, table [params, 3], difficulty: scalar or one per parameter) -> params
     sample_params: Callable[[jax.Array, jax.Array, jax.Array], jax.Array]
-    # The curriculum's sliders: each parameter's slider index, and the sliders' names. One slider moves every
-    # parameter together; several let each part of the world (where attempts start, the weather, faults...) grow
-    # harder on its own, as the pilot masters it.
     # (done, fresh env, env) -> the env to go on with: FRESH where the attempt ended. None: every leaf selected
     # whole, which copies all of an env's state every step; a task with a long observation history can write just
     # what changed.
     restart: Callable[[jax.Array, Any, Any], Any] | None = None
+    # The curriculum's sliders: each parameter's slider index, and the sliders' names. One slider moves every
+    # parameter together; several let each part of the world (where attempts start, the weather, faults...) grow
+    # harder on its own, as the pilot masters it.
     groups: tuple[int, ...] = ()
     group_names: tuple[str, ...] = ("all",)
     # How far each slider's probe and step reach, as a share of the trainer's (1 each when empty). A slider whose
     # range spans far more than the others' moves in finer steps, so its next notch is never out of reach.
     paces: tuple[float, ...] = ()
-
-
-@dataclass(frozen=True)
-class Mix:
-    """How a curriculum draws each new attempt.
-
-    full    up to this share flies the whole real mission, every slider at 1, so the pilot learns what it is working
-            towards and nothing it masters later comes as a surprise. The share grows with what the pilot has learnt:
-            none before any slider has moved, all of it once the sliders' peaks average `full_from`. Real missions
-            the pilot cannot yet fly only crash, and their returns drown the easier attempts' lessons: let in at a
-            fifth of the way (a 20% share once the peaks averaged 0.2), they stalled every slider of a Super Heavy
-            pilot within the hour;
-    review  this share draws each slider anywhere below its level, so earlier skills keep being practised;
-    rest    the frontier: every slider at its level, one of them (the probe) a notch above (times the slider's pace).
-            How often probe attempts of a slider succeed decides whether that slider moves on.
-    """
-
-    full: float = 0.1
-    full_from: float = 0.6
-    review: float = 0.3
-    probe: float = 0.05
-
-    def full_share(self, peak: jax.Array, full: jax.Array | float | None = None) -> jax.Array:
-        """The share of full missions for sliders that have reached these peaks (up to FULL, by default `full`)."""
-        return (self.full if full is None else full) * jnp.clip(jnp.mean(peak) / self.full_from, 0.0, 1.0)
+    curriculum: Curriculum = field(default_factory=Sliders)
+    # (key, params) -> params: a change to every training attempt's drawn parameters (not the exams'), e.g. practice
+    # on weak spots. None: none.
+    practice: Callable[[jax.Array, jax.Array], jax.Array] | None = None
+    # The settings every agent starts from, which its own override (ppo.HYPER_DEFAULTS when None). Every setting the
+    # curriculum reads must be here.
+    hyper: dict[str, float] | None = None
+    guards: Guards = field(default_factory=Guards)
 
 
 class Step(NamedTuple):
@@ -79,7 +79,7 @@ class Step(NamedTuple):
     outcome: jax.Array  # outcome of the episode that just ended (0 if none ended)
     success: jax.Array  # 1 on a successful ending
     info: jax.Array
-    tag: jax.Array  # what the episode that just ended was: a probed slider, -1 review, len(sliders) full mission
+    tag: jax.Array  # what the episode that just ended was for (the curriculum's tag: a probed slider, -1 for none...)
     next_tag: jax.Array  # the same for the episode now flying
 
 
@@ -88,41 +88,18 @@ def group_index(task: Task, count: int) -> jax.Array:
     return jnp.asarray(task.groups if task.groups else (0,) * count, jnp.int32)
 
 
-def slider_paces(task: Task) -> jax.Array:
-    """Each slider's pace (Task.paces), 1 for every slider when the task sets none."""
-    return jnp.asarray(task.paces if task.paces else (1.0,) * len(task.group_names), jnp.float32)
-
-
-def draw_levels(
-    key: jax.Array, levels: jax.Array, mix: Mix, full: jax.Array, paces: jax.Array | None = None
-) -> tuple[jax.Array, jax.Array]:
-    """(difficulty per slider, tag) for a new attempt, drawn as Mix describes, with this share of full missions."""
-    k_mode, k_spread, k_probe = jax.random.split(key, 3)
-    sliders = levels.shape[0]
-    paces = jnp.ones(sliders) if paces is None else paces
-    u = jax.random.uniform(k_mode)
-    probe = jax.random.randint(k_probe, (), 0, sliders)
-    frontier = levels.at[probe].set(jnp.minimum(levels[probe] + mix.probe * paces[probe], 1.0))
-    review = levels * jnp.sqrt(jax.random.uniform(k_spread, (sliders,)))
-    whole = jnp.ones_like(levels)
-    is_full = u < full
-    is_review = (u >= full) & (u < full + mix.review)
-    chosen = jnp.where(is_full, whole, jnp.where(is_review, review, frontier))
-    tag = jnp.where(is_full, sliders, jnp.where(is_review, -1, probe))
-    return chosen, tag.astype(jnp.int32)
-
-
-def step_autoreset(
-    task: Task, env, tag: jax.Array, action: jax.Array, key: jax.Array, table: jax.Array, levels: jax.Array, mix: Mix, full: jax.Array
-) -> Step:
-    """Step, and start a fresh attempt, drawn by the curriculum (draw_levels), when this one ended."""
+def step_autoreset(task: Task, env, tag: jax.Array, action: jax.Array, key: jax.Array, table: jax.Array, levels: jax.Array, setting: jax.Array) -> Step:
+    """Step, and start a fresh attempt, drawn by the curriculum (with this iteration's SETTING), when this one ended."""
     k_step, k_params, k_reset, k_levels = jax.random.split(key, 4)
     env, obs, reward, info = task.step(env, action, k_step)
     outcome = task.outcome(env)
     done = outcome != 0
-    chosen, fresh_tag = draw_levels(k_levels, levels, mix, full, slider_paces(task))
+    chosen, fresh_tag = task.curriculum.draw(k_levels, levels, setting, task)
     per_param = chosen[group_index(task, table.shape[0])]
-    fresh, fresh_obs = task.reset(k_reset, task.sample_params(k_params, table, per_param))
+    params = task.sample_params(k_params, table, per_param)
+    if task.practice is not None:
+        params = task.practice(jax.random.fold_in(k_params, 1), params)
+    fresh, fresh_obs = task.reset(k_reset, params)
     out_env = task.restart(done, fresh, env) if task.restart else jax.tree.map(lambda a, b: jnp.where(done, a, b), fresh, env)
     out_obs = jnp.where(done, fresh_obs, obs)
     return Step(

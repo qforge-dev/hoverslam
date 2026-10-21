@@ -9,6 +9,8 @@
 
 Each agent's exam flights land in the `rocket-flights` volume as NAME-AGENT; fetch them for the
 viewer with `bun run fetch NAME-AGENT` (in apps/falcon-9-hoverslam).
+
+The shared training code (packages/rl, the `hoverslam_rl` package) travels in the image beside this project.
 """
 
 import asyncio
@@ -19,14 +21,17 @@ from typing import Any
 
 from labqoat import Artifact, Checkpoint, Resources, RunContext, compute
 
-# Where the shared world physics (packages/world) is: in the image, and in this checkout.
-for _path in ("/opt/hoverslam", str(Path(__file__).resolve().parents[3] / "packages" / "world")):
+# Where the shared code is (packages/rl: training; packages/world: world physics): in the image, and in this checkout.
+_PACKAGES = Path(__file__).resolve().parents[3] / "packages"
+_SHARED = ("/opt/hoverslam", str(_PACKAGES / "rl"), str(_PACKAGES / "world"))
+for _path in _SHARED:
     if Path(_path).is_dir() and _path not in sys.path:
         sys.path.insert(0, _path)
 
 image = (
     compute.Image.debian_slim(python_version="3.13")
     .uv_sync(".")
+    .add_local_dir("../../../packages/rl/hoverslam_rl", "/opt/hoverslam/hoverslam_rl", ignore=("__pycache__",))
     .add_local_dir("../../../packages/world/hoverslam_world", "/opt/hoverslam/hoverslam_world", ignore=("__pycache__",))
 )
 app = compute.App("labqoat-rl-rocket", image=image)
@@ -143,9 +148,9 @@ def train(
     import math
 
     import jax
+    from hoverslam_rl.recorder import Recorder
 
     from rocket import train as trainer
-    from rocket.exam import Recorder
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     logging.getLogger("rocket").info("JAX devices: %s", jax.devices())
@@ -189,7 +194,7 @@ def train(
         path, meta = context.checkpoints.restore(resume.id, metadata_type=Meta, destination=state_path)
         restored = trainer.load_state(path)
         for d in dirs.values():  # exams recorded after this checkpoint will be flown again
-            recorder = Recorder(d, d.name, {})
+            recorder = Recorder(d, d.name, {}, {})
             recorder.index["exams"] = [e for e in recorder.index["exams"] if e["steps"] <= meta.steps]
             recorder.flush()
 

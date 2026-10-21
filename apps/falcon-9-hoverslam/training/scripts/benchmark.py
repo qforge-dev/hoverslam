@@ -1,7 +1,7 @@
 """Run the benchmark (rocket/benchmark.py) locally, on policies or on a run's best checkpoints.
 
-    PYTHONPATH=.:../../../packages/world uv run python scripts/benchmark.py ../public/runs/RUN/exam_0052.policy.bin ...
-    PYTHONPATH=.:../../../packages/world uv run python scripts/benchmark.py --run ../public/runs/RUN [--top 6] [--mark]
+    PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python scripts/benchmark.py ../public/runs/RUN/exam_0052.policy.bin ...
+    PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python scripts/benchmark.py --run ../public/runs/RUN [--top 6] [--mark]
 
 With --mark, the winner of a run becomes its best model (best_exam in index.json, results in
 benchmark.json): the viewer opens that run first and its test mode flies that model.

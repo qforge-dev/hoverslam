@@ -9,8 +9,11 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from hoverslam_rl import ppo
+from hoverslam_rl.recorder import policy_blob
 
-from rocket import benchmark, env, exam, ppo
+from rocket import benchmark, env, exam
+from rocket import task as T
 from rocket.params import BY_NAME, ENVELOPE, INDEX, INTEGERS, columns, vector
 
 TRAIN = columns()  # (easy, lo, hi) per parameter
@@ -124,8 +127,8 @@ def test_the_score_is_the_mean_of_realistic_and_ladder_with_an_honest_interval()
 
 
 def test_the_same_pilot_scores_the_same_however_the_attempts_are_chunked():
-    params = ppo.init_params(jax.random.PRNGKey(0), 16)
-    norm = ppo.normalizer_init()
+    params = ppo.init_params(jax.random.PRNGKey(0), 16, env.OBS_SIZE, env.ACTION_SIZE)
+    norm = ppo.normalizer_init(env.OBS_SIZE)
     whole = benchmark.Benchmark(scale=0.005)
     chunked = benchmark.Benchmark(scale=0.005, chunk=37)  # padding in the last chunk must not leak in
     first, second = whole(params, norm), chunked(params, norm)
@@ -177,7 +180,7 @@ def test_mark_best_records_the_winner(tmp_path):
 
 
 def test_pilots_from_older_physics_are_refused(tmp_path):
-    blob, layout = exam.policy_blob(ppo.init_params(jax.random.PRNGKey(0), 8), ppo.normalizer_init())
+    blob, layout = policy_blob(ppo.init_params(jax.random.PRNGKey(0), 8, env.OBS_SIZE, env.ACTION_SIZE), ppo.normalizer_init(env.OBS_SIZE), noise=True)
     (tmp_path / "index.json").write_text(json.dumps({"policy_layout": layout}))
     (tmp_path / "exam_0000.policy.bin").write_bytes(blob)
     assert benchmark.load_policy(tmp_path / "exam_0000.policy.bin")[1].mean.shape == (env.OBS_SIZE,)
@@ -239,9 +242,9 @@ def test_exam_random_worlds_are_summarised_and_reported():
 def test_the_learning_rate_eases_down_over_the_run_when_asked():
     cfg = ppo.Config(num_envs=8, rollout=2, minibatches=2, hidden=8)
     table = jnp.asarray(columns())
-    iteration = ppo.make_iteration(cfg, table)
-    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table))(jax.random.split(jax.random.PRNGKey(0), 2))
-    hyper = ppo.hyper_stack([{"learning_rate": 3e-4}, {"learning_rate": 3e-4, "lr_decay": 0.1}])
+    iteration = ppo.make_iteration(cfg, table, T.TASK)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table, T.TASK))(jax.random.split(jax.random.PRNGKey(0), 2))
+    hyper = ppo.hyper_stack([{"learning_rate": 3e-4}, {"learning_rate": 3e-4, "lr_decay": 0.1}], T.HYPER_DEFAULTS)
 
     def rate(progress: float) -> np.ndarray:
         return np.asarray(iteration(ts, hyper, jnp.float32(progress), jnp.bool_(True))[1]["learning_rate"])

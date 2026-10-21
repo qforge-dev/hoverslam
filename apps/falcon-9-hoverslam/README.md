@@ -37,7 +37,7 @@ it, every number goes to the run's test metrics (`test/score`, `test/ladder_0.5/
 run's best model and the full results stay in its `benchmark.json`. Locally:
 
 ```bash
-PYTHONPATH=.:../../../packages/world uv run python scripts/benchmark.py --run ../public/runs/NAME --mark
+PYTHONPATH=.:../../../packages/rl:../../../packages/world uv run python scripts/benchmark.py --run ../public/runs/NAME --mark
 ```
 
 ## Tests

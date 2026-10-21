@@ -1,12 +1,12 @@
 """The Labqoat entry points' settings: every pilot asks only for settings the trainer knows."""
 
 from app import CONTINUE, SCRATCH, VARIANTS
-from rocket import ppo
+from rocket.task import HYPER_DEFAULTS
 
 
 def test_every_lineup_uses_known_settings():
     for agent in [*VARIANTS.values(), *CONTINUE.values(), *(a for a, _ in SCRATCH.values())]:
-        assert set(agent) <= set(ppo.HYPER_DEFAULTS), agent
+        assert set(agent) <= set(HYPER_DEFAULTS), agent
 
 
 def test_the_scratch_lineup():

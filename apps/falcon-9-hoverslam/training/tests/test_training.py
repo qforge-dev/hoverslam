@@ -6,16 +6,21 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from hoverslam_rl import ppo
+from hoverslam_rl.recorder import policy_blob
+from hoverslam_rl.task import step_autoreset
 
-from rocket import env, exam, ppo
+from rocket import env, exam
+from rocket import task as T
 from rocket.params import BY_NAME, ENVELOPE, INDEX, columns
 from rocket.train import load_warm_start
+from tests.world import UPRIGHT, quiet
 
 
 def test_exam_snapshots_carry_the_exploration_noise_and_continuations_use_it(tmp_path):
-    params = ppo.init_params(jax.random.PRNGKey(0), 16)
+    params = ppo.init_params(jax.random.PRNGKey(0), 16, env.OBS_SIZE, env.ACTION_SIZE)
     params["log_std"] = jnp.full(env.ACTION_SIZE, -1.7)
-    blob, layout = exam.policy_blob(params, ppo.normalizer_init())
+    blob, layout = policy_blob(params, ppo.normalizer_init(env.OBS_SIZE), noise=True)
     assert any(p["name"] == "log_std" for p in layout)
     (tmp_path / "exam_0000.policy.bin").write_bytes(blob)
     entry = {"name": "exam_0000", "difficulty": 0.5, "steps": 10, "seconds": 1.0}
@@ -116,7 +121,7 @@ def test_the_weak_spots_lie_inside_the_training_ranges():
     train = columns()
     for name, (lo, hi) in (WEAK_SPOTS | WIND_SPOT).items():
         assert train[INDEX[name], 1] <= lo <= hi <= train[INDEX[name], 2], name
-    assert set(GENTLE) <= set(ppo.HYPER_DEFAULTS)
+    assert set(GENTLE) <= set(T.HYPER_DEFAULTS)
 
 
 # ---------------------------------------------------------------- curriculum: a dial per group, one change at a time
@@ -191,12 +196,12 @@ def test_a_groups_difficulty_moves_only_its_own_parameters():
 def test_each_dial_moves_only_on_its_own_probes():
     groups = len(env.CURRICULUM)
     levels = jnp.full(groups, 0.5)
-    probes = jnp.zeros((groups, 2)).at[0].set([ppo.PROBE_ATTEMPTS - 10, 400]).at[1].set([ppo.PROBE_ATTEMPTS - 10, 20])
+    probes = jnp.zeros((groups, 2)).at[0].set([T.PROBE_ATTEMPTS - 10, 400]).at[1].set([T.PROBE_ATTEMPTS - 10, 20])
     # 20 attempts end: 10 probing start, all landed; 10 probing weather, none landed; plain practice ignored.
     probe = jnp.array([0] * 10 + [1] * 10 + [-1] * 20)
     outcome = jnp.array([env.LANDED] * 10 + [env.SPLASHED] * 10 + [env.LANDED] * 20)
     done = jnp.ones(40, bool)
-    new, counts = ppo.update_dials(levels, probes, done, outcome, probe, jnp.float32(0.3), jnp.float32(0.02))
+    new, counts = T.update_dials(levels, probes, done, outcome == env.LANDED, probe, jnp.float32(0.3), jnp.float32(0.02))
     new = np.asarray(new)
     assert new[0] == pytest.approx(0.52)  # start: 410 of 500 landed, up a step
     assert new[1] == pytest.approx(0.49)  # weather: 20 of 500 landed, down half a step
@@ -210,16 +215,16 @@ def test_the_dials_move_as_a_band():
     groups = len(env.CURRICULUM)
     sea = env.CURRICULUM.index("sea")
     levels = jnp.full(groups, 0.2).at[sea].set(0.0)
-    every_probe_landed = jnp.zeros((groups, 2)).at[:, 0].set(ppo.PROBE_ATTEMPTS).at[:, 1].set(ppo.PROBE_ATTEMPTS)
-    nothing = (jnp.zeros(1, bool), jnp.zeros(1, jnp.int32), jnp.full(1, -1), jnp.float32(0.3), jnp.float32(0.02))
-    new, _ = ppo.update_dials(levels, every_probe_landed, *nothing)
+    every_probe_landed = jnp.zeros((groups, 2)).at[:, 0].set(T.PROBE_ATTEMPTS).at[:, 1].set(T.PROBE_ATTEMPTS)
+    nothing = (jnp.zeros(1, bool), jnp.zeros(1, bool), jnp.full(1, -1), jnp.float32(0.3), jnp.float32(0.02))
+    new, _ = T.update_dials(levels, every_probe_landed, *nothing)
     new = np.asarray(new)
     assert new[sea] == pytest.approx(0.02)
     others = np.arange(groups) != sea
     assert new[others] == pytest.approx(0.22)  # a step up each, still within the band
     ahead = jnp.full(groups, 0.9).at[sea].set(0.1)
-    capped, _ = ppo.update_dials(ahead, jnp.zeros((groups, 2)), *nothing)
-    assert np.asarray(capped)[others] == pytest.approx(0.1 + ppo.DIAL_BAND)
+    capped, _ = T.update_dials(ahead, jnp.zeros((groups, 2)), *nothing)
+    assert np.asarray(capped)[others] == pytest.approx(0.1 + T.DIAL_BAND)
     assert np.asarray(capped)[sea] == pytest.approx(0.1)
 
 
@@ -237,12 +242,37 @@ def test_one_dial_for_all_draws_every_group_at_one_level_with_previews_and_the_w
     assert np.all(first[practice] <= 0.4 + 1e-6)
 
 
+def test_the_shared_trainer_steps_exactly_as_the_environment_restarts():
+    """The shared trainer's step (hoverslam_rl) with this task, its dials and its practice on weak spots does exactly
+    what env.step_autoreset does: the same next attempt, the same ring of frames, the same probe."""
+    table = jnp.asarray(columns())
+    focus = env.make_focus(WEAK, 0.5)
+    task = T.make_task(focus)
+    act = jnp.zeros(env.ACTION_SIZE)
+    shared = jax.jit(lambda e, tag, k: step_autoreset(task, e, tag, act, k, table, LEVELS, jnp.float32(1.0)))
+    own = jax.jit(lambda e, k: env.step_autoreset(e, act, k, table, LEVELS, focus, 1.0))
+    # A drop straight into the sea beside the ship ends within a few steps.
+    start, _ = env.place(quiet(), pos=jnp.array([400.0, 0.0, 30.0]), vel=jnp.array([0.0, 0.0, -50.0]), quat=jnp.array(UPRIGHT))
+    a, b, tag, after = start, start, jnp.int32(-1), None
+    for i in range(400):
+        x, y = shared(a, tag, jax.random.PRNGKey(i)), own(b, jax.random.PRNGKey(i))
+        mine = (x.env._replace(probe=0), x.obs, x.reward, x.done, x.outcome, x.success, x.info, x.tag, x.next_tag)
+        theirs = (y.env._replace(probe=0), y.obs, y.reward, y.done, y.outcome, y.landed_ok, y.info, y.probe, y.env.probe)
+        for u, v in zip(jax.tree.leaves(mine), jax.tree.leaves(theirs)):
+            assert (np.asarray(u) == np.asarray(v)).all()
+        a, b, tag = x.env, y.env, x.next_tag
+        after = i if after is None and bool(x.done) else after
+        if after is not None and i > after + 40:  # well into the next attempt
+            break
+    assert after is not None
+
+
 def test_one_dial_for_all_moves_on_every_attempts_landings():
     cfg = ppo.Config(num_envs=16, rollout=4, minibatches=2, hidden=8)
     table = jnp.asarray(columns())
-    iteration = ppo.make_iteration(cfg, table)
-    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table))(jax.random.split(jax.random.PRNGKey(0), 2))
-    hyper = ppo.hyper_stack([{"dials": 0.0}, {"dials": 1.0}])
+    iteration = ppo.make_iteration(cfg, table, T.TASK)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table, T.TASK))(jax.random.split(jax.random.PRNGKey(0), 2))
+    hyper = ppo.hyper_stack([{"dials": 0.0}, {"dials": 1.0}], T.HYPER_DEFAULTS)
     ts, _ = iteration(ts, hyper, jnp.float32(0.0), jnp.bool_(True))
     levels = np.asarray(ts.difficulty)
     assert np.all(levels[0] == levels[0, 0])  # one dial: every group alike
@@ -252,10 +282,10 @@ def test_exploration_noise_stays_within_half_the_action_range():
     """An entropy bonus with nothing to stop it once grew one action's noise to 1e8; the noise is now bounded."""
     cfg = ppo.Config(num_envs=16, rollout=4, minibatches=2, hidden=8)
     table = jnp.asarray(columns())
-    iteration = ppo.make_iteration(cfg, table)
-    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table))(jax.random.split(jax.random.PRNGKey(0), 1))
+    iteration = ppo.make_iteration(cfg, table, T.TASK)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table, T.TASK))(jax.random.split(jax.random.PRNGKey(0), 1))
     ts = ts._replace(params={**ts.params, "log_std": jnp.full_like(ts.params["log_std"], 3.0)})
-    hyper = ppo.hyper_stack([{"entropy": 10.0}])
+    hyper = ppo.hyper_stack([{"entropy": 10.0}], T.HYPER_DEFAULTS)
     for _ in range(3):
         ts, metrics = iteration(ts, hyper, jnp.float32(0.0), jnp.bool_(True))
     assert float(np.max(metrics["action_std"])) <= np.exp(ppo.LOG_STD_RANGE[1]) + 1e-5
@@ -266,10 +296,10 @@ def test_exploration_noise_at_its_cap_can_come_back_down():
     """The bound is a projection, so the loss still has a gradient at the cap: noise there can shrink again."""
     cfg = ppo.Config(num_envs=16, rollout=4, minibatches=2, hidden=8)
     table = jnp.asarray(columns())
-    iteration = ppo.make_iteration(cfg, table)
-    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table))(jax.random.split(jax.random.PRNGKey(0), 1))
+    iteration = ppo.make_iteration(cfg, table, T.TASK)
+    ts = jax.vmap(lambda k: ppo.init_state(k, cfg, table, T.TASK))(jax.random.split(jax.random.PRNGKey(0), 1))
     ts = ts._replace(params={**ts.params, "log_std": jnp.full_like(ts.params["log_std"], 0.0)})  # past the cap
-    hyper = ppo.hyper_stack([{"entropy": -10.0, "learning_rate": 1e-2}])  # a strong pull towards less noise
+    hyper = ppo.hyper_stack([{"entropy": -10.0, "learning_rate": 1e-2}], T.HYPER_DEFAULTS)  # a strong pull towards less noise
     for _ in range(3):
         ts, _ = iteration(ts, hyper, jnp.float32(0.0), jnp.bool_(True))
     log_std = np.asarray(ts.params["log_std"][0])

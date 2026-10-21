@@ -218,14 +218,16 @@ def exam_score(e: dict[str, Any], inside: list[str], key: str) -> float:
     return float(np.mean(worlds)) if worlds else float(np.mean([e["stats"][k][key] for k in inside]))
 
 
-def candidates(index: dict[str, Any], top: int, key: str) -> list[str]:
+def candidates(
+    index: dict[str, Any], top: int, key: str, score: Callable[[dict[str, Any], list[str], str], float] = exam_score
+) -> list[str]:
     """The checkpoints of a run worth benchmarking: the best by their training exams (each scored with its neighbours,
-    as one exam is small and noisy), plus the last one."""
+    as one exam is small and noisy, by SCORE: exam_score unless the mission has its own), plus the last one."""
     exams = index["exams"]
     if not exams:
         return []
     inside = [s["key"] for s in index["scenarios"] if s.get("in_training", True)]
-    raw = [exam_score(e, inside, key) for e in exams]
+    raw = [score(e, inside, key) for e in exams]
     smooth = [float(np.mean(raw[max(i - 1, 0) : i + 2])) for i in range(len(raw))]
     best = sorted(range(len(exams)), key=lambda i: (-smooth[i], -i))[:top]
     return sorted({exams[i]["name"] for i in best} | {exams[-1]["name"]})
