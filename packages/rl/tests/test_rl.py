@@ -233,6 +233,11 @@ def test_the_exploration_noise_stays_between_its_bounds():
     log_std = np.asarray(ts.params["log_std"])
     assert LOG_STD_RANGE[0] <= log_std.min() and log_std.max() <= LOG_STD_RANGE[1] + 1e-6
     assert math.exp(LOG_STD_RANGE[1]) == pytest.approx(0.5, abs=0.01)
+    # A run may cap it lower (Hyper.max_noise).
+    ts = ts._replace(params={**ts.params, "log_std": jnp.full_like(ts.params["log_std"], 5.0)})
+    for _ in range(3):
+        ts, _ = iteration(ts, ppo.hyper_stack([{"entropy": 1.0, "max_noise": 0.2}]), jnp.float32(0))
+    assert float(jnp.exp(ts.params["log_std"]).max()) == pytest.approx(0.2, abs=1e-4)
 
 
 def test_full_missions_come_in_as_the_pilot_learns():

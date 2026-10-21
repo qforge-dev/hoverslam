@@ -56,6 +56,13 @@ SCRATCH: dict[str, tuple[dict[str, float], int]] = {
     # all the same at 83 minutes (catch20): real missions are not the cause of the unlearning.
     "frontier": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.0}, 256),
     "rare": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03}, 256),
+    # What does unlearn: in every pilot checked, the entropy bonus pushed one or two of the three grid-fin commands
+    # (the sideways steering) to the noise ceiling of 0.5 within the hour, while the pilots that collapsed came to
+    # miss the slot drifting sideways (catch20-22). `quiet` drops the entropy bonus, `capped` caps the noise at 0.2,
+    # `steady` does both.
+    "quiet": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "entropy": 0.0}, 256),
+    "capped": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "max_noise": 0.2}, 256),
+    "steady": (_CURRICULUM | {"learning_rate": 1e-4, "lr_decay": 0.1, "full_missions": 0.03, "entropy": 0.0, "max_noise": 0.2}, 256),
 }
 
 

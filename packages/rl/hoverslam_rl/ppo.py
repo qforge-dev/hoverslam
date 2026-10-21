@@ -4,6 +4,7 @@ The critic has two heads: the usual value, and the model's own estimate of the c
 ("confidence"), which the viewer shows live.
 """
 
+import math
 from typing import Any, NamedTuple, cast
 
 import jax
@@ -40,6 +41,7 @@ class Hyper(NamedTuple):
     curriculum_step: jax.Array
     lr_decay: jax.Array  # the learning rate eases down to this share of itself by the end of the run (1: constant)
     full_missions: jax.Array  # up to this share of attempts fly the whole real mission (Mix.full; 0: none)
+    max_noise: jax.Array  # the exploration noise's ceiling (action standard deviation), at most LOG_STD_RANGE's
 
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
@@ -78,6 +80,7 @@ HYPER_DEFAULTS = {
     "curriculum_step": 0.01,
     "lr_decay": 1.0,
     "full_missions": DEFAULT_MIX.full,
+    "max_noise": math.exp(LOG_STD_RANGE[1]),
 }
 
 
@@ -312,7 +315,8 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
                 updates = jax.tree.map(lambda u: -hyper.learning_rate * schedule * warmup * u, updates)
                 updated = cast(Params, optax.apply_updates(params, updates))
                 # Keep the noise parameter itself in range, so it can always be pulled back from its bound.
-                updated = {**updated, "log_std": jnp.clip(updated["log_std"], *LOG_STD_RANGE)}
+                ceiling = jnp.minimum(jnp.log(hyper.max_noise), LOG_STD_RANGE[1])
+                updated = {**updated, "log_std": jnp.clip(updated["log_std"], LOG_STD_RANGE[0], ceiling)}
                 return (updated, opt_state), aux
 
             return jax.lax.scan(minibatch, (params, opt_state), perm)
