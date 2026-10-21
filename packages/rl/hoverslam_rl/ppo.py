@@ -39,6 +39,7 @@ class Hyper(NamedTuple):
     curriculum_threshold: jax.Array  # raise difficulty when this share of training attempts succeeds
     curriculum_step: jax.Array
     lr_decay: jax.Array  # the learning rate eases down to this share of itself by the end of the run (1: constant)
+    full_missions: jax.Array  # up to this share of attempts fly the whole real mission (Mix.full; 0: none)
 
 
 WARMUP_UPDATES = 1000  # optimizer updates (32 per iteration) before the full learning rate
@@ -76,6 +77,7 @@ HYPER_DEFAULTS = {
     "curriculum_threshold": 0.5,
     "curriculum_step": 0.01,
     "lr_decay": 1.0,
+    "full_missions": DEFAULT_MIX.full,
 }
 
 
@@ -233,7 +235,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
     sliders = len(task.group_names)
     step_all = jax.vmap(lambda e, g, a, k, t, d, f: step_autoreset(task, e, g, a, k, t, d, mix, f), in_axes=(0, 0, 0, 0, None, None, None))
 
-    def rollout_step(carry, _):
+    def rollout_step(carry, full):
         ts: TrainState = carry
         key, k_act, k_env = jax.random.split(ts.key, 3)
         raw = clean(ts.obs, 1e3)
@@ -243,7 +245,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         action = mean + jnp.exp(log_std) * jax.random.normal(k_act, mean.shape)
         logp = log_prob(mean, log_std, action)
         value, s_logit = critic(ts.params, obs_n)
-        out = step_all(ts.envs, ts.tags, action, jax.random.split(k_env, cfg.num_envs), table, ts.difficulty, mix.full_share(ts.peak))
+        out = step_all(ts.envs, ts.tags, action, jax.random.split(k_env, cfg.num_envs), table, ts.difficulty, full)
         reward = clean(out.reward, 1e3)
         ep_return = ts.ep_return + reward
         record = (
@@ -288,7 +290,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
         """One rollout and update; `progress` (0..1) is how far through its budget the run is."""
         # A cosine from the full learning rate down to lr_decay of it at the end of the run.
         schedule = hyper.lr_decay + (1 - hyper.lr_decay) * 0.5 * (1 + jnp.cos(jnp.pi * jnp.clip(progress, 0.0, 1.0)))
-        ts, (tr, (done, outcome, success, ep_return, info, raw_obs, tag)) = jax.lax.scan(rollout_step, ts, None, cfg.rollout)
+        ts, (tr, (done, outcome, success, ep_return, info, raw_obs, tag)) = jax.lax.scan(rollout_step, ts, jnp.full(cfg.rollout, mix.full_share(ts.peak, hyper.full_missions)))
         last_value, last_logit = critic(ts.params, normalize(ts.norm, clean(ts.obs, 1e3)))
         adv, ret, s_target = advantages(tr, last_value, jax.nn.sigmoid(last_logit), hyper.gamma)
 
@@ -354,7 +356,7 @@ def make_iteration(cfg: Config, table: jax.Array, task: Task, mix: Mix = DEFAULT
             f"{task.success}_rate": success_rate,
             f"{task.success}_rate_full_mission": full_rate,
             "full_mission_attempts": full_count,
-            "full_mission_share": mix.full_share(ts.peak),
+            "full_mission_share": mix.full_share(ts.peak, hyper.full_missions),
             "return": jnp.where(done, ep_return, 0.0).sum() / jnp.maximum(finished, 1),
             "difficulty": ts.difficulty.mean(),
             "difficulties": ts.difficulty,

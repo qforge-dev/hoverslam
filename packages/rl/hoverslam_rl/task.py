@@ -66,9 +66,9 @@ class Mix:
     review: float = 0.3
     probe: float = 0.05
 
-    def full_share(self, peak: jax.Array) -> jax.Array:
-        """The share of full missions for sliders that have reached these peaks."""
-        return self.full * jnp.clip(jnp.mean(peak) / self.full_from, 0.0, 1.0)
+    def full_share(self, peak: jax.Array, full: jax.Array | float | None = None) -> jax.Array:
+        """The share of full missions for sliders that have reached these peaks (up to FULL, by default `full`)."""
+        return (self.full if full is None else full) * jnp.clip(jnp.mean(peak) / self.full_from, 0.0, 1.0)
 
 
 class Step(NamedTuple):

@@ -243,3 +243,6 @@ def test_full_missions_come_in_as_the_pilot_learns():
     # By default real missions wait until the sliders are well on, and stay a small share.
     assert float(Mix().full_share(jnp.full(5, 0.3))) == pytest.approx(0.05)
     assert float(Mix().full_share(jnp.ones(5))) == pytest.approx(0.1)
+    # A run may set its own share (Hyper.full_missions), none at all included.
+    assert float(Mix().full_share(jnp.ones(5), 0.03)) == pytest.approx(0.03)
+    assert float(Mix().full_share(jnp.ones(5), jnp.float32(0.0))) == 0
