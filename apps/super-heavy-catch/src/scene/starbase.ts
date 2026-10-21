@@ -1,15 +1,14 @@
 // Starbase Pad 1, drawn in the simulator frame (origin at the foot of the tower, x east, y north, z up) at the real
 // layout and orientation (tower.ts, RESEARCH.md §8-§10): the 143 m lattice tower with its carriage and two arms
-// moving as the frames say (mechazilla.ts), the tank farm to the north and the pad's concrete (pad.ts). No launch
-// mount is drawn, though the simulator keeps one under the catch point. The site is land only: no sea is simulated
-// or drawn.
+// moving as the frames say (mechazilla.ts), the launch mount, the tank farm to the north and the pad's concrete
+// (pad.ts). The site is land only: no sea is simulated or drawn.
 
 import * as THREE from "three";
 import type { Environment, LandingSite, ParamValues, Particles, Surface } from "@rud/viewer";
 import type { CatchFrame } from "../sim/catch";
 import { PAD_1, Tower } from "../sim/tower";
 import { Mechazilla, towerMaterials } from "./mechazilla";
-import { tankFarm } from "./pad";
+import { launchMount, tankFarm } from "./pad";
 import { canvasTexture, speckle } from "./steelwork";
 
 const G = PAD_1;
@@ -58,12 +57,18 @@ export class StarbaseSite implements LandingSite<CatchFrame> {
     pad.receiveShadow = true;
     this.site.add(land, pad);
 
-    // The tower, square to its own frame: its arms reach towards the catch point along u.
+    // The tower, square to its own frame: its arms reach towards the launch mount along u.
     this.mechazilla = new Mechazilla(G, materials);
     this.mechazilla.group.rotation.z = G.heading;
     this.mechazilla.group.add(this.beacon);
     this.beacon.position.set(0, 0, G.height + 3.2);
     this.site.add(this.mechazilla.group);
+
+    // The launch mount, centred under the catch point.
+    const mount = launchMount(G, materials);
+    mount.position.set(u[0] * G.mountDistance, u[1] * G.mountDistance, 0);
+    mount.rotation.z = G.heading;
+    this.site.add(mount);
 
     // The tank farm about 120 m north, the deluge tanks and the pipe rack to the pad.
     const v = this.tower.v;
@@ -94,7 +99,7 @@ export class StarbaseSite implements LandingSite<CatchFrame> {
     return G.groundElevation + 2;
   }
 
-  /** The simulator's mount deck over it (not drawn), else the ground: there is no water to fall into here. */
+  /** The mount's deck over it, else the ground: there is no water to fall into here. */
   surfaceAt(p: THREE.Vector3): Surface {
     const local = this.environment.root.worldToLocal(this.probe.copy(p));
     const [a, b] = this.tower.local([local.x, local.y, local.z]);
