@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun --hot scripts/serve.ts",
+    "build": "bun scripts/build-site.ts",
     "fetch": "scripts/fetch.sh",
     "typecheck": "tsc -p tsconfig.json"
   },
