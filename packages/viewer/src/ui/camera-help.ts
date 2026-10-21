@@ -25,7 +25,8 @@ export class CameraHelp {
   private hintTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    this.setFolded(!!store.get("hoverslam.camHelpFolded"));
+    // Folded on a first visit, the picture first; open from then on once someone opens it.
+    this.setFolded(store.get("hoverslam.camHelpFolded") !== "");
     const head = byId("cam-help-head");
     head.onclick = () => {
       this.toggle();

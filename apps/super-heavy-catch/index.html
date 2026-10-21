@@ -18,8 +18,8 @@
       <div class="eyebrow facts" id="model-facts"></div>
     </div>
     <nav class="modes">
-      <button data-mode="watch" class="on">Watch training</button>
-      <button data-mode="test">Test the model</button>
+      <button data-mode="watch" class="on" title="Training as a time-lapse, or one checkpoint at a time">Watch training</button>
+      <button data-mode="test" title="The best model flies live while you change the world">Test the model</button>
       <button data-mode="supercut" title="Every filmed attempt, from the first try to the best model, all at once">Supercut</button>
     </nav>
     <nav class="cams">
@@ -44,6 +44,7 @@
     </div>
     <div id="checkpoint"></div>
     <div id="exam-score"></div>
+    <div id="watch-next" class="next"><button data-goto="test" class="primary">Test it yourself →</button></div>
   </div>
 
   <div id="callouts"></div>
@@ -89,7 +90,8 @@
     <div class="controls">
       <button id="play" title="Play / pause (space)">❚❚</button>
       <button id="restart" title="Restart (r)">↺</button>
-      <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select>
+      <button id="lapse" title="From the first try to the best model in under a minute (t)">Time-lapse</button>
     </div>
     <div class="track">
       <div class="track-label">Training <span>drag through checkpoints · ← →</span></div>
@@ -133,7 +135,8 @@
       <label class="sb-field">Pilot<select id="pilot"></select></label>
       <label class="sb-field">Conditions<select id="sandbox-preset"></select></label>
       <button id="sandbox-launch" class="primary">Launch again ⟲</button>
-      <div class="sb-hint">The model flies live. Change the world while it flies; ⟲ settings apply on the next launch.</div>
+      <div class="sb-hint">The model flies live. Change the world while it flies; ⟲ settings apply on the next launch.
+        <button class="link" data-goto="watch">Watch it learn →</button></div>
     </div>
     <div id="sandbox-sliders"></div>
   </aside>
@@ -143,10 +146,15 @@
     <div id="sc-count">–</div>
     <div id="sc-sub"></div>
     <div id="sc-tallies"></div>
+    <div id="sc-next" class="next">
+      <button data-goto="test" class="primary">Test it yourself →</button>
+      <button data-goto="watch">Watch it learn</button>
+    </div>
   </section>
 
   <section id="supercut-panel">
     <label class="sb-field">Conditions<select id="supercut-scenario"></select></label>
+    <button id="rec-toggle" title="Record this supercut as a video">● Record</button>
     <button id="rec-vertical" class="primary" title="1080×1920 for Reels, TikTok and Shorts">● Record 9:16</button>
     <button id="rec-landscape" title="1920×1080 for X, LinkedIn and YouTube">● Record 16:9</button>
     <div id="sc-status">Records from the start to the catch, with sound and titles.</div>

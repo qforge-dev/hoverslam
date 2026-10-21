@@ -1,6 +1,7 @@
-// The viewer for one mission: Watch training (replay every exam checkpoint), Test the model (the trained
-// network flies live while the world changes) and Supercut (every filmed attempt at once, recordable). It
-// works from the Mission contract and the services it is given; the app's composition root builds both.
+// The viewer for one mission: Supercut (every filmed attempt at once, recordable), Test the model (the
+// trained network flies live while the world changes) and Watch training (replay every exam checkpoint, as a
+// time-lapse from the first try to the best model or one at a time). It works from the Mission contract and
+// the services it is given; the app's composition root builds both.
 
 import * as THREE from "three";
 import {
@@ -20,6 +21,7 @@ import type { LandingSite, Mission, OutcomeSpec, ParamValues, VehicleModel } fro
 import type { Recorder, VideoFormat, VideoScale } from "./recorder";
 import type { Stage } from "./stage";
 import { heroFor, planSupercut, SupercutPresenter, type SupercutPlan } from "./supercut";
+import { planTimeLapse, TIME_LAPSE } from "./time-lapse";
 import type { Announcer } from "./ui/announcer";
 import type { CameraHelp } from "./ui/camera-help";
 import type { Hud } from "./ui/hud";
@@ -28,6 +30,7 @@ import { Timeline } from "./ui/timeline";
 import { WorldControls } from "./ui/world-controls";
 
 export type ViewerMode = "watch" | "test" | "supercut";
+const MODES: readonly ViewerMode[] = ["supercut", "test", "watch"];
 
 export interface ViewerServices {
   stage: Stage;
@@ -92,6 +95,11 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
   /** An automatic loop rather than someone starting an attempt (no sonic boom). */
   private autoRestart = false;
   private confidence: ArrayLike<number> | null = null;
+  // The time-lapse: the checkpoints it visits and where it is; off once someone takes the slider.
+  private lapse: number[] | null = null;
+  private lapseAt = 0;
+  private lapseWanted = true;
+  private advancing = false;
   // Supercut
   private plan: SupercutPlan | null = null;
   private lastBoom = 0;
@@ -121,8 +129,8 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       shake: () => effects.shake,
     };
     this.cameras = new CameraDirector(stage.camera, stage.canvas, keyboard, subject, help, mission.siteCameras);
-    this.learning = new LearningPanel({ ...mission.learning, kinds: mission.milestones.kinds, success: this.success }, (i) => void this.setExam(i));
-    this.timeline = new Timeline(mission.milestones.kinds, (i) => void this.setExam(i), this.success);
+    this.learning = new LearningPanel({ ...mission.learning, kinds: mission.milestones.kinds, success: this.success }, (i) => void this.seek(i));
+    this.timeline = new Timeline(mission.milestones.kinds, (i) => void this.seek(i), this.success);
     this.supercutView = new SupercutPresenter(mission.tallies, mission.brand);
     this.live = new LiveFlight(mission.simulator, params.values());
     stage.onResize(() => this.learning.draw());
@@ -132,7 +140,10 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
 
   // ---------------------------------------------------------------- start
 
-  /** Open the run holding the best model (or ?run=NAME; ?runs shows a picker of every run). */
+  /**
+   * Open the run holding the best model (or ?run=NAME; ?runs shows a picker of every run) in the page's
+   * first mode: ?mode=supercut|test|watch, else the one the page marks on its body.
+   */
   async start(): Promise<void> {
     const loading = byId("loading");
     const query = new URLSearchParams(location.search);
@@ -154,6 +165,8 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     };
     this.animate();
     await this.loadRun(first.name);
+    const asked = query.get("mode");
+    await this.setMode(MODES.find((m) => m === asked) ?? MODES.find((m) => document.body.classList.contains(m)) ?? "watch");
   }
 
   private pickable(run: Run<F>): [number, string][] {
@@ -198,6 +211,15 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     }
     if (this.ghostsOn) await this.buildGhosts();
     if (this.mode === "test") await this.loadPolicy();
+  }
+
+  /** Someone picks a checkpoint (slider, marks, arrows, charts): the time-lapse stops there. */
+  private async seek(i: number): Promise<void> {
+    if (this.lapse) {
+      this.lapseWanted = false;
+      this.stopLapse();
+    }
+    await this.setExam(i);
   }
 
   private scenarioParams(): ParamValues {
@@ -257,11 +279,13 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
   private async setMode(mode: ViewerMode): Promise<void> {
     const wasSupercut = this.mode === "supercut";
     this.mode = mode;
-    for (const m of ["watch", "test", "supercut"]) document.body.classList.toggle(m, m === mode);
+    for (const m of MODES) document.body.classList.toggle(m, m === mode);
     for (const b of all("[data-mode]")) b.classList.toggle("on", b.dataset.mode === mode);
     byId("charts").classList.remove("open");
     byId("charts-toggle").classList.remove("on");
     if (mode !== "test") this.live.stop();
+    if (this.lapse) this.stopLapse();
+    byId("watch-next").classList.remove("show");
     if (mode === "supercut") {
       await this.buildSupercut();
       return;
@@ -279,7 +303,60 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       this.launch();
     } else {
       await this.setScenario(this.scenario);
+      if (this.lapseWanted) await this.startLapse();
     }
+  }
+
+  // ---------------------------------------------------------------- watch: the time-lapse
+
+  /** From the first try to the best model at TIME_LAPSE's pace, each checkpoint right after the last. */
+  private async startLapse(): Promise<void> {
+    const run = this.run;
+    if (!run) return;
+    const best = run.bestExam;
+    const flights = await Promise.all(run.exams.slice(0, best + 1).map((_, i) => run.flightsOf(i)));
+    const landed = (f: Flight) => this.outcome(run.outcomeOf(f, this.scenario, this.attempt))?.name === this.success.outcome;
+    const firstLanding = flights.findIndex(landed);
+    this.lapse = planTimeLapse(
+      flights.map((f) => run.endOf(f, this.scenario, this.attempt) / run.hz),
+      firstLanding >= 0 ? [firstLanding] : [],
+      this.milestones.map((m) => m.exam),
+    );
+    this.lapseAt = 0;
+    this.setSpeed(TIME_LAPSE.speed);
+    this.playing = true;
+    byId("play").textContent = "❚❚";
+    byId("lapse").classList.add("on");
+    byId("watch-next").classList.remove("show");
+    await this.setExam(this.lapse[0] ?? 0);
+  }
+
+  /** The time-lapse ends, by itself on the best model or when someone takes over: back to normal speed. */
+  private stopLapse(): void {
+    this.lapse = null;
+    this.setSpeed(1);
+    byId("lapse").classList.remove("on");
+  }
+
+  /** The attempt on screen has ended and been held: the time-lapse's next checkpoint, or its end. */
+  private async advanceLapse(): Promise<void> {
+    const next = this.lapse?.[this.lapseAt + 1];
+    if (next === undefined) {
+      // The best model has landed (or not): it keeps flying at normal speed, and the page points onwards.
+      this.stopLapse();
+      byId("watch-next").classList.add("show");
+      return;
+    }
+    this.advancing = true;
+    this.lapseAt += 1;
+    this.autoRestart = true;
+    await this.setExam(next);
+    this.advancing = false;
+  }
+
+  private setSpeed(speed: number): void {
+    this.speed = speed;
+    byId("speed", HTMLSelectElement).value = String(speed);
   }
 
   // ---------------------------------------------------------------- test: the model flies live
@@ -415,8 +492,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       plan.first ? practiceFlights(run, plan.first.exam, dt) : 0,
       this.trainingTallies(run.exams[plan.hero.exam]?.totals),
     );
-    this.speed = 1;
-    byId("speed", HTMLSelectElement).value = "1";
+    this.setSpeed(1);
     this.playing = true;
     this.cameras.setSwarmShot(true);
     this.restart();
@@ -570,6 +646,21 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     const speed = byId("speed", HTMLSelectElement);
     speed.onchange = () => {
       this.speed = Number(speed.value);
+      speed.blur();
+    };
+    const lapse = byId("lapse");
+    lapse.onclick = () => {
+      this.lapseWanted = !this.lapse;
+      if (this.lapse) this.stopLapse();
+      else void this.startLapse();
+      lapse.blur();
+    };
+    // The way on from one mode to the next: Supercut, then Test the model, then Watch training.
+    for (const b of all("[data-goto]")) b.onclick = () => void this.setMode((b.dataset.goto as ViewerMode) ?? "test");
+    const record = byId("rec-toggle");
+    record.onclick = () => {
+      record.classList.toggle("on", byId("supercut-panel").classList.toggle("open"));
+      record.blur();
     };
     const ghosts = byId("ghosts", HTMLInputElement);
     ghosts.onchange = async () => {
@@ -614,9 +705,10 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
         e.preventDefault();
         togglePlay();
       }
-      if (e.key === "ArrowRight" && this.mode !== "test") void this.setExam(this.exam + 1);
-      if (e.key === "ArrowLeft" && this.mode !== "test") void this.setExam(this.exam - 1);
+      if (e.key === "ArrowRight" && this.mode === "watch") void this.seek(this.exam + 1);
+      if (e.key === "ArrowLeft" && this.mode === "watch") void this.seek(this.exam - 1);
       if (e.key === "r") this.restart();
+      if (e.key === "t" && this.mode === "watch") lapse.click();
       if (e.key === "g") {
         ghosts.checked = !ghosts.checked;
         ghosts.dispatchEvent(new Event("change"));
@@ -681,7 +773,10 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     if (!spec) return;
     if (this.plan) {
       this.supercutView.add(spec.tally);
-      if (spec.name === this.success.outcome) this.supercutView.heroLanded(this.t);
+      if (spec.name === this.success.outcome) {
+        this.supercutView.heroLanded(this.t);
+        byId("sc-next").classList.add("show");
+      }
     }
     announcer.showBanner(spec.banner, spec.tone, this.plan && spec.name === this.success.outcome ? this.supercutView.heroDetail() : undefined);
     const where = this.model.group.getWorldPosition(new THREE.Vector3());
@@ -747,7 +842,9 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       // In the supercut, the landings it points out may still be on their way down: wait for them.
       const waiting = this.plan !== null && this.endHold < 25 && (this.ghosts.some((g) => g.label && !g.ended) || performance.now() - this.labelLandedAt < 4000);
       if (recorder.active && this.endHold > 4.5 && !waiting) void this.finishRecording();
-      if (this.endHold > (this.plan ? 7 : 5) && !waiting) {
+      if (this.lapse && !this.plan) {
+        if (this.endHold > TIME_LAPSE.hold && !this.advancing) void this.advanceLapse();
+      } else if (this.endHold > (this.plan ? 7 : 5) && !waiting) {
         this.autoRestart = true;
         this.restart();
       }

@@ -314,3 +314,25 @@ body.recording { background: #000; }
 #stage canvas { cursor: grab; }
 body.recording #cam-help { display: none; }
 #run { margin-left: 8px; }
+
+/* ---------------------------------------------------------------- the way on: Supercut, Test the model, Watch training */
+/* Shown once there is something to have seen: the best model's landing in the Supercut, the time-lapse's end. */
+.next { display: none; gap: 2px; margin-top: 16px; }
+.next.show { display: flex; animation: rise 0.6s ease-out; }
+.next button { padding: 9px 16px; }
+#watch-next { justify-content: center; margin-top: 10px; }
+body.watch:has(#watch-next.show) #callouts { top: 196px; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+.sb-hint .link { all: unset; display: block; margin-top: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); cursor: pointer; }
+.sb-hint .link:hover { color: var(--paper); }
+#lapse { width: auto; padding: 7px 10px; }
+body:not(.watch) #lapse { display: none; }
+/* The Supercut's recording tools stay folded behind one button until asked for. */
+#supercut-panel:not(.open) > button:not(#rec-toggle), #supercut-panel:not(.open) #rec-options, #supercut-panel:not(.open) #sc-status { display: none; }
+/* Phones: the way on sits just above the Supercut's panel, clear of the callouts and the banner; in Watch
+   training the callouts make room for it. */
+@media (max-width: 560px) {
+  body.supercut #sc-next { position: fixed; left: 8px; right: 8px; bottom: 150px; }
+  #sc-next button { flex: 1 1 0; padding: 9px 4px; font-size: 11px; }
+  body.watch:has(#watch-next.show) #callouts { top: calc(var(--top-h, 140px) + 150px); }
+}
