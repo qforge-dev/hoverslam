@@ -307,16 +307,25 @@ async def tower(
     num_envs: int = 2048,
     lam: float = 0.99,
     script_share: float = 0.0,
+    warm_run: str = "",
+    warm_exam: str = "",
+    learning_rate: float = 0.0,
+    critic_warmup: int = 0,
 ) -> dict[str, float]:
     """Train the tower's pilot against the booster pilot BOOSTER (RUN/EXAM in the flights volume), frozen, on one GPU
     of GPU_MODEL for MINUTES, with the settings the booster's own best pilot learnt with ("rare", 6.4 s per update).
     It drives the tower on its own (SCRIPT_SHARE 0), or added to that share of the scripted tower's command. Its flight
-    log lands as PREFIX-tower; benchmark it with benchmark_runs --tower-of BOOSTER."""
+    log lands as PREFIX-tower; benchmark it with benchmark_runs --tower-of BOOSTER. WARM_RUN/WARM_EXAM: go on from a
+    tower's pilot already trained, at LEARNING_RATE (a continued pilot needs far less than the 1e-4 it learnt with: the
+    booster unlearnt at 1e-4 and at 3e-5, joint1 and joint3), its critic alone learning for CRITIC_WARMUP iterations."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
     agent, hidden = SCRATCH["rare"]
+    if learning_rate:
+        agent = agent | {"learning_rate": learning_rate}
     handle = await context.runs.with_options(key=f"{prefix}/tower", seed=int(context.seed), resources=gpu).submit_async(
         train, name=f"{prefix}-tower", minutes=minutes, hidden=hidden, agents={"tower": agent},
         rollout=rollout, num_envs=num_envs, lam=lam, tower_of=booster, script_share=script_share,
+        warm_run=warm_run, warm_exam=warm_exam, critic_warmup=critic_warmup,
     )
     result = await handle.result_async()
     return {f"{prefix}-tower": result.catch_rates["tower"]}
