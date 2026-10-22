@@ -10,7 +10,16 @@ def test_every_lineup_uses_known_settings():
 
 
 def test_the_scratch_lineup():
-    assert list(SCRATCH) == ["base", "decay", "big", "decay-seed2", "simple", "dials", "dials-decay", "dials-decay-capped"]
+    assert list(SCRATCH) == [
+        "base",
+        "decay",
+        "big",
+        "decay-seed2",
+        "simple",
+        "dials",
+        "dials-decay",
+        "dials-decay-capped",
+    ]
     assert {label: hidden for label, (_, hidden) in SCRATCH.items()} == {
         "base": 256,
         "decay": 256,
@@ -35,9 +44,23 @@ def test_scratch_passes_the_rollout_shape_and_lambda_on_with_trains_defaults():
     import app
 
     scratch = inspect.signature(app.scratch.local).parameters
+    targeted = inspect.signature(app.continue_targeted.local).parameters
     train = inspect.signature(app.train.local).parameters
     for name in ("rollout", "num_envs", "lam"):
         assert scratch[name].default == train[name].default
+        assert targeted[name].default == train[name].default
+
+
+def test_the_gentle_capped_continuation_matches_the_capped_pilot_at_its_final_rate():
+    import pytest
+
+    import app
+
+    trained, _ = SCRATCH["dials-decay-capped"]
+    gentle = app.CONTINUE["dials-capped-gentle"]
+    assert {k: v for k, v in gentle.items() if k != "learning_rate"} == trained
+    assert gentle["learning_rate"] == pytest.approx(3e-4 * trained["lr_decay"])
+    assert app.STRONG_WIND["wind_speed"][1] > 12.0  # past the training range, which stays as it is
 
 
 def test_the_capped_pilot_keeps_its_noise_at_or_below_its_ceiling():

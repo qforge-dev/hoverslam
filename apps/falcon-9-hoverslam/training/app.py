@@ -85,6 +85,9 @@ CONTINUE: dict[str, dict[str, float]] = {
     # A gentle continuation's best carried on more gently still: at 1e-4 cont7s peaked within its first hour, then
     # drifted down on the full range.
     "simple-polish": _CURRICULUM | {"dials": 0.0, "learning_rate": 3e-5, "lr_decay": 0.1},
+    # A dials-decay-capped pilot carried on at the rate its schedule ended on (3e-4 x 0.1), easing to a tenth again:
+    # Super Heavy's continuations only improved at about a third of the rate they had diverged at.
+    "dials-capped-gentle": _CURRICULUM | {"dials": 1.0, "learning_rate": 3e-5, "lr_decay": 0.1, "max_noise": 0.2},
 }
 
 
@@ -559,6 +562,9 @@ WEAK_SPOTS: dict[str, list[float]] = {
 GENTLE = {"learning_rate": 1e-4, "lr_decay": 0.1, "curriculum_threshold": 0.3, "curriculum_step": 0.01}
 # Wind alone: the benchmark's weakest factor for the realistic-envelope pilots (52% at 8.6 m/s, 38% at 11.4 m/s).
 WIND_SPOT: dict[str, list[float]] = {"wind_speed": [8.0, 12.0]}
+# The 0.767 pilot lands 44% of realistic missions at 10-12 m/s, the top of its training range: practice reaching past it,
+# so 10-12 m/s sits mid-range. Only the practice share goes there; the training ranges and the benchmark stay as they are.
+STRONG_WIND: dict[str, list[float]] = {"wind_speed": [9.0, 15.0]}
 
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
@@ -572,13 +578,21 @@ async def continue_targeted(
     share: float = 0.25,
     only: list[str] | None = None,
     setting: str = "",
+    rollout: int = 32,
+    num_envs: int = 8192,
+    lam: float = 0.95,
 ) -> dict[str, float]:
     """Continue one pilot side by side on one GPU each: `plain` as before, `focus` with SHARE of its practice
-    attempts on WEAK_SPOTS, `wind` with SHARE on WIND_SPOT. SETTING names a CONTINUE setting to continue with (it
+    attempts on WEAK_SPOTS, `wind` with SHARE on WIND_SPOT, `wind15` with SHARE on STRONG_WIND. SETTING names a CONTINUE setting to continue with (it
     should match the pilot's curriculum, e.g. simple-gentle for a simple pilot); GENTLE otherwise. Benchmark them
     afterwards to see whether the targeted practice helped."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
-    variants = {"plain": ({}, 0.0), "focus": (WEAK_SPOTS, share), "wind": (WIND_SPOT, share)}
+    variants = {
+        "plain": ({}, 0.0),
+        "focus": (WEAK_SPOTS, share),
+        "wind": (WIND_SPOT, share),
+        "wind15": (STRONG_WIND, share),
+    }
     agent = CONTINUE[setting] if setting else GENTLE
     labels = only or list(variants)
 
@@ -595,6 +609,9 @@ async def continue_targeted(
             warm_exam=warm_exam,
             focus=focus,
             focus_share=focus_share,
+            rollout=rollout,
+            num_envs=num_envs,
+            lam=lam,
         )
         return await handle.result_async()
 
