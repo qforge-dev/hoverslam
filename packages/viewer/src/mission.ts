@@ -3,8 +3,8 @@
 // (watching training, flying the model live, the supercut) works from this.
 
 import type * as THREE from "three";
-import type { MilestoneBook, MilestoneKind, SuccessWords } from "@rud/data";
-import type { CoreFrame, Simulator } from "@rud/sim";
+import type { MilestoneBook, MilestoneKind, Run, SuccessWords } from "@rud/data";
+import type { CoreFrame, Policy, Simulator } from "@rud/sim";
 import type { Sound } from "./audio";
 import type { SiteCameras } from "./cameras";
 import type { Surface } from "./effects";
@@ -108,6 +108,11 @@ export interface Mission<F extends CoreFrame, S, P extends ParamValues> {
   /** Shown on videos, e.g. "LABQOAT / HOVERSLAM". */
   readonly brand: string;
   readonly simulator: Simulator<S, F, P>;
+  /**
+   * The pilot Test the model flies, from the run's trained one: a mission whose simulator holds a second learned pilot
+   * (Super Heavy's tower) loads it here and may fly the first differently alongside it. The trained one when left out.
+   */
+  readonly preparePilot?: (run: Run, policy: Policy) => Promise<Policy>;
   /** The parameter names the simulator needs (checked against params.json). */
   readonly paramNames: readonly string[];
   /** Indexed by outcome code. */

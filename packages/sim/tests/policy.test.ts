@@ -33,6 +33,18 @@ describe("policy", () => {
     expect(policy.act([1e6, 0]).action[0]).toBeCloseTo(silu(silu(10)), 4);
   });
 
+  test("steady gives an input that never varied in training a spread of 1, and leaves the rest alone", () => {
+    const still = new Float32Array(values);
+    const v = layout.find((l) => l.name === "norm_var")!.offset;
+    still[v + 1] = 1e-8; // the second input never moved while it trained
+    const raw = new Policy(still, layout);
+    expect(raw.act([1, 0.01]).action[1]).toBeCloseTo(silu(silu(10)), 4); // 0.01 is 100 standard deviations: clipped
+    const steady = raw.steady();
+    expect(steady.act([1, 0.01]).action[1]).toBeCloseTo(silu(silu(0.01)), 5);
+    expect(steady.act([5, 0]).action[0]).toBeCloseTo(raw.act([5, 0]).action[0]!, 6);
+    expect(raw.act([1, 0.01]).action[1]).toBeCloseTo(silu(silu(10)), 4); // the original is untouched
+  });
+
   test("counts only the actor's weights as the pilot", () => {
     expect(Policy.pilotParameters(layout)).toBe(3 * (4 + 2));
   });

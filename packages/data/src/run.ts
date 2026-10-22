@@ -127,6 +127,11 @@ export class Run<F extends CoreFrame = CoreFrame> {
   }
 
   /** The weights of a checkpoint's model, for flying it live. A packed run ships only the best one. */
+  /** A file of this run's own, e.g. a second pilot's model beside the first's. */
+  fileUrl(name: string): string {
+    return `${this.url}/${name}`;
+  }
+
   policyUrl(examIndex: number): string {
     return this.packed ? `${this.url}/model.bin` : `${this.url}/${this.exam(examIndex).name}.policy.bin`;
   }

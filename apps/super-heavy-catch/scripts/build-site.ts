@@ -25,6 +25,7 @@ interface Index {
   scenarios: { key: string }[];
   frame_fields: string[];
   best_exam?: number;
+  tower?: unknown;
   [key: string]: unknown;
 }
 
@@ -95,6 +96,8 @@ async function packRun(name: string): Promise<{ name: string; exams: number; bes
     await Bun.write(join(dst, "training", `${index.scenarios[s]?.key}.bin`), new Uint16Array(values));
   }
   await cp(join(src, `${exams[best]?.name}.policy.bin`), join(dst, "model.bin"));
+  // A learned tower for Test the model, when one is attached (scripts/attach-tower.ts).
+  if (index.tower) await cp(join(src, "tower.bin"), join(dst, "tower.bin"));
   const packed = { ...index, frame_fields: fields, best_exam: best, packed: { lo, hi, ends, outcomes } };
   await writeFile(join(dst, "index.json"), JSON.stringify(packed));
   return { name, exams: exams.length, best: true };

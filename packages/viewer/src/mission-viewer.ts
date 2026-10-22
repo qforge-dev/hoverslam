@@ -403,7 +403,8 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     if (!run) return;
     const res = await fetch(run.policyUrl(this.exam));
     if (!res.ok) throw new Error(`Cannot load the model: ${res.status}`);
-    this.live.policy = Policy.fromBuffer(await res.arrayBuffer(), run.index.policy_layout);
+    const policy = Policy.fromBuffer(await res.arrayBuffer(), run.index.policy_layout);
+    this.live.policy = this.mission.preparePilot ? await this.mission.preparePilot(run, policy) : policy;
     byId("pilot", HTMLSelectElement).value = String(this.exam);
   }
 

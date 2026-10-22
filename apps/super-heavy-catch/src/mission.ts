@@ -1,11 +1,13 @@
 // The Super Heavy tower catch, as a Mission for the shared viewer: what it simulates, draws, calls out and measures.
 
+import type { Run } from "@rud/data";
+import { Policy, type TensorLayout } from "@rud/sim";
 import { stormLook, type Mission, type ParamValues, type WorldLook } from "@rud/viewer";
 import { MILESTONE_KINDS, catchMilestones } from "./milestones";
 import { StarbaseSite } from "./scene/starbase";
 import { SuperHeavyModel } from "./scene/superheavy";
 import { PIN_HEIGHT } from "./sim/booster";
-import { CatchSimulator, Outcome, type CatchFrame, type CatchState } from "./sim/catch";
+import { CatchSimulator, LearnedTower, Outcome, SwitchableTower, type CatchFrame, type CatchState } from "./sim/catch";
 import { CATCH_PARAMS, type CatchParams } from "./sim/params";
 import { PAD_1, Tower } from "./sim/tower";
 import { CATCH_VOCABULARY } from "./vocabulary";
@@ -13,9 +15,39 @@ import { CATCH_VOCABULARY } from "./vocabulary";
 const num = (p: ParamValues, name: string, fallback: number) => p[name] ?? fallback;
 const CATCH_POINT = new Tower(PAD_1).catchPoint();
 
+/** A run's learned tower: its model beside the booster's (scripts/attach-tower.ts), named in index.json. */
+interface TowerModel {
+  readonly file: string;
+  readonly layout: readonly TensorLayout[];
+  readonly source: string;
+}
+
+/** Who drives the tower in Test the model: the run's learned tower when it has one and it is chosen, else the rule. */
+export const towerPilot = new SwitchableTower();
+
+/**
+ * Test the model's pilots: the run's learned tower, loaded once, and the booster's pilot. Beside a learned tower the
+ * booster flies as it did in that tower's training, its never-moving inputs (the carriage) at their own scale
+ * (Policy.steady, training/catch/tower.py steady); beside the rule, as it trained.
+ */
+async function preparePilot(run: Run, policy: Policy): Promise<Policy> {
+  const model = (run.index as unknown as { tower?: TowerModel }).tower;
+  towerPilot.learned = null;
+  if (model) {
+    const res = await fetch(run.fileUrl(model.file));
+    if (res.ok) towerPilot.learned = new LearnedTower(Policy.fromBuffer(await res.arrayBuffer(), model.layout));
+  }
+  document.dispatchEvent(new CustomEvent("tower-pilot", { detail: { learned: towerPilot.learned !== null, source: model?.source ?? "" } }));
+  const steady = policy.steady();
+  const flying = Object.create(policy) as Policy;
+  flying.act = (obs) => (towerPilot.flying === "learned" ? steady : policy).act(obs);
+  return flying;
+}
+
 export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
   brand: "LABQOAT / SUPER HEAVY CATCH",
-  simulator: new CatchSimulator(),
+  simulator: new CatchSimulator(undefined, undefined, towerPilot),
+  preparePilot,
   paramNames: CATCH_PARAMS,
   outcomes: [
     { name: "flying", banner: "", tone: "", effect: "none", tally: "" },

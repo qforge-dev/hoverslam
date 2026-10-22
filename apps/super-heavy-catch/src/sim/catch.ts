@@ -12,7 +12,7 @@
 import {
   Aerodynamics, add, advanceWeather, airDensity, clamp, col, cross, FLYING, mtv, mul, mv, norm, quatMul, quatToMat, rad, speedOfSound,
   StandardRandom, startAir, startMicroburst, sub, windAt,
-  type CoreFrame, type Quat, type Random, type Simulator, type Vec2, type Vec3, type WeatherState,
+  type CoreFrame, type Policy, type Quat, type Random, type Simulator, type Vec2, type Vec3, type WeatherState,
 } from "@rud/sim";
 import {
   comHeight, ENGINES, engineFlow, engineThrust, FIN_HEIGHT, FIN_SPAN, FINS, inertia, LENGTH, PIN_AZIMUTHS, PIN_HEIGHT, PIN_REACH, puddles,
@@ -211,6 +211,33 @@ export class ScriptedTower implements TowerPilot {
     const close = at("go") > 0.5 && sideways < this.triggerRadius && above > 0 && above < this.triggerHeight;
     void P;
     return [clamp(-at("carriage"), -1, 1), close ? 1 : -1, close ? 1 : -1];
+  }
+}
+
+/**
+ * The tower as a trained network flies it (training/catch/tower.py, the pilot commanding the tower alone): its mean
+ * command for the tower's observation, within the tower's -1..1.
+ */
+export class LearnedTower implements TowerPilot {
+  constructor(readonly policy: Policy) {}
+
+  act(o: readonly number[]): readonly number[] {
+    return this.policy.act(o).action.map((a) => clamp(a, -1, 1));
+  }
+}
+
+/** The tower's pilot as Test the model offers it: the learned one when there is one and it is chosen, else the rule. */
+export class SwitchableTower implements TowerPilot {
+  readonly scripted = new ScriptedTower();
+  learned: LearnedTower | null = null;
+  useLearned = true;
+
+  get flying(): "learned" | "scripted" {
+    return this.useLearned && this.learned ? "learned" : "scripted";
+  }
+
+  act(o: readonly number[], P: CatchParams): readonly number[] {
+    return this.flying === "learned" && this.learned ? this.learned.act(o) : this.scripted.act(o, P);
   }
 }
 

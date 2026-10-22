@@ -27,7 +27,10 @@ interface Tensor {
 export class Policy {
   private readonly tensors = new Map<string, Tensor>();
 
-  constructor(blob: Float32Array, layout: readonly TensorLayout[]) {
+  constructor(
+    private readonly blob: Float32Array,
+    private readonly layout: readonly TensorLayout[],
+  ) {
     for (const l of layout) {
       const n = l.shape.reduce((a, b) => a * b, 1);
       this.tensors.set(l.name, { data: blob.subarray(l.offset, l.offset + n), shape: l.shape });
@@ -41,6 +44,21 @@ export class Policy {
   /** Weights of the actor's part that flies: what the size of a "pilot" counts. */
   static pilotParameters(layout: readonly TensorLayout[]): number {
     return layout.filter((l) => l.name.startsWith("actor.")).reduce((a, l) => a + l.shape.reduce((x, y) => x * y, 1), 0);
+  }
+
+  /**
+   * The same pilot with every input whose spread in training stayed under STILL given a spread of 1. An input a pilot
+   * never saw change (Super Heavy's carriage, which the scripted tower held still) then reaches it at its own scale
+   * instead of thousands of standard deviations out when something moves it (training/catch/tower.py steady).
+   */
+  steady(still = 1e-4): Policy {
+    const blob = this.blob.slice();
+    const variance = this.layout.find((l) => l.name === "norm_var");
+    if (variance) {
+      const n = variance.shape.reduce((a, b) => a * b, 1);
+      for (let i = variance.offset; i < variance.offset + n; i++) if ((blob[i] ?? 0) < still) blob[i] = 1;
+    }
+    return new Policy(blob, this.layout);
   }
 
   /** Deterministic action plus the critic's value and landing confidence. */

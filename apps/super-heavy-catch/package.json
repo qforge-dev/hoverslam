@@ -7,6 +7,7 @@
     "dev": "bun --hot scripts/serve.ts",
     "build": "bun scripts/build-site.ts",
     "fetch": "scripts/fetch.sh",
+    "attach-tower": "bun scripts/attach-tower.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
