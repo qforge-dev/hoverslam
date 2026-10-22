@@ -26,10 +26,10 @@ def test_the_tower_s_pilot_sees_and_commands_the_tower():
     assert obs.shape == (env.TOWER_OBS_SIZE,) and np.isfinite(float(reward)) and info.shape == (len(env.TASK.info_names),)
 
 
-def test_a_tower_pilot_that_corrects_nothing_flies_exactly_as_the_booster_s_task():
+def test_a_tower_pilot_that_adds_nothing_to_the_whole_scripted_tower_flies_exactly_as_the_booster_s_task():
     """The same world, the same booster pilot: a tower's pilot adding nothing to the scripted tower flies as that does."""
     params, norm = booster_pilot()
-    task = tower.make_task(params, norm)
+    task = tower.make_task(params, norm, script_share=1.0)
     booster_step, tower_step = jax.jit(env.step), jax.jit(task.step)
     a, _ = env.reset(jax.random.PRNGKey(5), jnp.asarray(vector()))
     b = a
@@ -41,9 +41,9 @@ def test_a_tower_pilot_that_corrects_nothing_flies_exactly_as_the_booster_s_task
         assert np.array_equal(np.asarray(x), np.asarray(y))
 
 
-def test_a_large_correction_overrides_the_scripted_tower():
+def test_a_large_command_overrides_the_scripted_tower():
     """Arms told to open at full strength stay open, whatever the scripted tower says."""
-    task = tower.make_task(*booster_pilot())
+    task = tower.make_task(*booster_pilot(), script_share=1.0)
     step = jax.jit(task.step)
     e, _ = env.place(jnp.asarray(vector()), pos=[0.0, 0.0, 3000.0], vel=(0.0, 0.0, -10.0), quat=[1.0, 0.0, 0.0, 0.0], arm_open=(0.5, 0.5))
     for k in range(20):
@@ -52,8 +52,8 @@ def test_a_large_correction_overrides_the_scripted_tower():
 
 
 def test_a_tower_pilot_on_its_own_commands_the_tower_itself():
-    """Without the scripted tower, a pilot commanding nothing leaves the arms open, where they start."""
-    step = jax.jit(tower.make_task(*booster_pilot(), scripted=False).step)
+    """By default the pilot commands the tower alone: commanding nothing leaves the arms open, where they start."""
+    step = jax.jit(tower.make_task(*booster_pilot()).step)
     e, _ = env.place(jnp.asarray(vector()), pos=[0.0, 0.0, 3000.0], vel=(0.0, 0.0, -10.0), quat=[1.0, 0.0, 0.0, 0.0])
     for k in range(10):
         e, *_ = step(e, jnp.zeros(env.TOWER_ACTION_SIZE), jax.random.PRNGKey(k))

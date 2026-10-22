@@ -5,6 +5,7 @@
     lab run --detach app.py::benchmark --run NAME                            # the final check, as a run of its own
     lab run --detach app.py::benchmark_runs --runs '["A", "B"]'              # one benchmark run per training run
     lab run --detach app.py::tower --booster RUN/EXAM --prefix tower1         # the tower's pilot, that booster frozen
+    lab run --detach app.py::tower_fade --booster RUN/EXAM --prefix tower4     # the same, the scripted tower faded out
 
 Each pilot's exam flights land in the `catch-flights` volume as NAME (or NAME-AGENT for a population); fetch them
 for the viewer with `bun run fetch NAME` (in apps/super-heavy-catch).
@@ -93,6 +94,7 @@ class Trained:
     best: str  # flight-log directory of the best agent in the catch-flights volume
     steps: int
     catch_rates: dict[str, float] = field(default_factory=dict)
+    exam: str = ""  # the best agent's last exam, e.g. exam_0081: where training can go on from (warm_exam)
 
 
 @dataclass(frozen=True)
@@ -107,9 +109,9 @@ class Benchmarked:
     results: Artifact
 
 
-def _task(tower_of: str, scripted: bool = True):
+def _task(tower_of: str, script_share: float = 0.0):
     """Who learns: the booster's pilot (TOWER_OF empty), or the tower's, the booster flown by the pilot TOWER_OF
-    (RUN/EXAM in the flights volume) frozen (catch/tower.py), correcting the scripted tower (SCRIPTED) or alone."""
+    (RUN/EXAM in the flights volume) frozen (catch/tower.py), on its own or added to SCRIPT_SHARE of the scripted tower."""
     from rud_rl import bench
 
     from catch import env as E
@@ -117,7 +119,7 @@ def _task(tower_of: str, scripted: bool = True):
 
     if not tower_of:
         return E.TASK
-    return tower.make_task(*bench.load_policy(Path("/flights") / f"{tower_of}.policy.bin", E.OBS_SIZE), scripted=scripted)
+    return tower.make_task(*bench.load_policy(Path("/flights") / f"{tower_of}.policy.bin", E.OBS_SIZE), script_share=script_share)
 
 
 @app.function(cpu=1, memory=4096, timeout=1800, queue_timeout=1800)
@@ -153,7 +155,7 @@ def train(
     warm_exam: str = "",
     exam_growth: float = 1.12,
     tower_of: str = "",
-    scripted: bool = True,
+    script_share: float = 0.0,
 ) -> Trained:
     """Train catch pilots with PPO on one GPU, recording every agent's exam flights. With TOWER_OF (RUN/EXAM), the
     pilots learn to drive the tower instead, against that booster pilot frozen."""
@@ -185,7 +187,7 @@ def train(
         exam_growth=exam_growth,
     )
     flights.reload()
-    task = _task(tower_of, scripted)
+    task = _task(tower_of, script_share)
     exam = CatchExam(task)
     state_path = context.scratch / "state.pkl"
     warm = loop.load_warm_start(Path("/flights") / warm_run, warm_exam, None, task.action_size) if warm_run else None
@@ -230,7 +232,9 @@ def train(
     best = max(heads, key=lambda k: heads[k]["catch_rate"])
     last = max(dirs[best].glob("exam_*.policy.bin"))
     policy = context.assets.publish(last, media_type="application/octet-stream", name="policy.bin", step=progress.iteration)
-    return Trained(policy=policy, best=dirs[best].name, steps=progress.steps, catch_rates={k: h["catch_rate"] for k, h in heads.items()})
+    return Trained(
+        policy=policy, best=dirs[best].name, steps=progress.steps, catch_rates={k: h["catch_rate"] for k, h in heads.items()}, exam=last.name.split(".")[0]
+    )
 
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
@@ -281,20 +285,52 @@ async def tower(
     rollout: int = 128,
     num_envs: int = 2048,
     lam: float = 0.99,
-    scripted: bool = True,
+    script_share: float = 0.0,
 ) -> dict[str, float]:
     """Train the tower's pilot against the booster pilot BOOSTER (RUN/EXAM in the flights volume), frozen, on one GPU
     of GPU_MODEL for MINUTES, with the settings the booster's own best pilot learnt with ("rare", 6.4 s per update).
-    It corrects the scripted tower (SCRIPTED) or drives the tower alone. Its flight log lands as PREFIX-tower; benchmark
-    it with benchmark_runs --tower-of BOOSTER (and --scripted false for one that drives alone)."""
+    It drives the tower on its own (SCRIPT_SHARE 0), or added to that share of the scripted tower's command. Its flight
+    log lands as PREFIX-tower; benchmark it with benchmark_runs --tower-of BOOSTER."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
     agent, hidden = SCRATCH["rare"]
     handle = await context.runs.with_options(key=f"{prefix}/tower", seed=int(context.seed), resources=gpu).submit_async(
         train, name=f"{prefix}-tower", minutes=minutes, hidden=hidden, agents={"tower": agent},
-        rollout=rollout, num_envs=num_envs, lam=lam, tower_of=booster, scripted=scripted,
+        rollout=rollout, num_envs=num_envs, lam=lam, tower_of=booster, script_share=script_share,
     )
     result = await handle.result_async()
     return {f"{prefix}-tower": result.catch_rates["tower"]}
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def tower_fade(
+    context: RunContext,
+    booster: str,
+    prefix: str = "tower4",
+    gpu_model: str = "l40s",
+    shares: list[float] | None = None,
+    minutes: float = 30.0,
+    rollout: int = 128,
+    num_envs: int = 2048,
+    lam: float = 0.99,
+) -> dict[str, float]:
+    """The tower's pilot trained in stages, MINUTES each, its command added to a share of the scripted tower's that
+    falls stage by stage (SHARES, 1 to 0 by default), each stage going on from the last one's final exam: it starts from
+    a tower that catches and ends commanding the tower alone. Stage I's flight log lands as PREFIX-sI; the last is the
+    fully learned tower (benchmark it with benchmark_runs --tower-of BOOSTER)."""
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
+    agent, hidden = SCRATCH["rare"]
+    rates: dict[str, float] = {}
+    warm_run = warm_exam = ""
+    for i, share in enumerate(shares or [1.0, 0.67, 0.33, 0.0]):
+        name = f"{prefix}-s{i}"
+        handle = await context.runs.with_options(key=f"{prefix}/s{i}", seed=int(context.seed), resources=gpu).submit_async(
+            train, name=name, minutes=minutes, hidden=hidden, agents={"tower": agent}, rollout=rollout, num_envs=num_envs,
+            lam=lam, tower_of=booster, script_share=share, warm_run=warm_run, warm_exam=warm_exam,
+        )
+        result = await handle.result_async()
+        rates[name] = result.catch_rates["tower"]
+        warm_run, warm_exam = result.best, result.exam
+    return rates
 
 
 @app.function(gpu="any", gpu_memory=16000, memory=16384, timeout=4 * 3600, queue_timeout=21600, volumes={"/flights": flights})
@@ -306,7 +342,7 @@ def benchmark(
     scale: float = 1.0,
     mark: bool = True,
     tower_of: str = "",
-    scripted: bool = True,
+    script_share: float = 0.0,
 ) -> Benchmarked:
     """The final check of a finished training run, as a run of its own: its best checkpoints by their training exams
     (or EXAMS) fly the fixed benchmark (catch/benchmark.py; SCALE < 1 shrinks it). Every number is recorded as test
@@ -327,7 +363,7 @@ def benchmark(
     index = json.loads((run_dir / "index.json").read_text())
     chosen = exams or bench.candidates(index, top)
     numbers = {e["name"]: i for i, e in enumerate(index["exams"])}
-    tester = bench.Benchmark(scale, task=_task(tower_of, scripted))
+    tester = bench.Benchmark(scale, task=_task(tower_of, script_share))
     groups = tester.suite.groups
     suite: dict[str, Any] = {
         "run": run,
@@ -370,7 +406,7 @@ async def benchmark_runs(
     top: int = 8,
     scale: float = 1.0,
     tower_of: str = "",
-    scripted: bool = True,
+    script_share: float = 0.0,
 ) -> dict[str, float]:
     """One benchmark run per training run, side by side; returns each run's winner's score (each child run holds the
     winner and every checkpoint's score). TOWER_OF: the runs are towers' pilots, flown with that booster pilot."""
@@ -378,7 +414,7 @@ async def benchmark_runs(
 
     async def one(i: int, run: str) -> Benchmarked:
         handle = await context.runs.with_options(key=f"benchmark/{run}", seed=int(context.seed) + i, resources=gpu).submit_async(
-            benchmark, run=run, top=top, scale=scale, tower_of=tower_of, scripted=scripted
+            benchmark, run=run, top=top, scale=scale, tower_of=tower_of, script_share=script_share
         )
         return await handle.result_async()
 
