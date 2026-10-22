@@ -21,6 +21,18 @@ export interface SiteCamera {
   readonly offset: THREE.Vector3Tuple;
   /** About how many metres of scene it keeps in frame around the vehicle, zooming as it comes and goes. */
   readonly frame: number;
+  /** How far above the vehicle's origin it aims, in metres (0 when left out). */
+  readonly aimUp?: number;
+  /** A fixed lens, in degrees of field of view, instead of keeping `frame` metres in view. */
+  readonly fov?: number;
+}
+
+/** A shot the supercut's recording cuts to for a while, timed in seconds from the best model's landing. */
+export interface RecordingShot {
+  readonly camera: SiteCamera;
+  /** Seconds from the landing (negative: before it). */
+  readonly from: number;
+  readonly to: number;
 }
 
 /** The two site cameras: one close to the landing spot, one far off with a long lens. */
@@ -52,7 +64,7 @@ export interface CameraSubject {
  * vehicle and the site in frame together, an aerial shot from high and far off (a helicopter's view, drifting
  * slowly around the site), the bird's-eye view, and the camera on the deck.
  */
-type Shot = "swarm" | "chase" | "wide" | "aerial" | "bird" | "deck";
+type Shot = "swarm" | "chase" | "wide" | "aerial" | "bird" | "deck" | "spot";
 
 // The default follow shot: 110 m to the side and slightly below the booster, so it stands against the sky.
 const DEFAULT_OFFSET = new THREE.Spherical(110, THREE.MathUtils.degToRad(97), Math.PI / 4);
@@ -108,6 +120,9 @@ export class CameraDirector {
   private readonly lastVehicle = new THREE.Vector3();
   /** The slow push-in the auto-cut gives its held shots. */
   private push = 1;
+  /** The mission's own shot the recording holds, and the auto-cut's shot before it. */
+  private spot: SiteCamera | null = null;
+  private beforeSpot: Shot = "wide";
   /** The aerial shot's bearing around the site, drifting. */
   private aerialBearing = 0;
 
@@ -195,13 +210,37 @@ export class CameraDirector {
       this.set("drone", true);
     } else {
       if (shot === "aerial") this.aerialBearing = Math.atan2(260, -320) + (auto.turn % 2 ? 0.9 : -0.6);
-      this.set(shot === "wide" ? "far" : shot === "aerial" ? "bird" : shot === "deck" ? "site" : shot);
+      if (shot === "spot") this.aim.copy(this.spotAim());
+      this.set(shot === "wide" ? "far" : shot === "aerial" ? "bird" : shot === "deck" ? "site" : shot === "spot" ? "fixed" : shot);
     }
+  }
+
+  /**
+   * While recording: hold one of the mission's own shots (null gives the story back to the auto-cut, at the shot it
+   * was on).
+   */
+  holdShot(spot: SiteCamera | null): void {
+    const auto = this.auto;
+    if (!auto || spot === this.spot) return;
+    if (spot) {
+      if (!this.spot) this.beforeSpot = auto.shot;
+      this.spot = spot;
+      this.cut("spot");
+    } else {
+      this.spot = null;
+      this.cut(this.beforeSpot === "spot" ? "wide" : this.beforeSpot);
+    }
+  }
+
+  private spotAim(): THREE.Vector3 {
+    const aim = this.subject.vehicle(new THREE.Vector3());
+    aim.y += this.spot?.aimUp ?? 0;
+    return aim;
   }
 
   private updateAutoCut(dt: number): void {
     const auto = this.auto;
-    if (!auto) return;
+    if (!auto || auto.shot === "spot") return;
     const now = performance.now();
     const held = now - auto.since;
     const vehicle = this.subject.vehicle(this.tmp);
@@ -527,11 +566,29 @@ export class CameraDirector {
     camera.fov = 45;
   }
 
+  /** One of the mission's own shots: from a spot at the site on the vehicle, drifting slowly round with a push-in. */
+  private updateSpot(dt: number, spot: SiteCamera): void {
+    const { camera } = this;
+    const held = this.auto ? (performance.now() - this.auto.since) / 1000 : 0;
+    const site = this.subject.site(new THREE.Vector3());
+    const offset = new THREE.Vector3(...spot.offset).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.015 * held);
+    camera.position.copy(site).add(offset);
+    this.aim.lerp(this.spotAim(), 1 - Math.exp(-dt * 3));
+    camera.lookAt(this.aim);
+    const push = 1.05 - 0.15 * Math.min(held / 5, 1);
+    const frame = spot.frame * push;
+    camera.fov = spot.fov
+      ? spot.fov * push
+      : THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(frame / 2 / camera.position.distanceTo(this.aim))), 4, 70);
+    this.addShake();
+  }
+
   update(dt: number): void {
     this.updateAutoCut(dt);
     for (const k of ["site", "far", "bird"] as const) this.zoom[k] = ease(this.zoom[k], this.zoomGoal[k], dt);
     this.swarm.zoom = ease(this.swarm.zoom, this.swarmZoom, dt);
-    if (this.mode === "drone" && this.swarmShot) this.updateSwarm(dt);
+    if (this.auto?.shot === "spot" && this.spot) this.updateSpot(dt, this.spot);
+    else if (this.mode === "drone" && this.swarmShot) this.updateSwarm(dt);
     else if (this.mode === "free") this.updateFly(dt);
     else if (this.mode === "drone") this.updateDrone(dt);
     else if (this.mode === "site" || this.mode === "far") this.updateSite(dt, this.siteCameras[this.mode], this.zoom[this.mode]);

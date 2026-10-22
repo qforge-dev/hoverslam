@@ -6,7 +6,7 @@ import type * as THREE from "three";
 import type { MilestoneBook, MilestoneKind, Run, SuccessWords } from "@rud/data";
 import type { CoreFrame, Policy, Simulator } from "@rud/sim";
 import type { Sound } from "./audio";
-import type { SiteCameras } from "./cameras";
+import type { RecordingShot, SiteCameras } from "./cameras";
 import type { Surface } from "./effects";
 import type { Environment, WorldLook } from "./environment";
 import type { Particles } from "./particles";
@@ -149,6 +149,8 @@ export interface Mission<F extends CoreFrame, S, P extends ParamValues> {
   readonly supercutPilots?: string;
   /** The landing site's two cameras (keys 3 and 4); standard ones when left out. */
   readonly siteCameras?: SiteCameras;
+  /** Shots of its own the supercut's recording cuts to, timed from the best model's landing; none when left out. */
+  readonly recordingShots?: readonly RecordingShot[];
   createVehicle(parent: THREE.Object3D, options?: VehicleOptions): VehicleModel<F>;
   createSite(environment: Environment): LandingSite<F>;
   /** How a scenario looks. */

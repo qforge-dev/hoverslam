@@ -113,12 +113,10 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
   // One pair of arms: earlier catches would hang in them over the best model's, so only misses and crashes fly
   // beside it.
   supercutLandings: false,
-  // Late in training nearly every miss ends in the arms: none of those, so the best model's catch is the only attempt
-  // held there, and only three that strike the tower or the mount, so the pad isn't crowded.
-  supercutLeavesOut: new Set([Outcome.SLID, Outcome.CRUSHED]),
-  supercutFew: { outcomes: new Set([Outcome.STRUCK, Outcome.MOUNT]), most: 3 },
-  // Nor any that comes within 40 m of where the best model is caught: the arms are its alone.
-  supercutClearance: 40,
+  // Late in training nearly every miss ends at the tower: none that slides off the arms, crushes a pin, strikes the
+  // tower or hits the mount, and none within 150 m of the catch, so the best model's catch is the only one there.
+  supercutLeavesOut: new Set([Outcome.SLID, Outcome.CRUSHED, Outcome.STRUCK, Outcome.MOUNT]),
+  supercutClearance: 150,
   supercutPilots: "two AI pilots learning: booster and Mechazilla",
   // From the catch point on top of the mount (three's frame, y up, x east, z south): at the mount's foot 120 m out
   // on the side away from the tower, 4 m above the ground, and a long lens 600 m east, looking back at the tower.
@@ -126,6 +124,16 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
     site: { label: "Pad", offset: [100, -18, 67], frame: 150 },
     far: { label: "Far", offset: [599, -17, 42], frame: 200 },
   },
+  // The recording's own shots, from the catch point on top of the mount (three's frame; the tower's face looks along
+  // u = (0.83, 0, 0.56), its arms reach along v = (0.56, 0, -0.83)), timed from the catch:
+  recordingShots: [
+    // From the tower, under the arms, looking up past them at the booster still high, as the arms get ready.
+    { camera: { label: "From the tower", offset: [-18, 40, -12], frame: 0, fov: 70, aimUp: 35 }, from: -24, to: -18 },
+    // Close above the arms as they close on it, through the catch: 40 m off to the side, the tower on the left.
+    { camera: { label: "The arms", offset: [0, 95, 36], frame: 0, fov: 50, aimUp: 62 }, from: -3, to: 1 },
+    // Straight out from the tower's face, 250 m away and 150 m up: the booster held, the whole tower behind it.
+    { camera: { label: "Caught", offset: [207, 150, 140], frame: 160, aimUp: 55 }, from: 1, to: 6 },
+  ],
 
   createVehicle: (parent, options) => new SuperHeavyModel(parent, options),
   createSite: (environment) => new StarbaseSite(environment),

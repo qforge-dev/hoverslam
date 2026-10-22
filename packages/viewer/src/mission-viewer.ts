@@ -644,6 +644,16 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     byId("rec-square").onclick = () => void this.startRecording("square");
   }
 
+  /** While recording the supercut: the mission's own shot for this moment, timed from the best model's landing. */
+  private holdRecordingShot(f: F): void {
+    const shots = this.mission.recordingShots;
+    const run = this.run;
+    if (!shots?.length || !run || !this.plan || "none" in this.plan.hero || !this.flight) return;
+    const landing = run.endOf(this.flight, this.scenario, this.attempt) / run.hz;
+    const at = f.ended ? this.endHold : f.t - landing;
+    this.cameras.holdShot(shots.find((s) => at >= s.from && at < s.to)?.camera ?? null);
+  }
+
   private async finishRecording(): Promise<void> {
     const result = await this.services.recorder.stop();
     this.cameras.setAutoCut(false);
@@ -885,7 +895,9 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       if (this.playing) this.endHold += dt;
       // In the supercut, the landings it points out may still be on their way down: wait for them.
       const waiting = this.plan !== null && this.endHold < 25 && (this.ghosts.some((g) => g.label && !g.ended) || performance.now() - this.labelLandedAt < 4000);
-      if (recorder.active && this.endHold > 4.5 && !waiting) void this.finishRecording();
+      // The recording runs on to the end of the mission's last shot after the landing.
+      const shotsEnd = Math.max(4.5, ...(this.mission.recordingShots ?? []).map((s) => s.to));
+      if (recorder.active && this.endHold > shotsEnd && !waiting) void this.finishRecording();
       // Paused on the end, it stays there until play is pressed again.
       if (this.lapse && !this.plan) {
         if (this.playing && this.endHold > TIME_LAPSE.hold && !this.advancing) void this.advanceLapse();
@@ -916,6 +928,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     if (this.playing) this.landing.emitEffects(dt * this.speed, exhaust.smoke);
     exhaust.update(this.playing ? dt * this.speed : 0, wind); // a pause freezes the flame's trail and smoke
     effects.update(dt, wind);
+    if (recorder.active) this.holdRecordingShot(f);
     this.cameras.update(dt);
     if (testing && this.controls) {
       const heading = this.cameras.headingDegrees();
