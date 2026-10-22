@@ -22,6 +22,14 @@
         "dev"
       ],
       "port": 8766
+    },
+    {
+      "name": "landing",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "landing/serve.ts"
+      ],
+      "port": 8767
     }
   ]
 }

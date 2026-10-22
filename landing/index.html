@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Hoverslam · AI pilots that land rocket boosters</title>
+  <meta name="description" content="Neural-network pilots, trained with reinforcement learning, land Falcon 9 on a droneship and fly Super Heavy into the launch tower's arms. The physics simulation runs live in your browser." />
+  <meta property="og:title" content="Hoverslam · AI pilots that land rocket boosters" />
+  <meta property="og:description" content="Watch AI pilots land Falcon 9 on a droneship and fly Super Heavy into the tower's arms, live in your browser." />
+  <meta property="og:image" content="media/falcon-9.jpg" />
+  <meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0a0c0f" media="(prefers-color-scheme: dark)" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f4f3ef; --fg: #15171b; --muted: #5c626b; --line: #dcd9d1; --accent: #c4661a;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0a0c0f; --fg: #e9ebee; --muted: #8b919a; --line: #23272e; --accent: #f0a050; color-scheme: dark; }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0; min-height: 100svh; background: var(--bg); color: var(--fg);
+      font-family: Geist, system-ui, -apple-system, sans-serif; line-height: 1.5;
+      display: flex; flex-direction: column;
+    }
+    .wrap { width: 100%; max-width: 1240px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-left)); }
+    .mono { font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+
+    header { padding-top: 24px; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; }
+    header span { color: var(--muted); font-weight: 300; }
+
+    .intro { padding: clamp(28px, 6vh, 64px) 0 clamp(24px, 4vh, 40px); max-width: 1120px; }
+    .intro .mono { color: var(--muted); margin-bottom: 16px; }
+    h1 { font-weight: 300; font-size: clamp(36px, 5.4vw, 68px); line-height: 1.02; letter-spacing: -0.03em; margin: 0 0 18px; }
+    .lede { font-size: clamp(16px, 1.6vw, 19px); color: var(--muted); max-width: 640px; margin: 0; }
+
+    .boosters { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    a.booster {
+      position: relative; display: flex; flex-direction: column; justify-content: flex-end;
+      min-height: clamp(420px, calc(100svh - 370px), 660px); border-radius: 14px; overflow: hidden;
+      color: #fff; text-decoration: none; background: #0d1117; isolation: isolate;
+      box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 40px -18px rgba(0,0,0,0.45);
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+    a.booster video, a.booster img.poster {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2;
+      transition: transform 0.6s ease;
+    }
+    a.booster::before {
+      content: ""; position: absolute; inset: 0; z-index: -1;
+      background: linear-gradient(to top, rgba(5,7,10,0.92) 0%, rgba(5,7,10,0.55) 34%, rgba(5,7,10,0) 62%);
+    }
+    a.booster:hover, a.booster:focus-visible { transform: translateY(-3px); box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 22px 50px -18px rgba(0,0,0,0.55); }
+    a.booster:hover video, a.booster:focus-visible video { transform: scale(1.03); }
+    a.booster:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+    .card { padding: clamp(20px, 3vw, 32px); }
+    .card .mono { color: rgba(255,255,255,0.72); margin-bottom: 10px; }
+    .card h2 { font-weight: 500; font-size: clamp(26px, 3vw, 36px); line-height: 1.08; letter-spacing: -0.02em; margin: 0 0 10px; }
+    .card p { margin: 0 0 18px; color: rgba(255,255,255,0.82); font-size: 15px; max-width: 440px; }
+    .card .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .stat { font-size: 14px; color: rgba(255,255,255,0.78); }
+    .stat b { color: #fff; font-weight: 600; font-size: 20px; margin-right: 4px; }
+    .go {
+      display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px;
+      background: #fff; color: #111; font-weight: 500; font-size: 15px; white-space: nowrap;
+    }
+    .go::after { content: "→"; transition: transform 0.2s ease; }
+    a.booster:hover .go::after { transform: translateX(3px); }
+
+    .how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; padding: clamp(40px, 7vh, 72px) 0 8px; border-bottom: 1px solid var(--line); padding-bottom: clamp(36px, 6vh, 56px); }
+    .how h3 { font-size: 16px; font-weight: 500; margin: 8px 0 6px; }
+    .how p { margin: 0; color: var(--muted); font-size: 15px; }
+    .how .mono { color: var(--accent); }
+
+    footer { padding: 24px 0 max(28px, env(safe-area-inset-bottom)); color: var(--muted); font-size: 13px; }
+    footer p { margin: 0 0 6px; max-width: 900px; }
+    footer a { color: inherit; }
+
+    @media (max-width: 760px) {
+      .boosters { grid-template-columns: 1fr; }
+      a.booster { min-height: min(118vw, 520px); }
+      a.booster::before { background: linear-gradient(to top, rgba(5,7,10,0.94) 0%, rgba(5,7,10,0.7) 45%, rgba(5,7,10,0) 78%); }
+      .how { grid-template-columns: 1fr; gap: 20px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      a.booster, a.booster video, .go::after { transition: none; }
+      a.booster:hover, a.booster:hover video { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="wrap">hoverslam <span>by labqoat</span></header>
+
+  <main class="wrap">
+    <section class="intro">
+      <div class="mono">✳ Reinforcement learning · live in your browser</div>
+      <h1>AI pilots that land rocket boosters</h1>
+      <p class="lede">Two neural networks taught themselves to fly real rockets back to Earth, by trial and error in a physics simulation. Pick a booster and watch its pilot land, then change the wind and try to make it fail.</p>
+    </section>
+
+    <section class="boosters" aria-label="Choose a booster">
+      <a class="booster" href="falcon-9/">
+        <video muted loop playsinline autoplay preload="metadata" poster="media/falcon-9.jpg" aria-hidden="true">
+          <source src="media/falcon-9.webm" type="video/webm" />
+          <source src="media/falcon-9.mp4" type="video/mp4" />
+        </video>
+        <div class="card">
+          <div class="mono">Falcon 9 · droneship landing</div>
+          <h2>Land on a ship at sea</h2>
+          <p>The booster falls back from the sky and lands on a droneship in the ocean, in a single burn with no hovering: the hoverslam.</p>
+          <div class="row">
+            <span class="stat"><b>70%</b> of realistic missions landed</span>
+            <span class="go">Fly Falcon 9</span>
+          </div>
+        </div>
+      </a>
+
+      <a class="booster" href="super-heavy/">
+        <video muted loop playsinline autoplay preload="metadata" poster="media/super-heavy.jpg" aria-hidden="true">
+          <source src="media/super-heavy.webm" type="video/webm" />
+          <source src="media/super-heavy.mp4" type="video/mp4" />
+        </video>
+        <div class="card">
+          <div class="mono">Super Heavy · tower catch</div>
+          <h2>Get caught by the tower</h2>
+          <p>Starship’s giant booster flies back to the launch site and slows to a stop between the tower’s arms, which close to catch it.</p>
+          <div class="row">
+            <span class="stat"><b>65%</b> of realistic missions caught</span>
+            <span class="go">Fly Super Heavy</span>
+          </div>
+        </div>
+      </a>
+    </section>
+
+    <section class="how" aria-label="How it works">
+      <div>
+        <div class="mono">01</div>
+        <h3>A real physics model</h3>
+        <p>Thrust, drag, wind, fuel burning off and engines that can only throttle so low. The pilot sees what a flight computer would.</p>
+      </div>
+      <div>
+        <div class="mono">02</div>
+        <h3>Learned by trial and error</h3>
+        <p>No hand-written flight plan. Each pilot crashed millions of times in training and kept whatever brought it home.</p>
+      </div>
+      <div>
+        <div class="mono">03</div>
+        <h3>Flies live, right here</h3>
+        <p>The trained network runs in your browser. Watch every attempt from the first crash, or test it in wind and storms.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <p>Background footage is real. Falcon 9: SpaceX’s photos of the first droneship landing, CRS-8, April 2016 (<a href="https://commons.wikimedia.org/wiki/Category:Falcon_9_Flight_23_landing">public domain, CC0</a>). Super Heavy: Flight 5 catch, October 2024, filmed by <a href="https://commons.wikimedia.org/wiki/File:SpaceX_Starship_integrated_flight_test_-5_-_launch_and_catch_-_13_October_2024.webm">Anne Toal</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>), cropped and shortened.</p>
+    <p>Not affiliated with SpaceX. The simulations are our own.</p>
+  </footer>
+
+  <script>
+    // Play the loops only while on screen, and not at all for people who prefer less motion.
+    const still = matchMedia("(prefers-reduced-motion: reduce)");
+    const videos = document.querySelectorAll("a.booster video");
+    const seen = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting && !still.matches) e.target.play().catch(() => {});
+        else e.target.pause();
+      }
+    }, { threshold: 0.15 });
+    videos.forEach((v) => { if (still.matches) { v.removeAttribute("autoplay"); v.pause(); } seen.observe(v); });
+  </script>
+</body>
+</html>

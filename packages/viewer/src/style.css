@@ -37,6 +37,8 @@ button i { font-style: normal; opacity: 0.5; margin-left: 6px; font-size: 10px; 
 #top { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 24px; align-items: flex-start; padding: 16px 24px 28px; background: linear-gradient(rgba(16, 23, 19, 0.7), transparent); border-bottom: 1px solid var(--line); pointer-events: none; }
 #top > * { pointer-events: auto; }
 .wordmark { font-size: 24px; font-weight: 500; letter-spacing: -0.01em; }
+a.wordmark { display: block; color: inherit; text-decoration: none; }
+a.wordmark:hover b, a.wordmark:focus-visible b { text-decoration: underline; text-underline-offset: 3px; }
 .wordmark .slash { color: var(--muted); font-weight: 300; }
 .wordmark b { font-weight: 400; }
 .brand .eyebrow { margin-top: 4px; display: flex; align-items: center; gap: 6px; }
