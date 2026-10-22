@@ -123,12 +123,11 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
   siteCameras: {
     site: { label: "Pad", offset: [100, -18, 67], frame: 150 },
     far: { label: "Far", offset: [599, -17, 42], frame: 200 },
+    // The aerial shot from in front of the tower's face and a little to its side, so the tower never hides the booster.
+    aerialBearing: 0.9,
   },
-  // The recording's own shots, from the catch point on top of the mount (three's frame; the tower's face looks along
-  // u = (0.83, 0, 0.56), its arms reach along v = (0.56, 0, -0.83)), timed from the catch:
+  // The recording's own shots, from the catch point on top of the mount (three's frame), timed from the catch:
   recordingShots: [
-    // From the tower, under the arms, looking up past them at the booster still high, as the arms get ready.
-    { camera: { label: "From the tower", offset: [-18, 40, -12], frame: 0, fov: 70, aimUp: 35 }, from: -24, to: -18 },
     // Close above the arms as they close on it, through the catch: 40 m off to the side, the tower on the left.
     { camera: { label: "The arms", offset: [0, 95, 36], frame: 0, fov: 50, aimUp: 62 }, from: -3, to: 1 },
     // Straight out from the tower's face, 250 m away and 150 m up: the booster held, the whole tower behind it.

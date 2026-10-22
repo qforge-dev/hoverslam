@@ -39,6 +39,11 @@ export interface RecordingShot {
 export interface SiteCameras {
   readonly site: SiteCamera;
   readonly far: SiteCamera;
+  /**
+   * Where the auto-cut's aerial shot looks from (radians round the site, from three's x towards z), swinging only a
+   * little either side, e.g. to keep a tower from standing between it and the vehicle. Standard when left out.
+   */
+  readonly aerialBearing?: number;
 }
 
 export const DEFAULT_SITE_CAMERAS: SiteCameras = {
@@ -209,7 +214,10 @@ export class CameraDirector {
       }
       this.set("drone", true);
     } else {
-      if (shot === "aerial") this.aerialBearing = Math.atan2(260, -320) + (auto.turn % 2 ? 0.9 : -0.6);
+      if (shot === "aerial") {
+        const fixed = this.siteCameras.aerialBearing;
+        this.aerialBearing = fixed === undefined ? Math.atan2(260, -320) + (auto.turn % 2 ? 0.9 : -0.6) : fixed + (auto.turn % 2 ? 0.15 : -0.15);
+      }
       if (shot === "spot") this.aim.copy(this.spotAim());
       this.set(shot === "wide" ? "far" : shot === "aerial" ? "bird" : shot === "deck" ? "site" : shot === "spot" ? "fixed" : shot);
     }
