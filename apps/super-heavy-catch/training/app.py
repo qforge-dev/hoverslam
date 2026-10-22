@@ -163,6 +163,8 @@ def train(
     script_share: float = 0.0,
     with_tower: str = "",
     critic_warmup: int = 0,
+    bonus_sink_limit: float = 0.0,
+    propellant_weight: float = 6.0,
 ) -> Trained:
     """Train catch pilots with PPO on one GPU, recording every agent's exam flights. With TOWER_OF (RUN/EXAM), the
     pilots learn to drive the tower instead, against that booster pilot frozen."""
@@ -174,6 +176,7 @@ def train(
     import numpy as np
     from rud_rl import loop
 
+    from catch import env as E
     from catch import tower
     from catch.exam import CatchExam
     from catch.params import columns
@@ -183,6 +186,8 @@ def train(
     log.info("JAX devices: %s", jax.devices())
     population = agents or {"base": dict(_CURRICULUM)}
     out = Path("/flights") / name
+    # Reward settings for this run (catch/env.py), before any step is traced.
+    E.BONUS_SINK_LIMIT, E.PROPELLANT_WEIGHT = float(bonus_sink_limit), float(propellant_weight)
     settings = loop.Settings(
         minutes=minutes,
         max_steps=max_steps,
@@ -379,9 +384,11 @@ async def booster_round(
     lam: float = 0.99,
     critic_warmup: int = 2000,
     learning_rate: float = 0.0,
+    bonus_sink_limit: float = 0.0,
+    propellant_weight: float = 6.0,
 ) -> dict[str, float]:
     """One round of the two pilots taking turns: the booster's pilot goes on from WARM_RUN/WARM_EXAM beside the
-    learned tower TOWER (RUN/EXAM), frozen, one pilot per seed (SEEDS) each on its own GPU of GPU_MODEL for MINUTES,
+    learned tower TOWER (RUN/EXAM; empty: the scripted tower), frozen, one pilot per seed (SEEDS) each on its own GPU of GPU_MODEL for MINUTES,
     with the settings it learnt with ("rare"), LEARNING_RATE instead of its own if given. Only its critic learns for the
     first CRITIC_WARMUP iterations: carried on without that beside the learned tower, it fell from 0.696 to 0.415 in an
     hour (joint1), its values still those of the scripted tower's world. Each lands as PREFIXsSEED; benchmark them with
@@ -395,6 +402,7 @@ async def booster_round(
         handle = await context.runs.with_options(key=f"{prefix}/s{seed}", seed=seed, resources=gpu).submit_async(
             train, name=f"{prefix}s{seed}", minutes=minutes, hidden=hidden, agents={"rare": agent}, rollout=rollout,
             num_envs=num_envs, lam=lam, warm_run=warm_run, warm_exam=warm_exam, with_tower=tower, critic_warmup=critic_warmup,
+            bonus_sink_limit=bonus_sink_limit, propellant_weight=propellant_weight,
         )
         return await handle.result_async()
 

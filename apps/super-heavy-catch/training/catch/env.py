@@ -492,6 +492,12 @@ def final_info(s: State) -> jax.Array:
 ACROSS_TOLERANCE = ph.PIN_REACH - ph.CLOSED_FACE
 
 
+# Reward settings a training run may change (app.py train), read when the step is traced: the sink speed a catch's bonus
+# is judged against at most (0: the world's own limit), and the weight of the propellant left in it.
+BONUS_SINK_LIMIT: float = 0.0
+PROPELLANT_WEIGHT: float = 6.0
+
+
 def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential: jax.Array) -> jax.Array:
     """Potential improvement, and at the end, as Falcon 9's: a bonus for a clean catch growing with precision,
     gentleness, steadiness and propellant left, or graded costs for every failure. The catch is judged against this
@@ -522,12 +528,12 @@ def reward(s: State, outcome: jax.Array, new_potential: jax.Array, old_potential
         10
         + 5 * within(across, ACROSS_TOLERANCE)
         + 2 * jnp.exp(-along / 1.0)
-        + 3 * within(sink, p_(prm, "catch_sink_speed"))
+        + 3 * within(sink, jnp.minimum(p_(prm, "catch_sink_speed"), BONUS_SINK_LIMIT) if BONUS_SINK_LIMIT else p_(prm, "catch_sink_speed"))
         + 2 * within(drift, p_(prm, "catch_drift_speed"))
         + 2 * within(tilt_deg, p_(prm, "catch_tilt"))
         + 1 * within(rate_deg, p_(prm, "catch_rate"))
         # Propellant left weighs as much as gentleness: worth 3, pilots burnt 45 s where the real booster burns 27.
-        + 6 * left
+        + PROPELLANT_WEIGHT * left
     )
     set_down_bonus = 10 + 3 * within(speed, p_(prm, "set_down_speed")) + 3 * left
     caught = go & (outcome == CAUGHT)
