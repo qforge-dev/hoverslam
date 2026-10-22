@@ -10,171 +10,275 @@
   <meta property="og:image" content="media/falcon-9.jpg" />
   <meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#08090b" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect x=%2213%22 y=%224%22 width=%226%22 height=%2218%22 rx=%223%22 fill=%22%23f29a4e%22/%3E%3Cpath d=%22M10 26l3-4h6l3 4z%22 fill=%22%23f29a4e%22/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #f5f4f0; --fg: #121417; --muted: #6a7078; --line: rgba(18,20,23,0.1); --accent: #d2691e;
+      --bg: #f5f4f0; --fg: #121417; --muted: #656b73; --line: rgba(18,20,23,0.1); --accent: #d2691e;
+      --panel: rgba(255,255,255,0.6); --panel-line: rgba(18,20,23,0.08);
       --glow: rgba(210,105,30,0.10); --card-ring: rgba(18,20,23,0.08);
+      --aura-a: rgba(40,90,190,0.45); --aura-b: rgba(230,120,40,0.45); --aura-c: rgba(120,80,200,0.3); --star: 18,20,23;
+      --aurora-o: 0.35; --grid: rgba(18,20,23,0.07); --spot: rgba(210,105,30,0.08);
       color-scheme: light;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #08090b; --fg: #eceef1; --muted: #8a9099; --line: rgba(255,255,255,0.08); --accent: #f29a4e;
+        --panel: rgba(255,255,255,0.03); --panel-line: rgba(255,255,255,0.08);
         --glow: rgba(242,154,78,0.10); --card-ring: rgba(255,255,255,0.10);
+        --aura-a: rgba(50,110,230,0.5); --aura-b: rgba(242,130,50,0.45); --aura-c: rgba(140,90,230,0.35); --star: 255,255,255;
+        --aurora-o: 0.4; --grid: rgba(255,255,255,0.06); --spot: rgba(242,154,78,0.07);
         color-scheme: dark;
       }
     }
     * { box-sizing: border-box; }
     html { -webkit-text-size-adjust: 100%; }
     body {
-      margin: 0; min-height: 100svh; color: var(--fg); background-color: var(--bg);
+      margin: 0; color: var(--fg); background-color: var(--bg);
       background-image: radial-gradient(80% 60% at 50% 0%, var(--glow), transparent 70%);
-      font-family: Geist, system-ui, -apple-system, sans-serif; line-height: 1.5;
-      display: flex; flex-direction: column; align-items: center;
-      padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+      background-repeat: no-repeat;
+      font-family: Inter, system-ui, -apple-system, sans-serif; line-height: 1.5;
+      overflow-x: hidden; min-height: 100svh; display: flex; flex-direction: column;
     }
-    .mono { font-family: "Geist Mono", ui-monospace, monospace; font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase; }
+    a { color: inherit; }
+    .wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-left)); }
+    .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase; }
+    /* ---------- background ---------- */
+    .aurora { position: fixed; inset: -20%; z-index: -4; pointer-events: none; filter: blur(90px); opacity: var(--aurora-o, 0.5); }
+    .aurora i { position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; animation: float 26s ease-in-out infinite alternate; }
+    .aurora i:nth-child(1) { left: 8%; top: 4%; background: radial-gradient(closest-side, var(--aura-a), transparent); }
+    .aurora i:nth-child(2) { right: 6%; top: 14%; background: radial-gradient(closest-side, var(--aura-b), transparent); animation-duration: 32s; animation-delay: -8s; }
+    .aurora i:nth-child(3) { left: 34%; bottom: 0; background: radial-gradient(closest-side, var(--aura-c), transparent); animation-duration: 38s; animation-delay: -16s; }
+    @keyframes float {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(8vmax, 5vmax, 0) scale(1.15); }
+      100% { transform: translate3d(-6vmax, -4vmax, 0) scale(0.92); }
+    }
+    .pad { position: fixed; left: -50%; right: -50%; bottom: -2vh; height: 46vh; z-index: -3; pointer-events: none;
+      background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+      background-size: 64px 64px; transform: perspective(520px) rotateX(62deg); transform-origin: 50% 100%;
+      -webkit-mask-image: linear-gradient(to top, #000 0%, rgba(0,0,0,0.5) 40%, transparent 85%); mask-image: linear-gradient(to top, #000 0%, rgba(0,0,0,0.5) 40%, transparent 85%);
+      animation: approach 6s linear infinite; }
+    @keyframes approach { to { background-position: 0 64px, 0 0; } }
+    .spot { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 0.6s ease;
+      background: radial-gradient(520px circle at var(--px, 50%) var(--py, 40%), var(--spot), transparent 60%); }
+    .spot.on { opacity: 1; }
+    #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; }
 
-    header { padding-top: 28px; font-size: 15px; font-weight: 500; letter-spacing: -0.01em; }
-    header span { color: var(--muted); font-weight: 400; }
-
-    main { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: clamp(28px, 5vh, 56px) 0 clamp(32px, 6vh, 56px); }
-
+    /* ---------- hero ---------- */
+    .hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: clamp(24px, 4vh, 64px) 0 clamp(24px, 4vh, 56px); position: relative; }
     .intro { text-align: center; max-width: 1100px; margin-bottom: clamp(28px, 4.5vh, 48px); }
     .intro .mono { color: var(--accent); margin-bottom: 18px; }
-    h1 { font-weight: 300; font-size: clamp(38px, 4.6vw, 66px); line-height: 1; letter-spacing: -0.035em; margin: 0 0 18px; text-wrap: balance; }
+    h1 { font-weight: 300; font-size: clamp(38px, 4.6vw, 66px); line-height: 1.02; letter-spacing: -0.04em; margin: 0 0 18px; text-wrap: balance; }
+    em.hot {
+      font-style: normal; font-weight: 400;
+      background: linear-gradient(100deg, var(--fg) 0%, var(--accent) 35%, #ffb070 50%, var(--accent) 65%, var(--fg) 100%);
+      background-size: 250% 100%; background-position: 100% 0;
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      animation: sheen 6s ease-in-out 1.2s infinite;
+    }
+    @keyframes sheen { 0% { background-position: 100% 0; } 45%, 100% { background-position: 0% 0; } }
     .lede { font-size: clamp(16px, 1.5vw, 18px); color: var(--muted); margin: 0 auto; max-width: 600px; text-wrap: balance; }
 
-    .boosters { display: grid; grid-template-columns: repeat(2, minmax(0, 420px)); justify-content: center; gap: clamp(16px, 2vw, 28px); width: 100%; }
+    .boosters { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 420px)); justify-content: center; gap: clamp(16px, 2vw, 28px); width: 100%; }
+    .boosters::before {
+      content: ""; position: absolute; inset: 8% 4%; z-index: -1; pointer-events: none; filter: blur(70px); opacity: 0.55;
+      background: radial-gradient(40% 50% at 25% 50%, var(--aura-a), transparent 70%), radial-gradient(40% 50% at 75% 50%, var(--aura-b), transparent 70%);
+      animation: drift 14s ease-in-out infinite alternate;
+    }
+    @keyframes drift { from { transform: translate3d(-3%, 2%, 0) scale(1); } to { transform: translate3d(3%, -2%, 0) scale(1.08); } }
 
     a.booster {
       position: relative; display: flex; flex-direction: column; justify-content: space-between;
-      aspect-ratio: 4 / 5; max-height: max(440px, calc(100svh - 340px));
+      aspect-ratio: 4 / 5; max-height: max(320px, calc(100svh - 400px));
       border-radius: 22px; overflow: hidden; isolation: isolate;
       color: #fff; text-decoration: none; background: #0b0e12;
       box-shadow: 0 0 0 1px var(--card-ring), 0 30px 60px -30px rgba(0,0,0,0.55);
-      transition: transform 0.35s cubic-bezier(.2,.7,.2,1), box-shadow 0.35s ease;
+      --rx: 0deg; --ry: 0deg; --lift: 0px; --mx: 50%; --my: 30%;
+      transform: perspective(1100px) rotateX(var(--rx)) rotateY(var(--ry)) translateY(var(--lift));
+      transition: transform 0.5s cubic-bezier(.2,.7,.2,1), box-shadow 0.35s ease;
     }
-    a.booster video {
-      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2;
-      transform: scale(1.01); transition: transform 0.9s cubic-bezier(.2,.7,.2,1);
-    }
+    a.booster.tilting { transition: transform 0.12s linear, box-shadow 0.35s ease; }
+    a.booster video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; transform: scale(1.01); transition: transform 0.9s cubic-bezier(.2,.7,.2,1); }
     a.booster::before {
       content: ""; position: absolute; inset: 0; z-index: -1;
-      background:
-        linear-gradient(to bottom, rgba(4,6,9,0.5) 0%, rgba(4,6,9,0) 20%),
-        linear-gradient(to top, rgba(4,6,9,0.92) 0%, rgba(4,6,9,0.55) 26%, rgba(4,6,9,0) 50%);
+      background: linear-gradient(to bottom, rgba(4,6,9,0.5) 0%, rgba(4,6,9,0) 20%), linear-gradient(to top, rgba(4,6,9,0.92) 0%, rgba(4,6,9,0.55) 26%, rgba(4,6,9,0) 50%);
     }
-    a.booster:hover, a.booster:focus-visible {
-      transform: translateY(-6px);
-      box-shadow: 0 0 0 1px var(--accent), 0 40px 70px -30px rgba(0,0,0,0.6);
+    a.booster::after {
+      content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: inherit;
+      background: radial-gradient(420px circle at var(--mx) var(--my), rgba(255,255,255,0.16), transparent 45%);
+      opacity: 0; transition: opacity 0.35s ease;
     }
+    a.booster:hover::after { opacity: 1; }
+    a.booster:hover, a.booster:focus-visible { --lift: -6px; box-shadow: 0 0 0 1px var(--accent), 0 40px 70px -30px rgba(0,0,0,0.6); }
     a.booster:hover video, a.booster:focus-visible video { transform: scale(1.06); }
     a.booster:focus-visible { outline: none; }
-
-    .top { display: flex; justify-content: space-between; align-items: center; padding: 20px 22px 0; color: rgba(255,255,255,0.88); }
-    .live { display: inline-flex; align-items: center; gap: 7px; }
-    .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #ff5a3c; animation: pulse 2s infinite; }
-    @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,90,60,0.6); } 70%, 100% { box-shadow: 0 0 0 8px rgba(255,90,60,0); } }
-
-    .bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 22px 22px; }
-    .bottom h2 { font-weight: 500; font-size: clamp(30px, 3.2vw, 40px); line-height: 1; letter-spacing: -0.03em; margin: 0 0 8px; }
+    .top, .bottom { position: relative; z-index: 2; }
+    .top { padding: 20px 22px 0; color: rgba(255,255,255,0.88); }
+    .bottom { padding: 0 22px 22px; }
+    .bottom .row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+    .bottom h2 { font-weight: 500; font-size: clamp(28px, 2.8vw, 38px); line-height: 1; letter-spacing: -0.035em; margin: 0 0 10px; white-space: nowrap; }
     .bottom p { margin: 0; color: rgba(255,255,255,0.78); font-size: 15px; line-height: 1.45; max-width: 260px; }
-    .go {
-      flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%;
-      background: #fff; color: #0d0f12; font-size: 20px; transition: transform 0.25s ease, background 0.25s ease;
-    }
+    .go { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #fff; color: #0d0f12; font-size: 20px; transition: transform 0.25s ease, background 0.25s ease; }
     a.booster:hover .go, a.booster:focus-visible .go { transform: translateX(3px); background: var(--accent); color: #fff; }
 
-    .points { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px 28px; margin-top: clamp(28px, 4vh, 40px); color: var(--muted); font-size: 14px; }
-    .points span { display: inline-flex; align-items: center; gap: 8px; }
-    .points span::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-
-    footer { width: 100%; max-width: 868px; text-align: center; padding: 20px 0 max(24px, env(safe-area-inset-bottom)); color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
+    footer { width: 100%; max-width: 868px; margin: 0 auto; text-align: center; padding: 14px 16px max(16px, env(safe-area-inset-bottom)); color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
     footer p { margin: 0 0 4px; }
     footer a { color: inherit; text-underline-offset: 2px; }
+    footer .made { margin: 0 0 6px; font-size: 13px; color: var(--fg); }
+    footer .made a { font-weight: 500; text-decoration: none; }
+    footer .made a:hover { text-decoration: underline; }
+
+    /* ---------- motion ---------- */
+    .rise { animation: rise 1s cubic-bezier(.2,.7,.2,1) backwards; animation-delay: var(--d, 0s); }
+    @keyframes rise { from { opacity: 0; transform: translateY(18px); filter: blur(6px); } }
 
     @media (max-width: 720px) {
       .boosters { grid-template-columns: minmax(0, 480px); }
       a.booster { max-height: none; aspect-ratio: 1 / 1.08; }
-      .points { flex-direction: column; align-items: center; }
     }
     @media (prefers-reduced-motion: reduce) {
+      .rise, .boosters::before, em.hot, .aurora i, .pad { animation: none; }
       a.booster, a.booster video, .go { transition: none; }
       a.booster:hover, a.booster:hover video { transform: none; }
-      .live::before { animation: none; }
+      .spot { display: none; }
     }
   </style>
 </head>
 <body>
-  <header>hoverslam <span>by labqoat</span></header>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="pad" aria-hidden="true"></div>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div class="spot" aria-hidden="true"></div>
 
-  <main>
-    <section class="intro">
-      <div class="mono">Trained with reinforcement learning</div>
-      <h1>AI pilots that land rocket boosters</h1>
-      <p class="lede">Two neural networks taught themselves to bring real rockets home, by trial and error in a physics simulation. Pick one and watch it fly.</p>
-    </section>
+  <header class="hero wrap">
+    <div class="intro">
+      <div class="mono rise">Trained with reinforcement learning</div>
+      <h1 class="rise" style="--d:.08s">AI pilots that land <em class="hot">rocket boosters</em></h1>
+      <p class="lede rise" style="--d:.16s">Two neural networks taught themselves to bring real rockets home, by trial and error in a physics simulation. Pick one and watch it fly.</p>
+    </div>
 
-    <section class="boosters" aria-label="Choose a booster">
-      <a class="booster" href="falcon-9/" aria-label="Falcon 9: droneship landing">
+    <nav class="boosters" aria-label="Choose a booster">
+      <a class="booster rise" style="--d:.28s" href="falcon-9/" aria-label="Falcon 9: droneship landing">
         <video muted loop playsinline autoplay preload="metadata" poster="media/falcon-9.jpg" aria-hidden="true">
           <source src="media/falcon-9.webm" type="video/webm" />
           <source src="media/falcon-9.mp4" type="video/mp4" />
         </video>
-        <div class="top"><span class="mono">Droneship landing</span><span class="mono live">Live sim</span></div>
+        <div class="top"><span class="mono">Droneship landing</span></div>
         <div class="bottom">
-          <div>
-            <h2>Falcon 9</h2>
+          <h2>Falcon 9</h2>
+          <div class="row">
             <p>Falls back from the sky and lands on a ship at sea, in one burn with no hovering.</p>
+            <span class="go" aria-hidden="true">→</span>
           </div>
-          <span class="go" aria-hidden="true">→</span>
         </div>
       </a>
-
-      <a class="booster" href="super-heavy/" aria-label="Super Heavy: tower catch">
+      <a class="booster rise" style="--d:.4s" href="super-heavy/" aria-label="Super Heavy: tower catch">
         <video muted loop playsinline autoplay preload="metadata" poster="media/super-heavy.jpg" aria-hidden="true">
           <source src="media/super-heavy.webm" type="video/webm" />
           <source src="media/super-heavy.mp4" type="video/mp4" />
         </video>
-        <div class="top"><span class="mono">Tower catch</span><span class="mono live">Live sim</span></div>
+        <div class="top"><span class="mono">Tower catch</span></div>
         <div class="bottom">
-          <div>
-            <h2>Super Heavy</h2>
+          <h2>Super Heavy</h2>
+          <div class="row">
             <p>Starship’s giant booster flies back to the launch tower and is caught by its arms.</p>
+            <span class="go" aria-hidden="true">→</span>
           </div>
-          <span class="go" aria-hidden="true">→</span>
         </div>
       </a>
-    </section>
+    </nav>
 
-    <div class="points">
-      <span>Real physics: thrust, drag, wind, fuel</span>
-      <span>Learned from millions of crashes</span>
-      <span>Test it yourself in wind and storms</span>
-    </div>
-  </main>
+  </header>
 
   <footer>
-    <p>The videos are real. Falcon 9: SpaceX photos of the CRS-8 droneship landing, 2016 (<a href="https://commons.wikimedia.org/wiki/Category:Falcon_9_Flight_23_landing">public domain</a>). Super Heavy: Flight 5 catch, 2024, by <a href="https://commons.wikimedia.org/wiki/File:SpaceX_Starship_integrated_flight_test_-5_-_launch_and_catch_-_13_October_2024.webm">Anne Toal</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>), cropped.</p>
-    <p>Not affiliated with SpaceX. The simulations and pilots are our own.</p>
+    <p class="made">Built by <a href="https://x.com/breeg554">@breeg554</a> <span aria-hidden="true">·</span> Pilots trained on <a href="https://labqoat.com">Labqoat</a></p>
+    <p>Real footage: SpaceX, CRS-8 landing (<a href="https://commons.wikimedia.org/wiki/Category:Falcon_9_Flight_23_landing">public domain</a>) · Anne Toal, Flight 5 catch (<a href="https://commons.wikimedia.org/wiki/File:SpaceX_Starship_integrated_flight_test_-5_-_launch_and_catch_-_13_October_2024.webm">CC BY 3.0</a>, cropped) · Not affiliated with SpaceX</p>
   </footer>
 
   <script>
-    // Play the loops only while on screen, and not at all for people who prefer less motion.
     const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+    // The loops play only while on screen, and not at all for people who prefer less motion.
+    const videos = document.querySelectorAll("video");
     const seen = new IntersectionObserver((entries) => {
       for (const e of entries) {
-        if (e.isIntersecting && !still.matches) e.target.play().catch(() => {});
-        else e.target.pause();
+        const v = e.target;
+        if (e.isIntersecting && !still.matches) {
+          v.play().catch(() => {});
+        } else v.pause();
       }
     }, { threshold: 0.15 });
-    document.querySelectorAll("a.booster video").forEach((v) => {
-      if (still.matches) { v.removeAttribute("autoplay"); v.pause(); }
-      seen.observe(v);
-    });
+    videos.forEach((v) => { if (still.matches) { v.removeAttribute("autoplay"); v.pause(); } seen.observe(v); });
+
+    // Cards lean toward the pointer, with a soft light following it; a faint glow follows it across the page.
+    if (matchMedia("(hover: hover) and (pointer: fine)").matches && !still.matches) {
+      const spot = document.querySelector(".spot");
+      addEventListener("pointermove", (e) => {
+        spot.classList.add("on");
+        spot.style.setProperty("--px", `${e.clientX}px`); spot.style.setProperty("--py", `${e.clientY}px`);
+      }, { passive: true });
+      document.documentElement.addEventListener("pointerleave", () => spot.classList.remove("on"));
+      document.querySelectorAll("a.booster").forEach((card) => {
+        card.addEventListener("pointermove", (e) => {
+          const r = card.getBoundingClientRect();
+          const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+          card.classList.add("tilting");
+          card.style.setProperty("--ry", `${(x - 0.5) * 9}deg`);
+          card.style.setProperty("--rx", `${(0.5 - y) * 7}deg`);
+          card.style.setProperty("--mx", `${x * 100}%`);
+          card.style.setProperty("--my", `${y * 100}%`);
+        });
+        card.addEventListener("pointerleave", () => {
+          card.classList.remove("tilting");
+          card.style.removeProperty("--rx"); card.style.removeProperty("--ry");
+        });
+      });
+    }
+
+    // A quiet starfield: slow drift, a little twinkle, now and then a shooting star.
+    (() => {
+      const c = document.getElementById("sky"), g = c.getContext("2d");
+      const dark = matchMedia("(prefers-color-scheme: dark)");
+      let w = 0, h = 0, stars = [], meteor = null, last = 0, running = false;
+      const rgb = () => getComputedStyle(document.documentElement).getPropertyValue("--star").trim() || "255,255,255";
+      function size() {
+        const dpr = Math.min(devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight;
+        c.width = w * dpr; c.height = h * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        stars = Array.from({ length: Math.round((w * h) / 5200) }, () => ({
+          x: Math.random() * w, y: Math.random() * h, r: Math.random() ** 3 * 1.3 + 0.3,
+          a: Math.random() * 0.6 + 0.2, t: Math.random() * 6.3, v: Math.random() * 0.012 + 0.004,
+        }));
+        if (still.matches) draw(performance.now());
+      }
+      function draw(now) {
+        const dt = Math.min(now - last, 50) || 16; last = now;
+        const col = rgb(), k = dark.matches ? 1 : 0.35;
+        g.clearRect(0, 0, w, h); g.fillStyle = `rgb(${col})`;
+        for (const s of stars) {
+          if (!still.matches) { s.y -= s.v * dt * 0.6; s.t += dt * 0.0012; }
+          if (s.y < -2) { s.y = h + 2; s.x = Math.random() * w; }
+          g.globalAlpha = k * s.a * (0.65 + 0.35 * Math.sin(s.t));
+          g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.283); g.fill();
+        }
+        if (!still.matches && !meteor && Math.random() < dt / 9000) meteor = { x: Math.random() * w * 0.7 + w * 0.2, y: Math.random() * h * 0.3, life: 0 };
+        if (meteor) {
+          meteor.life += dt; const p = meteor.life / 900, x = meteor.x - p * 260, y = meteor.y + p * 140;
+          const grad = g.createLinearGradient(x, y, x + 90, y - 48);
+          grad.addColorStop(0, `rgba(${col},${0.8 * k * (1 - p)})`); grad.addColorStop(1, `rgba(${col},0)`);
+          g.globalAlpha = 1; g.strokeStyle = grad; g.lineWidth = 1.2;
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x + 90, y - 48); g.stroke();
+          if (p >= 1) meteor = null;
+        }
+        if (!still.matches && !document.hidden) requestAnimationFrame(draw); else running = false;
+      }
+      function start() { if (!running && !still.matches && !document.hidden) { running = true; requestAnimationFrame(draw); } }
+      size(); addEventListener("resize", size);
+      document.addEventListener("visibilitychange", start);
+      if (still.matches) draw(performance.now()); else start();
+    })();
   </script>
 </body>
 </html>
