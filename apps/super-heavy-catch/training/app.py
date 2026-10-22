@@ -162,6 +162,7 @@ def train(
     tower_of: str = "",
     script_share: float = 0.0,
     with_tower: str = "",
+    critic_warmup: int = 0,
 ) -> Trained:
     """Train catch pilots with PPO on one GPU, recording every agent's exam flights. With TOWER_OF (RUN/EXAM), the
     pilots learn to drive the tower instead, against that booster pilot frozen."""
@@ -194,6 +195,7 @@ def train(
         ranges=ranges or {},
         fixed=fixed or {},
         exam_growth=exam_growth,
+        critic_warmup=critic_warmup,
     )
     flights.reload()
     task = _task(tower_of, script_share, with_tower)
@@ -375,18 +377,24 @@ async def booster_round(
     rollout: int = 128,
     num_envs: int = 2048,
     lam: float = 0.99,
+    critic_warmup: int = 2000,
+    learning_rate: float = 0.0,
 ) -> dict[str, float]:
     """One round of the two pilots taking turns: the booster's pilot goes on from WARM_RUN/WARM_EXAM beside the
     learned tower TOWER (RUN/EXAM), frozen, one pilot per seed (SEEDS) each on its own GPU of GPU_MODEL for MINUTES,
-    with the settings it learnt with ("rare"). Each lands as PREFIXsSEED; benchmark them with benchmark_runs
-    --with-tower TOWER."""
+    with the settings it learnt with ("rare"), LEARNING_RATE instead of its own if given. Only its critic learns for the
+    first CRITIC_WARMUP iterations: carried on without that beside the learned tower, it fell from 0.696 to 0.415 in an
+    hour (joint1), its values still those of the scripted tower's world. Each lands as PREFIXsSEED; benchmark them with
+    benchmark_runs --with-tower TOWER."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
     agent, hidden = SCRATCH["rare"]
+    if learning_rate:
+        agent = agent | {"learning_rate": learning_rate}
 
     async def one(seed: int) -> Trained:
         handle = await context.runs.with_options(key=f"{prefix}/s{seed}", seed=seed, resources=gpu).submit_async(
             train, name=f"{prefix}s{seed}", minutes=minutes, hidden=hidden, agents={"rare": agent}, rollout=rollout,
-            num_envs=num_envs, lam=lam, warm_run=warm_run, warm_exam=warm_exam, with_tower=tower,
+            num_envs=num_envs, lam=lam, warm_run=warm_run, warm_exam=warm_exam, with_tower=tower, critic_warmup=critic_warmup,
         )
         return await handle.result_async()
 
