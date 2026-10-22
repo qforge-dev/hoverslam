@@ -2,6 +2,7 @@
 sweeps from edge to edge, honest confidence intervals, fingerprints that tell when scores cannot be compared,
 and every number reported as Labqoat test metrics."""
 
+import hashlib
 import json
 import math
 
@@ -17,6 +18,7 @@ from rocket import task as T
 from rocket.params import BY_NAME, ENVELOPE, INDEX, INTEGERS, columns, vector
 
 TRAIN = columns()  # (easy, lo, hi) per parameter
+LADDER = columns(benchmark.LADDER_RANGES)  # the table suite v2's ladder draws from
 
 
 @pytest.fixture(scope="module")
@@ -42,7 +44,7 @@ def test_the_suite_has_its_four_parts_at_full_size(suite):
 
 def test_at_full_difficulty_every_parameter_spans_its_whole_training_range(suite):
     top = rows(suite, "ladder", "1")
-    lo, hi = TRAIN[:, 1], TRAIN[:, 2]
+    lo, hi = LADDER[:, 1], LADDER[:, 2]
     assert (top >= lo - 1e-4).all() and (top <= hi + 1e-4).all()
     ranged = hi > lo
     # 5000 uniform draws reach within 1% of both edges of every ranged parameter.
@@ -52,10 +54,10 @@ def test_at_full_difficulty_every_parameter_spans_its_whole_training_range(suite
 
 
 def test_lower_rungs_stay_between_easy_and_the_range(suite):
-    continuous = [i for i in range(TRAIN.shape[0]) if i not in {INDEX[n] for n in INTEGERS}]  # whole numbers round
+    continuous = [i for i in range(LADDER.shape[0]) if i not in {INDEX[n] for n in INTEGERS}]  # whole numbers round
     for difficulty in (0.25, 0.5, 0.75):
         block = rows(suite, "ladder", f"{difficulty:g}")[:, continuous]
-        easy, lo, hi = TRAIN[continuous, 0], TRAIN[continuous, 1], TRAIN[continuous, 2]
+        easy, lo, hi = LADDER[continuous, 0], LADDER[continuous, 1], LADDER[continuous, 2]
         expected_lo = easy + difficulty * (np.minimum(lo, easy) - easy)
         expected_hi = easy + difficulty * (np.maximum(hi, easy) - easy)
         assert (block >= np.minimum(expected_lo, expected_hi) - 1e-3).all()
@@ -100,6 +102,12 @@ def test_the_suite_and_its_fingerprints_never_change(suite):
     assert (again.table == suite.table).all()
     assert benchmark.fingerprints(again) == benchmark.fingerprints(suite)
     assert benchmark.fingerprints(benchmark.build_suite(0.01))["suite"] != benchmark.fingerprints(suite)["suite"]
+
+
+def test_suite_v2_stays_the_same_whatever_the_training_ranges():
+    # Suite v2 as first fixed: widening training (072f776) once changed its ladder, which draws from the training
+    # table; benchmark.LADDER_RANGES keeps it as it was.
+    assert hashlib.sha256(np.asarray(benchmark.build_suite().table).tobytes()).hexdigest()[:16] == "c3c4e00a451e0eac"
 
 
 # ---------------------------------------------------------------- how it scores
@@ -180,7 +188,11 @@ def test_mark_best_records_the_winner(tmp_path):
 
 
 def test_pilots_from_older_physics_are_refused(tmp_path):
-    blob, layout = policy_blob(ppo.init_params(jax.random.PRNGKey(0), 8, env.OBS_SIZE, env.ACTION_SIZE), ppo.normalizer_init(env.OBS_SIZE), noise=True)
+    blob, layout = policy_blob(
+        ppo.init_params(jax.random.PRNGKey(0), 8, env.OBS_SIZE, env.ACTION_SIZE),
+        ppo.normalizer_init(env.OBS_SIZE),
+        noise=True,
+    )
     (tmp_path / "index.json").write_text(json.dumps({"policy_layout": layout}))
     (tmp_path / "exam_0000.policy.bin").write_bytes(blob)
     assert benchmark.load_policy(tmp_path / "exam_0000.policy.bin")[1].mean.shape == (env.OBS_SIZE,)

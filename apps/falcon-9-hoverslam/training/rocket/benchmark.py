@@ -43,6 +43,22 @@ SWEEP_LEVELS = 8
 SWEEP_ATTEMPTS = 100
 SCENARIO_ATTEMPTS = 500
 
+# The ladder of suite v2 draws from the training table and starts as they were when v2 was fixed, so widening
+# training (072f776: offsets to 450 m within 0.3 x altitude) leaves the benchmark, and every score on it, as it was.
+LADDER_RANGES: dict[str, list[float]] = {
+    "start_offset": [0, 300],
+    "start_lateral_speed": [0, 25],
+    "wind_shear": [0.08, 0.16],
+}
+LADDER_AIM_SLOPE = 0.15
+
+
+def _ladder_params(key: jax.Array, table: jax.Array, difficulty: jax.Array) -> jax.Array:
+    params = E.sample_params(key, table, difficulty)
+    offset = jnp.minimum(params[INDEX["start_offset"]], LADDER_AIM_SLOPE * params[INDEX["start_altitude"]])
+    return params.at[INDEX["start_offset"]].set(offset)
+
+
 # One factor at a time, across the whole range the world can take (past the training envelope).
 SWEEPS = (
     "wind_speed",
@@ -95,11 +111,11 @@ def design() -> bench.Design:
     return bench.Design(
         seed=SEED,
         nominal=vector(),
-        columns=columns(),
+        columns=columns(LADDER_RANGES),
         # The sweeps run across the world's whole range, past the training envelope.
         sweep_columns=np.array([[p.easy, p.lo, p.hi] for p in PARAMS], dtype=np.float64),
         index=INDEX,
-        sample_params=E.sample_params,
+        sample_params=_ladder_params,
         realistic=REALISTIC,
         sweeps=SWEEPS,
         scenarios=[(s.key, p) for s, p in zip(exam.SCENARIOS, exam.scenario_params()) if s.in_training],
