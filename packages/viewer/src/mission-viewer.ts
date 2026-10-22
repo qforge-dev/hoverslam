@@ -882,13 +882,14 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       this.attemptEnded(f);
     }
     if (f.ended) {
-      this.endHold += dt;
+      if (this.playing) this.endHold += dt;
       // In the supercut, the landings it points out may still be on their way down: wait for them.
       const waiting = this.plan !== null && this.endHold < 25 && (this.ghosts.some((g) => g.label && !g.ended) || performance.now() - this.labelLandedAt < 4000);
       if (recorder.active && this.endHold > 4.5 && !waiting) void this.finishRecording();
+      // Paused on the end, it stays there until play is pressed again.
       if (this.lapse && !this.plan) {
-        if (this.endHold > TIME_LAPSE.hold && !this.advancing) void this.advanceLapse();
-      } else if (this.endHold > (this.plan ? 7 : 5) && !waiting) {
+        if (this.playing && this.endHold > TIME_LAPSE.hold && !this.advancing) void this.advanceLapse();
+      } else if (this.playing && this.endHold > (this.plan ? 7 : 5) && !waiting) {
         this.autoRestart = true;
         this.restart();
       }
