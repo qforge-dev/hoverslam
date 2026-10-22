@@ -34,3 +34,10 @@ CC BY 3.0 (licence reviewed on Commons, 15 May 2025). Cropped to a square and cu
 An alternative, public domain: the US Customs and Border Protection aerostat's close view of the same catch,
 [IFT5 Aerostat.webm](https://commons.wikimedia.org/wiki/File:IFT5_Aerostat.webm) (grey, with the camera's
 overlay): `video-loop.py SRC.webm 72 20 560 0 1080 OUT 12`.
+
+## Share images and icon
+
+`media/og.png`, `media/og-falcon-9.png` and `media/og-super-heavy.png` draw each deployed pilot's real recorded
+flight (its calm-weather exam attempt) from the side. `scripts/flight-data.py` pulls the flights into
+`og/flights.json`; `scripts/og.sh` renders `og/og.html` and the favicon PNGs with headless Chrome, using
+installed fonts (Inter). Rerun both when a better pilot is deployed.

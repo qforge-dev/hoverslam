@@ -1,0 +1,125 @@
+<!doctype html>
+<!-- The share images (1200×630), rendered by landing/scripts/og.sh: og.html?v=main, ?v=falcon-9, ?v=super-heavy.
+     Uses installed fonts (Inter; JetBrains Mono or SF Mono), so a render never waits on the network.
+     The flights are real: the deployed pilots' recorded attempts, from flights.json (scripts/flight-data.py). -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    :root { --paper: #f3f1ea; --ink: #16171a; --muted: #7a776f; --rule: #d9d5ca; --flame: #e8641c; }
+    * { box-sizing: border-box; margin: 0; }
+    html, body { width: 1200px; height: 630px; overflow: hidden; }
+    body { background: var(--paper); color: var(--ink); font-family: Inter, sans-serif; position: relative; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", Menlo, monospace; font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .text { position: absolute; left: 64px; top: 0; bottom: 0; width: 480px; display: flex; flex-direction: column; justify-content: center; }
+    h1 { font-weight: 500; font-size: 62px; line-height: 1.02; letter-spacing: -0.04em; }
+    p.sub { margin-top: 22px; font-size: 21px; line-height: 1.45; color: #4d4a44; }
+    .foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+    .foot .url { color: var(--ink); }
+    svg { position: absolute; top: 0; right: 0; }
+    svg text { font-family: "JetBrains Mono", "SF Mono", Menlo, monospace; font-size: 12px; fill: var(--muted); letter-spacing: 0.04em; }
+    svg text.k { fill: var(--ink); }
+    svg text.title { font-family: Inter, sans-serif; font-size: 15px; font-weight: 500; fill: var(--ink); letter-spacing: -0.01em; }
+  </style>
+</head>
+<body>
+  <div class="text">
+    <h1 id="title"></h1>
+  </div>
+  <svg id="plot" width="640" height="630" viewBox="0 0 640 630"></svg>
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    const el = (tag, attrs, parent, text) => {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text !== undefined) e.textContent = text;
+      parent.append(e); return e;
+    };
+    const fmt = (n) => Math.round(n).toLocaleString("en-US");
+
+    // One flight seen from the side: altitude against distance to where it ends, with the booster drawn at its
+    // real tilt and thrust, spaced along the path.
+    function plot(svg, f, box, o) {
+      const fr = f.frames, end = fr[fr.length - 1], ground = end.z, Z = o.zMax, D = o.dMax;
+      const X = (d) => box.x + box.w * (1 - d / D), Y = (z) => box.y + box.h - ((z - ground) / Z) * box.h;
+      const g = el("g", {}, svg);
+      const id = `clip${Math.round(box.x)}`;
+      el("rect", { x: box.x - 40, y: 0, width: box.w + 80, height: Y(ground) }, el("clipPath", { id }, el("defs", {}, svg)));
+      const len = (m) => (m === 0 ? "0" : m >= 1000 ? `${m / 1000} km` : `${m} m`);
+      for (let z = 0; z <= Z; z += o.zStep) {
+        el("line", { x1: box.x, x2: box.x + box.w, y1: Y(z + ground), y2: Y(z + ground), stroke: "var(--rule)", "stroke-width": z === 0 ? 1.4 : 1 }, g);
+        el("text", { x: box.x - 10, y: Y(z + ground) + 4, "text-anchor": "end" }, g, len(z));
+      }
+      for (let d = 0; d <= D; d += o.dStep) el("text", { x: X(d), y: box.y + box.h + 22, "text-anchor": "middle" }, g, len(d));
+      if (o.title) el("text", { x: box.x - 44, y: box.y - 58, class: "title" }, g, o.title);
+      el("polyline", { points: fr.map((p) => `${X(p.d).toFixed(1)},${Y(p.z).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--ink)", "stroke-width": 1.2, "stroke-dasharray": "2 3", opacity: 0.55 }, g);
+      // where it ends: the deck or the tower
+      const ex = X(0), ey = Y(ground);
+      if (o.tower) {
+        const tx = ex + 10, th = o.size * 1.7;
+        el("rect", { x: tx, y: ey - th, width: 6, height: th, fill: "none", stroke: "var(--ink)", "stroke-width": 1.4 }, g);
+        for (let k = 1; k < 6; k++) el("line", { x1: tx, x2: tx + 6, y1: ey - (th * k) / 6, y2: ey - (th * (k + 1)) / 6, stroke: "var(--ink)", "stroke-width": 0.8 }, g);
+        el("line", { x1: tx, x2: ex + 3, y1: ey - o.size * 0.75, y2: ey - o.size * 0.75, stroke: "var(--ink)", "stroke-width": 1.6 }, g);
+      } else {
+        el("line", { x1: ex - 16, x2: ex + 16, y1: ey + 1, y2: ey + 1, stroke: "var(--ink)", "stroke-width": 4 }, g);
+      }
+      // the booster: a new one once the path has moved `gap` pixels on screen, and the last one
+      const marks = [fr[0]];
+      for (const p of fr) {
+        const q = marks[marks.length - 1];
+        if (Math.hypot(X(p.d) - X(q.d), Y(p.z) - Y(q.z)) >= o.gap) marks.push(p);
+      }
+      const last = marks[marks.length - 1];
+      if (Math.hypot(X(end.d) - X(last.d), Y(end.z) - Y(last.z)) < o.gap * 0.6) marks.pop();
+      marks.push(end);
+      for (const p of marks) {
+        const L = o.size, W = Math.max(3, L / 7);
+        const b = el("g", { "clip-path": `url(#${id})` }, g).appendChild(document.createElementNS(NS, "g"));
+        b.setAttribute("transform", `translate(${X(p.d).toFixed(1)} ${Y(p.z).toFixed(1)}) rotate(${p.tilt.toFixed(1)})`);
+        if (p.on && p.thrust > 0.02) el("path", { d: `M${-W / 2} 0 L${W / 2} 0 L0 ${(6 + p.thrust * L * 0.75).toFixed(1)} Z`, fill: "var(--flame)" }, b);
+        el("rect", { x: -W / 2, y: -L, width: W, height: L, rx: W / 2.5, fill: "var(--ink)" }, b);
+      }
+      // two notes: where the engine lights, and how it ends
+      if (o.litLabel) {
+        const lit = fr.find((p) => p.on), x = X(lit.d), y = Y(lit.z);
+        el("line", { x1: x - 12, x2: x - 40, y1: y, y2: y, stroke: "var(--muted)", "stroke-width": 1 }, g);
+        el("text", { x: x - 46, y: y + 4, "text-anchor": "end", class: "k" }, g, `${o.litLabel} · ${fmt(lit.z - ground)} m`);
+      }
+      if (o.endLabel) {
+        const x = X(0), y = Y(ground) - 12;
+        el("line", { x1: x - 22, x2: x - 50, y1: y, y2: y, stroke: "var(--muted)", "stroke-width": 1 }, g);
+        el("text", { x: x - 56, y: y + 4, "text-anchor": "end", class: "k" }, g, `${o.endLabel} · ${end.speed.toFixed(1)} m/s`);
+      }
+    }
+
+    fetch("flights.json").then((r) => r.json()).then((flights) => {
+      const v = new URLSearchParams(location.search).get("v") || "main";
+      const svg = document.getElementById("plot");
+      const set = (id, html) => { const e = document.getElementById(id); if (e) e.innerHTML = html; };
+      const F9 = { zMax: 2000, zStep: 500, dMax: 250, dStep: 50, gap: 34, size: 34, litLabel: "Engine on", endLabel: "Touchdown" };
+      const SH = { zMax: 7000, zStep: 1000, dMax: 1200, dStep: 200, gap: 34, size: 34, tower: true, litLabel: "Engines on", endLabel: "Caught" };
+      if (v === "falcon-9") {
+        set("title", "Falcon&nbsp;9, landed by a neural network.");
+        set("sub", "Its own recorded flight: 2 km up and falling at 650 km/h, onto a droneship in one burn.");
+        set("facts", "115K-parameter pilot · 169M practice flights");
+        set("url", "qforge-dev.github.io/hoverslam/falcon-9");
+        plot(svg, flights["falcon-9"], { x: 70, y: 70, w: 500, h: 470 }, F9);
+      } else if (v === "super-heavy") {
+        set("title", "Super&nbsp;Heavy, flown by a neural network.");
+        set("sub", "Its own recorded flight: the flip, the burn, and a stop between the tower’s arms.");
+        set("facts", "152K-parameter pilot · 52M practice flights");
+        set("url", "qforge-dev.github.io/hoverslam/super-heavy");
+        plot(svg, flights["super-heavy"], { x: 70, y: 70, w: 500, h: 470 }, SH);
+      } else {
+        set("title", "Neural pilots that land rocket boosters.");
+        set("sub", "Trained by trial and error in a physics simulation. Flying live in your browser.");
+        set("facts", "Falcon 9 · droneship &nbsp;&nbsp; Super Heavy · tower");
+        set("url", "qforge-dev.github.io/hoverslam");
+        plot(svg, flights["falcon-9"], { x: 64, y: 118, w: 220, h: 412 }, { ...F9, size: 24, gap: 26, dStep: 125, title: "Falcon 9", litLabel: "", endLabel: "" });
+        plot(svg, flights["super-heavy"], { x: 372, y: 118, w: 220, h: 412 }, { ...SH, size: 24, gap: 26, dStep: 600, title: "Super Heavy", litLabel: "", endLabel: "" });
+      }
+      document.body.dataset.ready = "1";
+    });
+  </script>
+</body>
+</html>
