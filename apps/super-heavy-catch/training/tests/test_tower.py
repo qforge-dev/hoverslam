@@ -51,6 +51,15 @@ def test_a_large_correction_overrides_the_scripted_tower():
     assert float(e.world.arm_open.min()) > 0.5
 
 
+def test_a_tower_pilot_on_its_own_commands_the_tower_itself():
+    """Without the scripted tower, a pilot commanding nothing leaves the arms open, where they start."""
+    step = jax.jit(tower.make_task(*booster_pilot(), scripted=False).step)
+    e, _ = env.place(jnp.asarray(vector()), pos=[0.0, 0.0, 3000.0], vel=(0.0, 0.0, -10.0), quat=[1.0, 0.0, 0.0, 0.0])
+    for k in range(10):
+        e, *_ = step(e, jnp.zeros(env.TOWER_ACTION_SIZE), jax.random.PRNGKey(k))
+    assert float(e.world.arm_open.min()) > 0.99  # only the actuators' noise moves them
+
+
 def test_a_tiny_benchmark_flies_and_scores_a_tower_pilot():
     tester = benchmark.Benchmark(scale=0.002, chunk=64, task=tower.make_task(*booster_pilot()))
     params = ppo.init_params(jax.random.PRNGKey(0), 32, env.TOWER_OBS_SIZE, env.TOWER_ACTION_SIZE)
