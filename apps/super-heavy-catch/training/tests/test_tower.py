@@ -60,6 +60,17 @@ def test_a_tower_pilot_on_its_own_commands_the_tower_itself():
     assert float(e.world.arm_open.min()) > 0.99  # only the actuators' noise moves them
 
 
+def test_the_frozen_booster_is_not_thrown_by_inputs_it_never_saw_change():
+    """A booster pilot whose carriage inputs never varied (a spread of 1e-8) is barely moved by the carriage moving."""
+    _, norm = booster_pilot()
+    still = ppo.Normalizer(norm.count, norm.mean, norm.var.at[50:52].set(1e-8))
+    steady = tower.steady(still)
+    obs = jnp.zeros(env.OBS_SIZE)
+    moved = obs.at[50].set(0.01).at[51].set(0.0025)  # the carriage 10 cm up, rising at 2.5 mm/s
+    assert float(jnp.abs(ppo.normalize(still, moved) - ppo.normalize(still, obs)).max()) == 10  # clipped: the trouble
+    assert float(jnp.abs(ppo.normalize(steady, moved) - ppo.normalize(steady, obs)).max()) < 0.02
+
+
 def test_a_tiny_benchmark_flies_and_scores_a_tower_pilot():
     tester = benchmark.Benchmark(scale=0.002, chunk=64, task=tower.make_task(*booster_pilot()))
     params = ppo.init_params(jax.random.PRNGKey(0), 32, env.TOWER_OBS_SIZE, env.TOWER_ACTION_SIZE)

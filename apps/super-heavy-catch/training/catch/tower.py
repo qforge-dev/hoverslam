@@ -23,6 +23,17 @@ from rud_rl.task import Task
 from catch import env as E
 from catch.physics import CONTROL_DT, LATENCY_SLOTS, p_
 
+# Inputs the booster's pilot never saw change while it trained keep a near-zero spread in its normaliser: the carriage
+# (6.6e-8) and its rate (1.4e-5), which the scripted tower always held still. Divided by that, a tower's pilot moving
+# the carriage 2 mm/s handed the frozen booster inputs clipped at 10 standard deviations, and it flew off: no catch in
+# the first 15 minutes of two runs (tower3alone, tower4, 2026-10-22). Such inputs are given a spread of 1 instead.
+STILL = 1e-4
+
+
+def steady(norm: ppo.Normalizer) -> ppo.Normalizer:
+    """The frozen booster's normaliser with every input it never saw vary given a spread of 1."""
+    return ppo.Normalizer(norm.count, norm.mean, jnp.where(norm.var < STILL, 1.0, norm.var))
+
 
 def booster_observation(env: E.Env) -> jax.Array:
     """What the booster's computer sees now, after its sensors' latency (as `env.step` returns it)."""
@@ -33,6 +44,7 @@ def booster_observation(env: E.Env) -> jax.Array:
 def make_task(booster: ppo.Params, booster_norm: ppo.Normalizer, script_share: float = 0.0) -> Task:
     """The tower's task, the booster flown by the given pilot's mean action (as its exams and the benchmark fly it);
     the tower's pilot commands the tower itself, its command added to SCRIPT_SHARE of the scripted tower's if not 0."""
+    booster_norm = steady(booster_norm)
 
     def booster_action(env: E.Env) -> jax.Array:
         return ppo.policy_mean(booster, ppo.normalize(booster_norm, booster_observation(env)))
