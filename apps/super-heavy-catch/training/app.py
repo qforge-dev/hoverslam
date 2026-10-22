@@ -4,6 +4,7 @@
     lab run --detach app.py::scratch --prefix catch1 --minutes 480           # SCRATCH pilots, one L40S each, side by side
     lab run --detach app.py::benchmark --run NAME                            # the final check, as a run of its own
     lab run --detach app.py::benchmark_runs --runs '["A", "B"]'              # one benchmark run per training run
+    lab run --detach app.py::train --name tower1 --tower-of RUN/EXAM          # the tower's pilot, that booster frozen
 
 Each pilot's exam flights land in the `catch-flights` volume as NAME (or NAME-AGENT for a population); fetch them
 for the viewer with `bun run fetch NAME` (in apps/super-heavy-catch).
@@ -106,6 +107,19 @@ class Benchmarked:
     results: Artifact
 
 
+def _task(tower_of: str):
+    """Who learns: the booster's pilot (TOWER_OF empty), or the tower's, the booster flown by the pilot TOWER_OF
+    (RUN/EXAM in the flights volume) frozen (catch/tower.py)."""
+    from rud_rl import bench
+
+    from catch import env as E
+    from catch import tower
+
+    if not tower_of:
+        return E.TASK
+    return tower.make_task(*bench.load_policy(Path("/flights") / f"{tower_of}.policy.bin", E.OBS_SIZE))
+
+
 @app.function(cpu=1, memory=4096, timeout=1800, queue_timeout=1800)
 def check(context: RunContext) -> str:
     """A cheap check that the image holds the shared training code and the physics flies: one attempt's first steps."""
@@ -138,15 +152,16 @@ def train(
     warm_run: str = "",
     warm_exam: str = "",
     exam_growth: float = 1.12,
+    tower_of: str = "",
 ) -> Trained:
-    """Train catch pilots with PPO on one GPU, recording every agent's exam flights."""
+    """Train catch pilots with PPO on one GPU, recording every agent's exam flights. With TOWER_OF (RUN/EXAM), the
+    pilots learn to drive the tower instead, against that booster pilot frozen."""
     import logging
     import math
 
     import jax
     from rud_rl import loop
 
-    from catch import env as E
     from catch.exam import CatchExam
     from catch.params import columns
 
@@ -168,9 +183,11 @@ def train(
         fixed=fixed or {},
         exam_growth=exam_growth,
     )
-    exam = CatchExam()
+    flights.reload()
+    task = _task(tower_of)
+    exam = CatchExam(task)
     state_path = context.scratch / "state.pkl"
-    warm = loop.load_warm_start(Path("/flights") / warm_run, warm_exam, None, E.ACTION_SIZE) if warm_run else None
+    warm = loop.load_warm_start(Path("/flights") / warm_run, warm_exam, None, task.action_size) if warm_run else None
     dirs = dict(zip(population, loop.agent_dirs(out, list(population))))
 
     restored = None
@@ -202,7 +219,7 @@ def train(
         context.checkpoints.publish(state_path, meta, step=progress.iteration, key=f"checkpoint-{progress.iteration}")
 
     _, progress, heads = loop.run(
-        E.TASK, exam, columns(settings.ranges, settings.fixed), settings, out,
+        task, exam, columns(settings.ranges, settings.fixed), settings, out,
         log_metrics=log_metrics, on_exam=on_exam, save=save, resume=restored, warm=warm,
     )  # fmt: skip
     flights.commit()
@@ -254,10 +271,13 @@ async def scratch(
 
 
 @app.function(gpu="any", gpu_memory=16000, memory=16384, timeout=4 * 3600, queue_timeout=21600, volumes={"/flights": flights})
-def benchmark(context: RunContext, run: str, exams: list[str] | None = None, top: int = 8, scale: float = 1.0, mark: bool = True) -> Benchmarked:
+def benchmark(
+    context: RunContext, run: str, exams: list[str] | None = None, top: int = 8, scale: float = 1.0, mark: bool = True, tower_of: str = ""
+) -> Benchmarked:
     """The final check of a finished training run, as a run of its own: its best checkpoints by their training exams
     (or EXAMS) fly the fixed benchmark (catch/benchmark.py; SCALE < 1 shrinks it). Every number is recorded as test
-    metrics, step = the checkpoint's exam number; the winner becomes the run's best model (MARK)."""
+    metrics, step = the checkpoint's exam number; the winner becomes the run's best model (MARK). A tower's pilots fly
+    it with the booster pilot they trained against (TOWER_OF, RUN/EXAM)."""
     import json
     import logging
 
@@ -273,7 +293,7 @@ def benchmark(context: RunContext, run: str, exams: list[str] | None = None, top
     index = json.loads((run_dir / "index.json").read_text())
     chosen = exams or bench.candidates(index, top)
     numbers = {e["name"]: i for i, e in enumerate(index["exams"])}
-    tester = bench.Benchmark(scale)
+    tester = bench.Benchmark(scale, task=_task(tower_of))
     groups = tester.suite.groups
     suite: dict[str, Any] = {
         "run": run,
@@ -310,15 +330,15 @@ def benchmark(context: RunContext, run: str, exams: list[str] | None = None, top
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
 async def benchmark_runs(
-    context: RunContext, runs: list[str], gpu_model: str = "l40s", top: int = 8, scale: float = 1.0
+    context: RunContext, runs: list[str], gpu_model: str = "l40s", top: int = 8, scale: float = 1.0, tower_of: str = ""
 ) -> dict[str, float]:
     """One benchmark run per training run, side by side; returns each run's winner's score (each child run holds the
-    winner and every checkpoint's score)."""
+    winner and every checkpoint's score). TOWER_OF: the runs are towers' pilots, flown with that booster pilot."""
     gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=16000, gpu_model=gpu_model)
 
     async def one(i: int, run: str) -> Benchmarked:
         handle = await context.runs.with_options(key=f"benchmark/{run}", seed=int(context.seed) + i, resources=gpu).submit_async(
-            benchmark, run=run, top=top, scale=scale
+            benchmark, run=run, top=top, scale=scale, tower_of=tower_of
         )
         return await handle.result_async()
 

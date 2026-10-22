@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 from rud_rl import ppo
 from rud_rl.recorder import Recorder
+from rud_rl.task import Task
 
 from catch import env as E
 from catch import physics as ph
@@ -138,7 +139,11 @@ def first_light_height(env: E.Env) -> jax.Array:
 
 
 class CatchExam:
-    """The exam as the shared training loop (rud_rl.loop) runs it."""
+    """The exam as the shared training loop (rud_rl.loop) runs it. TASK is who flies it: the booster's pilot by default,
+    or the tower's (catch.tower) with the booster's frozen; either way the same worlds, seeds and recordings."""
+
+    def __init__(self, task: Task = E.TASK):
+        self.task = task
 
     def make(self, population: bool = False):
         """A jitted function (params, norm) -> (frames, outcome, success, info, burn height, starts)."""
@@ -150,7 +155,7 @@ class CatchExam:
         )
 
         def run(params: ppo.Params, norm: ppo.Normalizer):
-            envs, obs = jax.vmap(E.reset)(keys, table)
+            envs, obs = jax.vmap(self.task.reset)(keys, table)
 
             def body(carry, i):
                 envs, obs, ended, burn_height, starts = carry
@@ -158,7 +163,7 @@ class CatchExam:
                 action = ppo.policy_mean(params, obs_n)
                 value, logit = ppo.critic(params, obs_n)
                 step_keys = jax.vmap(lambda k: jax.random.fold_in(k, i))(keys)
-                new_envs, new_obs, _, _ = jax.vmap(E.step)(envs, action, step_keys)
+                new_envs, new_obs, _, _ = jax.vmap(self.task.step)(envs, action, step_keys)
                 keep = lambda new, old: jnp.where(ended.reshape((-1,) + (1,) * (new.ndim - 1)), old, new)
                 envs2 = jax.tree.map(keep, new_envs, envs)
                 obs2 = keep(new_obs, obs)
@@ -191,7 +196,8 @@ class CatchExam:
         return headline(stats, worlds)
 
     def recorder(self, root: Path, run: str, config: dict) -> Recorder:
-        return Recorder(root, run, config, recorder_meta())
+        # Who learnt: a tower's pilot's policy drives the tower, not the booster, so the viewer must not fly it as one.
+        return Recorder(root, run, config, recorder_meta() | {"pilot": "booster" if self.task is E.TASK else "tower"})
 
 
 def recorder_meta() -> dict:

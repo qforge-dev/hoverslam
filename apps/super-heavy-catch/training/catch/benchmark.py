@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 from rud_rl import bench, ppo
+from rud_rl.task import Task
 
 from catch import env as E
 from catch import exam, physics
@@ -129,20 +130,22 @@ def score(suite: bench.Suite, outcome, success, info) -> dict[str, Any]:
 class Benchmark:
     """The suite compiled once, then any number of pilots flown through exactly the same attempts."""
 
-    def __init__(self, scale: float = 1.0, chunk: int = CHUNK):
+    def __init__(self, scale: float = 1.0, chunk: int = CHUNK, task: Task = E.TASK):
+        """TASK is who flies: the booster's pilot by default, or the tower's (catch.tower) with the booster's frozen."""
+        self.task = task
         self.suite = build_suite(scale)
         here = Path(__file__).parent
         self.fingerprints = bench.fingerprints(VERSION, self.suite, [here / f for f in ("physics.py", "env.py", "params.py")])
         steps = round(physics.MAX_TIME / physics.CONTROL_DT) + 1
         chunk = min(chunk, self.suite.attempts)
-        self.runner = bench.Runner(self.suite, bench.make_flight(E.TASK, steps, chunk, lambda e: E.final_info(e.world)), chunk, SEED)
+        self.runner = bench.Runner(self.suite, bench.make_flight(task, steps, chunk, lambda e: E.final_info(e.world)), chunk, SEED)
 
     def __call__(self, params: ppo.Params, norm: ppo.Normalizer) -> dict[str, Any]:
         outcome, success, info = self.runner(params, norm)
         return {"version": VERSION, "attempts": self.suite.attempts, "fingerprints": self.fingerprints, **score(self.suite, outcome, success, info)}
 
     def policy(self, path: Path) -> dict[str, Any]:
-        return {"policy": f"{path.parent.name}/{path.name.split('.')[0]}", **self(*bench.load_policy(path, E.OBS_SIZE))}
+        return {"policy": f"{path.parent.name}/{path.name.split('.')[0]}", **self(*bench.load_policy(path, self.task.obs_size))}
 
 
 def candidates(index: dict[str, Any], top: int) -> list[str]:
