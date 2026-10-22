@@ -213,14 +213,14 @@
   "name": "propellant",
   "group": "booster",
   "unit": "kg",
-  "nominal": 75000,
-  "easy": 110000,
-  "lo": 55000,
+  "nominal": 60000,
+  "easy": 75000,
+  "lo": 50000,
   "hi": 110000,
-  "help": "Landing propellant at the start, estimated from the landing burn's Δv (§2)",
+  "help": "Landing propellant at the start, estimated from the landing burn's Δv: a real-length burn needs about 50 t (§2)",
   "train": [
-   55000.0,
-   110000.0
+   50000.0,
+   75000.0
   ]
  },
  {
