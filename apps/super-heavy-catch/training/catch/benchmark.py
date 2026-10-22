@@ -130,9 +130,11 @@ def score(suite: bench.Suite, outcome, success, info) -> dict[str, Any]:
 class Benchmark:
     """The suite compiled once, then any number of pilots flown through exactly the same attempts."""
 
-    def __init__(self, scale: float = 1.0, chunk: int = CHUNK, task: Task = E.TASK):
-        """TASK is who flies: the booster's pilot by default, or the tower's (catch.tower) with the booster's frozen."""
+    def __init__(self, scale: float = 1.0, chunk: int = CHUNK, task: Task = E.TASK, steady: bool = False):
+        """TASK is who flies: the booster's pilot by default, or the tower's (catch.tower) with the booster's frozen.
+        STEADY: pilots' never-varying inputs get a spread of 1 (catch.tower.steady), for a booster beside a learned tower."""
         self.task = task
+        self.steady = steady
         self.suite = build_suite(scale)
         here = Path(__file__).parent
         self.fingerprints = bench.fingerprints(VERSION, self.suite, [here / f for f in ("physics.py", "env.py", "params.py")])
@@ -145,7 +147,12 @@ class Benchmark:
         return {"version": VERSION, "attempts": self.suite.attempts, "fingerprints": self.fingerprints, **score(self.suite, outcome, success, info)}
 
     def policy(self, path: Path) -> dict[str, Any]:
-        return {"policy": f"{path.parent.name}/{path.name.split('.')[0]}", **self(*bench.load_policy(path, self.task.obs_size))}
+        params, norm = bench.load_policy(path, self.task.obs_size)
+        if self.steady:
+            from catch.tower import steady
+
+            norm = steady(norm)
+        return {"policy": f"{path.parent.name}/{path.name.split('.')[0]}", **self(params, norm)}
 
 
 def candidates(index: dict[str, Any], top: int) -> list[str]:

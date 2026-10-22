@@ -110,14 +110,18 @@ class Benchmarked:
     results: Artifact
 
 
-def _task(tower_of: str, script_share: float = 0.0):
+def _task(tower_of: str, script_share: float = 0.0, with_tower: str = ""):
     """Who learns: the booster's pilot (TOWER_OF empty), or the tower's, the booster flown by the pilot TOWER_OF
-    (RUN/EXAM in the flights volume) frozen (catch/tower.py), on its own or added to SCRIPT_SHARE of the scripted tower."""
+    (RUN/EXAM in the flights volume) frozen (catch/tower.py), on its own or added to SCRIPT_SHARE of the scripted tower.
+    WITH_TOWER (RUN/EXAM of a tower's pilot): the booster's pilot learns beside that learned tower, frozen, instead of
+    the scripted one."""
     from rud_rl import bench
 
     from catch import env as E
     from catch import tower
 
+    if with_tower:
+        return tower.booster_task(*bench.load_policy(Path("/flights") / f"{with_tower}.policy.bin", E.TOWER_OBS_SIZE))
     if not tower_of:
         return E.TASK
     return tower.make_task(*bench.load_policy(Path("/flights") / f"{tower_of}.policy.bin", E.OBS_SIZE), script_share=script_share)
@@ -157,15 +161,19 @@ def train(
     exam_growth: float = 1.12,
     tower_of: str = "",
     script_share: float = 0.0,
+    with_tower: str = "",
 ) -> Trained:
     """Train catch pilots with PPO on one GPU, recording every agent's exam flights. With TOWER_OF (RUN/EXAM), the
     pilots learn to drive the tower instead, against that booster pilot frozen."""
+    import dataclasses
     import logging
     import math
 
     import jax
+    import numpy as np
     from rud_rl import loop
 
+    from catch import tower
     from catch.exam import CatchExam
     from catch.params import columns
 
@@ -188,10 +196,15 @@ def train(
         exam_growth=exam_growth,
     )
     flights.reload()
-    task = _task(tower_of, script_share)
+    task = _task(tower_of, script_share, with_tower)
     exam = CatchExam(task)
     state_path = context.scratch / "state.pkl"
     warm = loop.load_warm_start(Path("/flights") / warm_run, warm_exam, None, task.action_size) if warm_run else None
+    if warm is not None and with_tower:
+        # Beside a learned tower the carriage moves: a booster trained beside the scripted one never saw it, and its
+        # normaliser must give those inputs a spread (catch/tower.py steady) before they reach it. Its count is the
+        # steps it trained, so the spread given stays.
+        warm = dataclasses.replace(warm, norm_var=np.where(warm.norm_var < tower.STILL, 1.0, warm.norm_var))
     dirs = dict(zip(population, loop.agent_dirs(out, list(population))))
 
     restored = None
@@ -350,6 +363,43 @@ def rerecord(context: RunContext, run: str, tower: str, name: str) -> int:
 
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def booster_round(
+    context: RunContext,
+    tower: str,
+    warm_run: str,
+    warm_exam: str,
+    prefix: str = "joint1",
+    seeds: list[int] | None = None,
+    gpu_model: str = "l40s",
+    minutes: float = 180.0,
+    rollout: int = 128,
+    num_envs: int = 2048,
+    lam: float = 0.99,
+) -> dict[str, float]:
+    """One round of the two pilots taking turns: the booster's pilot goes on from WARM_RUN/WARM_EXAM beside the
+    learned tower TOWER (RUN/EXAM), frozen, one pilot per seed (SEEDS) each on its own GPU of GPU_MODEL for MINUTES,
+    with the settings it learnt with ("rare"). Each lands as PREFIXsSEED; benchmark them with benchmark_runs
+    --with-tower TOWER."""
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
+    agent, hidden = SCRATCH["rare"]
+
+    async def one(seed: int) -> Trained:
+        handle = await context.runs.with_options(key=f"{prefix}/s{seed}", seed=seed, resources=gpu).submit_async(
+            train, name=f"{prefix}s{seed}", minutes=minutes, hidden=hidden, agents={"rare": agent}, rollout=rollout,
+            num_envs=num_envs, lam=lam, warm_run=warm_run, warm_exam=warm_exam, with_tower=tower,
+        )
+        return await handle.result_async()
+
+    chosen = seeds or [188, 1186]
+    done = await asyncio.gather(*(one(s) for s in chosen), return_exceptions=True)
+    results = {f"{prefix}s{s}": r.catch_rates["rare"] for s, r in zip(chosen, done) if not isinstance(r, BaseException)}
+    errors = [r for r in done if isinstance(r, BaseException)]
+    if errors and not results:
+        raise errors[0]
+    return results
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
 async def tower_fade(
     context: RunContext,
     booster: str,
@@ -391,6 +441,7 @@ def benchmark(
     mark: bool = True,
     tower_of: str = "",
     script_share: float = 0.0,
+    with_tower: str = "",
 ) -> Benchmarked:
     """The final check of a finished training run, as a run of its own: its best checkpoints by their training exams
     (or EXAMS) fly the fixed benchmark (catch/benchmark.py; SCALE < 1 shrinks it). Every number is recorded as test
@@ -411,7 +462,7 @@ def benchmark(
     index = json.loads((run_dir / "index.json").read_text())
     chosen = exams or bench.candidates(index, top)
     numbers = {e["name"]: i for i, e in enumerate(index["exams"])}
-    tester = bench.Benchmark(scale, task=_task(tower_of, script_share))
+    tester = bench.Benchmark(scale, task=_task(tower_of, script_share, with_tower), steady=bool(with_tower))
     groups = tester.suite.groups
     suite: dict[str, Any] = {
         "run": run,
@@ -455,6 +506,7 @@ async def benchmark_runs(
     scale: float = 1.0,
     tower_of: str = "",
     script_share: float = 0.0,
+    with_tower: str = "",
 ) -> dict[str, float]:
     """One benchmark run per training run, side by side; returns each run's winner's score (each child run holds the
     winner and every checkpoint's score). TOWER_OF: the runs are towers' pilots, flown with that booster pilot."""
@@ -462,7 +514,7 @@ async def benchmark_runs(
 
     async def one(i: int, run: str) -> Benchmarked:
         handle = await context.runs.with_options(key=f"benchmark/{run}", seed=int(context.seed) + i, resources=gpu).submit_async(
-            benchmark, run=run, top=top, scale=scale, tower_of=tower_of, script_share=script_share
+            benchmark, run=run, top=top, scale=scale, tower_of=tower_of, script_share=script_share, with_tower=with_tower
         )
         return await handle.result_async()
 
