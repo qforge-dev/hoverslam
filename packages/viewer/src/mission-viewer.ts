@@ -907,6 +907,9 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
         }
         g.model.group.visible = !gf.ended || spec?.name === this.success.outcome;
       }
+    } else {
+      // Ghosts replay recorded attempts; a live test has none, so they would stand frozen wherever they were left.
+      for (const g of this.ghosts) g.model.group.visible = false;
     }
 
     if (this.playing) this.landing.emitEffects(dt * this.speed, exhaust.smoke);
