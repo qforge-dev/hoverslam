@@ -26,8 +26,8 @@ def test_the_tower_s_pilot_sees_and_commands_the_tower():
     assert obs.shape == (env.TOWER_OBS_SIZE,) and np.isfinite(float(reward)) and info.shape == (len(env.TASK.info_names),)
 
 
-def test_a_tower_pilot_that_does_what_the_scripted_tower_does_flies_exactly_as_the_booster_s_task():
-    """The same world, the same booster pilot: whichever of the two learns, the flight is the same."""
+def test_a_tower_pilot_that_corrects_nothing_flies_exactly_as_the_booster_s_task():
+    """The same world, the same booster pilot: a tower's pilot adding nothing to the scripted tower flies as that does."""
     params, norm = booster_pilot()
     task = tower.make_task(params, norm)
     booster_step, tower_step = jax.jit(env.step), jax.jit(task.step)
@@ -36,9 +36,19 @@ def test_a_tower_pilot_that_does_what_the_scripted_tower_does_flies_exactly_as_t
     for k in range(40):
         key = jax.random.PRNGKey(100 + k)
         a, *_ = booster_step(a, ppo.policy_mean(params, ppo.normalize(norm, tower.booster_observation(a))), key)
-        b, *_ = tower_step(b, env.scripted_tower(env.tower_observation(b)), key)
+        b, *_ = tower_step(b, jnp.zeros(env.TOWER_ACTION_SIZE), key)
     for x, y in zip(jax.tree.leaves(a), jax.tree.leaves(b)):
         assert np.array_equal(np.asarray(x), np.asarray(y))
+
+
+def test_a_large_correction_overrides_the_scripted_tower():
+    """Arms told to open at full strength stay open, whatever the scripted tower says."""
+    task = tower.make_task(*booster_pilot())
+    step = jax.jit(task.step)
+    e, _ = env.place(jnp.asarray(vector()), pos=[0.0, 0.0, 3000.0], vel=(0.0, 0.0, -10.0), quat=[1.0, 0.0, 0.0, 0.0], arm_open=(0.5, 0.5))
+    for k in range(20):
+        e, *_ = step(e, jnp.array([0.0, -2.0, -2.0]), jax.random.PRNGKey(k))
+    assert float(e.world.arm_open.min()) > 0.5
 
 
 def test_a_tiny_benchmark_flies_and_scores_a_tower_pilot():

@@ -5,6 +5,11 @@ one pilot learns at a time, with the shared trainer, against the other held fixe
 The tower's task is the catch task seen from the tower: it sees what the tower's computer sees (TOWER_OBSERVATION),
 commands the tower, and is paid the same as the booster, endings and all, so both want the same catch. Its world, its
 curriculum and its exam are the booster's; only who learns changes.
+
+Its command is a correction to the scripted tower's (env.scripted_tower), not a command of its own: a new pilot, its
+output near zero, flies the scripted tower and catches as often as that does, then learns where to do better. Started
+from nothing, moving the carriage and arms at random, it struck the arms in two attempts of three and caught nothing
+(tower1smoke, 2026-10-22). It can still override the rule wholly: the sum is clipped to the tower's -1..1.
 """
 
 import dataclasses
@@ -30,12 +35,15 @@ def make_task(booster: ppo.Params, booster_norm: ppo.Normalizer) -> Task:
     def booster_action(env: E.Env) -> jax.Array:
         return ppo.policy_mean(booster, ppo.normalize(booster_norm, booster_observation(env)))
 
+    def command(env: E.Env, correction: jax.Array) -> jax.Array:
+        return jnp.clip(E.scripted_tower(E.tower_observation(env)) + correction, -1.0, 1.0)
+
     def reset(key: jax.Array, params: jax.Array) -> tuple[E.Env, jax.Array]:
         env, _ = E.reset(key, params)
         return env, E.tower_observation(env)
 
     def step(env: E.Env, action: jax.Array, key: jax.Array) -> tuple[E.Env, jax.Array, jax.Array, jax.Array]:
-        new_env, _, reward, info = E.step_with_tower(env, booster_action(env), action, key)
+        new_env, _, reward, info = E.step_with_tower(env, booster_action(env), command(env, action), key)
         return new_env, E.tower_observation(new_env), reward, info
 
     return dataclasses.replace(E.TASK, obs_size=E.TOWER_OBS_SIZE, action_size=E.TOWER_ACTION_SIZE, reset=reset, step=step)
