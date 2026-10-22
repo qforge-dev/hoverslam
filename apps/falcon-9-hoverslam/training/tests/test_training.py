@@ -92,7 +92,7 @@ def test_training_stays_inside_the_landing_envelope_which_lies_inside_the_world(
     draws = jax.vmap(lambda k: env.sample_params(k, jnp.asarray(train), jnp.float32(1.0)))(jax.random.split(jax.random.PRNGKey(3), 2000))
     assert float(draws[:, INDEX["wind_speed"]].max()) <= 12.0 + 1e-4
     assert float(draws[:, INDEX["wave_height"]].max()) <= 3.5 + 1e-4
-    assert float(draws[:, INDEX["start_offset"]].max()) <= 300.0 + 1e-3
+    assert float(draws[:, INDEX["start_offset"]].max()) <= 450.0 + 1e-3
 
 
 def test_drawn_starts_leave_room_to_brake_and_reach_the_ship():
@@ -104,8 +104,8 @@ def test_drawn_starts_leave_room_to_brake_and_reach_the_ship():
     assert (speed * env.BRAKE_REACTION + speed**2 / (2 * env.BRAKE_ACCEL) <= room + 1e-2).all()
     assert (offset <= env.AIM_SLOPE * alt + 1e-3).all()
     # Low starts are slowed and kept close; high ones keep the whole range.
-    assert speed[alt < 1300].max() < 170 and offset[alt < 1300].max() <= 195
-    assert speed[alt > 2600].max() > 230 and offset[alt > 2600].max() > 290
+    assert speed[alt < 1300].max() < 170 and offset[alt < 1300].max() <= 390
+    assert speed[alt > 2600].max() > 230 and offset[alt > 2600].max() > 430
 
 
 def test_presets_count_as_trained_only_inside_the_training_ranges():

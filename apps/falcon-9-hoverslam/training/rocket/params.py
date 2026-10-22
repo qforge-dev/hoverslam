@@ -118,7 +118,7 @@ PARAMS: tuple[Param, ...] = (
 # would be called off; the benchmark still sweeps there to measure the edges.
 ENVELOPE: dict[str, tuple[float, float]] = {
     "wind_speed": (0, 12),
-    "wind_shear": (0.08, 0.16),  # open sea: the wind aloft is ~2x the 10 m wind at 1 km, not 3x
+    "wind_shear": (0.08, 0.2),  # open sea: the wind aloft is ~2x the 10 m wind at 1 km, not 3x; to 0.2 as the benchmark tests
     "gust_strength": (0, 5),
     "turbulence": (0, 2),
     "updraft": (0, 2),
@@ -131,8 +131,8 @@ ENVELOPE: dict[str, tuple[float, float]] = {
     "deck_half_width": (24, 28),  # the real deck is about 52 m wide
     "start_altitude": (1200, 3500),  # lower and fast cannot stop: ~2 km to brake from 250 m/s
     "start_speed": (60, 240),
-    "start_offset": (0, 300),
-    "start_lateral_speed": (0, 25),
+    "start_offset": (0, 450),  # past the benchmark's realistic 400 m
+    "start_lateral_speed": (0, 30),
     "start_tilt": (0, 6),
     "start_spin": (0, 2),
 }

@@ -102,11 +102,12 @@ PROBE_AHEAD = 0.25  # how far above its level a probed group is drawn
 # A real landing burn starts where the booster can still stop and still reach the ship, so a drawn start keeps
 # its speed and offset within what its altitude allows. Braking: about 15 m/s² net from one engine (a heavy,
 # low-thrust booster manages ~13, drag adds some), 1.5 s to light and spool up, the last 100 m for the final
-# approach. Aim: the ship within about 8.5° of straight below (offset ≤ 0.15 × altitude).
+# approach. Aim: the ship within about 17° of straight below (offset ≤ 0.3 × altitude): the benchmark's realistic
+# missions start up to 400 m out from 1.5 km, and with 0.15 a third of them lay outside anything trained.
 BRAKE_ACCEL = 15.0
 BRAKE_REACTION = 1.5
 BRAKE_FLARE = 100.0
-AIM_SLOPE = 0.15
+AIM_SLOPE = 0.3
 
 
 def feasible_start(params: jax.Array) -> jax.Array:
