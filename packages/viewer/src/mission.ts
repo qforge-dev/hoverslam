@@ -143,6 +143,10 @@ export interface Mission<F extends CoreFrame, S, P extends ParamValues> {
   readonly supercutLeavesOut?: ReadonlySet<number>;
   /** Outcomes the supercut shows only a few failures of, so they don't crowd the site; the others fill the rest. */
   readonly supercutFew?: SupercutFew;
+  /** How close (m) a failure may come to where the best model lands; closer ones are left out. No limit when left out. */
+  readonly supercutClearance?: number;
+  /** Who learns, under the video's headline; "one AI pilot learning" when left out. */
+  readonly supercutPilots?: string;
   /** The landing site's two cameras (keys 3 and 4); standard ones when left out. */
   readonly siteCameras?: SiteCameras;
   createVehicle(parent: THREE.Object3D, options?: VehicleOptions): VehicleModel<F>;

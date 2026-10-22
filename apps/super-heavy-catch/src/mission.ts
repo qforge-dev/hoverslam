@@ -57,14 +57,14 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
     { name: "struck", banner: "STRUCK THE TOWER", tone: "bad", effect: "explode", tally: "exploded" },
     { name: "mount", banner: "HIT THE LAUNCH MOUNT", tone: "bad", effect: "explode-low", tally: "exploded" },
     { name: "ground", banner: "CRASHED ON THE GROUND", tone: "bad", effect: "explode-low", tally: "exploded" },
-    { name: "set_down", banner: "SET DOWN AT THE ABORT SITE", tone: "warn", effect: "none", tally: "set_down" },
+    // Right only when the catch is called off, which the totals can't tell apart: the supercut counts it as failed.
+    { name: "set_down", banner: "SET DOWN AT THE ABORT SITE", tone: "warn", effect: "none", tally: "exploded" },
     { name: "lost", banner: "LOSS OF CONTROL", tone: "bad", effect: "explode", tally: "lost" },
     { name: "timeout", banner: "OUT OF TIME", tone: "bad", effect: "none", tally: "" },
   ],
   success: { outcome: "caught", stat: "catch_rate", attemptsDo: "are caught", itDoes: "is caught", scenarioDoes: "caught", title: "Caught", nouns: "catches" },
   tallies: [
-    { key: "exploded", label: "Exploded", tone: "bad", color: "#e58f7c" },
-    { key: "set_down", label: "Set down", tone: "warn", color: "#c9b98a" },
+    { key: "exploded", label: "Failed", tone: "bad", color: "#e58f7c" },
     { key: "lost", label: "Lost control", tone: "warn", color: "#e9d29a" },
     { key: "caught", label: "Caught", tone: "good", color: "#b5d7b4" },
   ],
@@ -117,6 +117,9 @@ export const catchMission: Mission<CatchFrame, CatchState, CatchParams> = {
   // held there, and only three that strike the tower or the mount, so the pad isn't crowded.
   supercutLeavesOut: new Set([Outcome.SLID, Outcome.CRUSHED]),
   supercutFew: { outcomes: new Set([Outcome.STRUCK, Outcome.MOUNT]), most: 3 },
+  // Nor any that comes within 40 m of where the best model is caught: the arms are its alone.
+  supercutClearance: 40,
+  supercutPilots: "two AI pilots learning: booster and Mechazilla",
   // From the catch point on top of the mount (three's frame, y up, x east, z south): at the mount's foot 120 m out
   // on the side away from the tower, 4 m above the ground, and a long lens 600 m east, looking back at the tower.
   siteCameras: {

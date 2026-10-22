@@ -148,7 +148,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     this.cameras = new CameraDirector(stage.camera, stage.canvas, keyboard, subject, help, mission.siteCameras);
     this.learning = new LearningPanel({ ...mission.learning, kinds: mission.milestones.kinds, success: this.success }, (i) => void this.seek(i));
     this.timeline = new Timeline(mission.milestones.kinds, (i) => void this.seek(i), this.success);
-    this.supercutView = new SupercutPresenter(mission.tallies, mission.brand);
+    this.supercutView = new SupercutPresenter(mission.tallies, mission.brand, mission.supercutPilots);
     this.live = new LiveFlight(mission.simulator, params.values());
     stage.onResize(() => this.learning.draw());
     this.wire();
@@ -489,7 +489,7 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
     select.innerHTML = this.pickable(run).map(([i, title]) => `<option value="${i}" ${has(i) ? "" : "disabled"}>${title}${has(i) ? "" : " · no landing yet"}</option>`).join("");
     select.value = String(s);
 
-    const plan = planSupercut(run, flights, s, SUPERCUT_LIMIT, { earlierLandings: this.mission.supercutLandings, leaveOut: this.mission.supercutLeavesOut, few: this.mission.supercutFew });
+    const plan = planSupercut(run, flights, s, SUPERCUT_LIMIT, { earlierLandings: this.mission.supercutLandings, leaveOut: this.mission.supercutLeavesOut, few: this.mission.supercutFew, clearance: this.mission.supercutClearance });
     await run.loadScenario(s);
     this.scenario = s;
     this.attempt = plan.hero.attempt;

@@ -50,23 +50,46 @@ export function heroFor(run: Run, flights: readonly Flight[], s: number, best: n
   return null;
 }
 
+/** Whether an attempt keeps at least `distance` from where the hero comes to rest, sampled every half second. */
+function clearOf(run: Run, flights: readonly Flight[], s: number, hero: Pick, distance: number): (f: Flight, r: number) => boolean {
+  const hf = flights[hero.exam];
+  const rest = hf ? run.frame(hf, s, hero.attempt, run.endOf(hf, s, hero.attempt) / run.hz) : null;
+  if (!rest) return () => true;
+  const { x, y, z } = rest;
+  const frame = {};
+  return (f, r) => {
+    const end = run.endOf(f, s, r) / run.hz;
+    for (let t = 0; t <= end; t += 0.5) {
+      const p = run.frame(f, s, r, t, frame);
+      if (p && Math.hypot(p.x - x, p.y - y, p.z - z) < distance) return false;
+    }
+    return true;
+  };
+}
+
 export function planSupercut(
   run: Run,
   flights: readonly Flight[],
   scenario: number,
   limit: number,
-  { earlierLandings = true, leaveOut, few }: { earlierLandings?: boolean; leaveOut?: ReadonlySet<number>; few?: SupercutFew } = {},
+  {
+    earlierLandings = true,
+    leaveOut,
+    few,
+    clearance,
+  }: { earlierLandings?: boolean; leaveOut?: ReadonlySet<number>; few?: SupercutFew; clearance?: number } = {},
 ): SupercutPlan {
   const best = run.bestExam;
   const hero = heroFor(run, flights, scenario, best) ?? { exam: run.exams.length - 1, attempt: 0, none: true };
   const failures: Pick[] = [];
   const landings: Pick[] = [];
+  const clear = clearance === undefined || "none" in hero ? () => true : clearOf(run, flights, scenario, hero, clearance);
   for (let e = 0; e < hero.exam; e++) {
     const f = flights[e];
     if (!f) continue;
     for (let r = 0; r < f.R; r++) {
       if (landed(run, f, scenario, r)) landings.push({ exam: e, attempt: r });
-      else if (!leaveOut?.has(run.outcomeOf(f, scenario, r))) failures.push({ exam: e, attempt: r });
+      else if (!leaveOut?.has(run.outcomeOf(f, scenario, r)) && clear(f, r)) failures.push({ exam: e, attempt: r });
     }
   }
   const first = landings[0] ?? null;
@@ -115,6 +138,7 @@ export class SupercutPresenter {
   constructor(
     private readonly specs: readonly TallySpec[],
     private readonly brand: string,
+    private readonly pilots = "one AI pilot learning",
   ) {}
 
   /** A new plan: the headline numbers. practice: flights up to the hero. */
@@ -185,7 +209,7 @@ export class SupercutPresenter {
     ctx.fillStyle = "#b5d7b4";
     ctx.font = `400 ${24 * s}px Geist, sans-serif`;
     ctx.fillText(
-      landedAt !== null ? `After ~${formatCount(practice)} practice flights · ${formatDuration(seconds)} of training` : `${count} of ~${formatCount(practice)} practice flights · one AI pilot learning`,
+      landedAt !== null ? `After ~${formatCount(practice)} practice flights · ${formatDuration(seconds)} of training` : `${count} of ~${formatCount(practice)} practice flights · ${this.pilots}`,
       m,
       m + 100 * s,
     );
