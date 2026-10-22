@@ -4,7 +4,7 @@
     lab run --detach app.py::scratch --prefix catch1 --minutes 480           # SCRATCH pilots, one L40S each, side by side
     lab run --detach app.py::benchmark --run NAME                            # the final check, as a run of its own
     lab run --detach app.py::benchmark_runs --runs '["A", "B"]'              # one benchmark run per training run
-    lab run --detach app.py::train --name tower1 --tower-of RUN/EXAM          # the tower's pilot, that booster frozen
+    lab run --detach app.py::tower --booster RUN/EXAM --prefix tower1         # the tower's pilot, that booster frozen
 
 Each pilot's exam flights land in the `catch-flights` volume as NAME (or NAME-AGENT for a population); fetch them
 for the viewer with `bun run fetch NAME` (in apps/super-heavy-catch).
@@ -268,6 +268,30 @@ async def scratch(
     if errors and not results:
         raise errors[0]
     return results
+
+
+@app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()
+async def tower(
+    context: RunContext,
+    booster: str,
+    prefix: str = "tower1",
+    gpu_model: str = "l40s",
+    minutes: float = 180.0,
+    rollout: int = 128,
+    num_envs: int = 2048,
+    lam: float = 0.99,
+) -> dict[str, float]:
+    """Train the tower's pilot against the booster pilot BOOSTER (RUN/EXAM in the flights volume), frozen, on one GPU
+    of GPU_MODEL for MINUTES, with the settings the booster's own best pilot learnt with ("rare", 6.4 s per update).
+    Its flight log lands as PREFIX-tower; benchmark it with benchmark_runs --tower-of BOOSTER."""
+    gpu = Resources(cpu_millicores=3500, memory_mb=12000, gpu_count=1, gpu_memory_mb=20000, gpu_model=gpu_model)
+    agent, hidden = SCRATCH["rare"]
+    handle = await context.runs.with_options(key=f"{prefix}/tower", seed=int(context.seed), resources=gpu).submit_async(
+        train, name=f"{prefix}-tower", minutes=minutes, hidden=hidden, agents={"tower": agent},
+        rollout=rollout, num_envs=num_envs, lam=lam, tower_of=booster,
+    )
+    result = await handle.result_async()
+    return {f"{prefix}-tower": result.catch_rates["tower"]}
 
 
 @app.function(gpu="any", gpu_memory=16000, memory=16384, timeout=4 * 3600, queue_timeout=21600, volumes={"/flights": flights})
