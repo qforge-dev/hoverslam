@@ -61,3 +61,17 @@ def make_task(booster: ppo.Params, booster_norm: ppo.Normalizer, script_share: f
         return new_env, E.tower_observation(new_env), reward, info
 
     return dataclasses.replace(E.TASK, obs_size=E.TOWER_OBS_SIZE, action_size=E.TOWER_ACTION_SIZE, reset=reset, step=step)
+
+
+def booster_task(tower: ppo.Params, tower_norm: ppo.Normalizer) -> Task:
+    """The booster's task with the tower driven by a learned tower's pilot (its mean command), frozen: how a booster
+    pilot flies beside the tower trained to catch it (app.py::rerecord films a run's exams this way). A booster pilot
+    flying it should see its never-moving inputs at their own scale (steady), as the tower's training gave them."""
+
+    def tower_command(env: E.Env) -> jax.Array:
+        return jnp.clip(ppo.policy_mean(tower, ppo.normalize(tower_norm, E.tower_observation(env))), -1.0, 1.0)
+
+    def step(env: E.Env, action: jax.Array, key: jax.Array) -> tuple[E.Env, jax.Array, jax.Array, jax.Array]:
+        return E.step_with_tower(env, action, tower_command(env), key)
+
+    return dataclasses.replace(E.TASK, step=step)

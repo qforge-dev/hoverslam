@@ -197,7 +197,7 @@ class CatchExam:
 
     def recorder(self, root: Path, run: str, config: dict) -> Recorder:
         # Who learnt: a tower's pilot's policy drives the tower, not the booster, so the viewer must not fly it as one.
-        return Recorder(root, run, config, recorder_meta() | {"pilot": "booster" if self.task is E.TASK else "tower"})
+        return Recorder(root, run, config, recorder_meta() | {"pilot": "booster" if self.task.action_size == E.ACTION_SIZE else "tower"})
 
 
 def recorder_meta() -> dict:

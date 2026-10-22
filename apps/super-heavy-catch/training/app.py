@@ -6,6 +6,7 @@
     lab run --detach app.py::benchmark_runs --runs '["A", "B"]'              # one benchmark run per training run
     lab run --detach app.py::tower --booster RUN/EXAM --prefix tower1         # the tower's pilot, that booster frozen
     lab run --detach app.py::tower_fade --booster RUN/EXAM --prefix tower4     # the same, the scripted tower faded out
+    lab run --detach app.py::rerecord --run RUN --tower RUN/EXAM --name NAME   # a run's exams filmed again with that tower
 
 Each pilot's exam flights land in the `catch-flights` volume as NAME (or NAME-AGENT for a population); fetch them
 for the viewer with `bun run fetch NAME` (in apps/super-heavy-catch).
@@ -299,6 +300,53 @@ async def tower(
     )
     result = await handle.result_async()
     return {f"{prefix}-tower": result.catch_rates["tower"]}
+
+
+@app.function(gpu="l40s", memory=16384, timeout=4 * 3600, queue_timeout=21600, volumes={"/flights": flights})
+def rerecord(context: RunContext, run: str, tower: str, name: str) -> int:
+    """Film a booster run's exams again with a learned tower driving the tower (TOWER, RUN/EXAM of a tower's pilot)
+    instead of the scripted one: every checkpoint flies the same exam, the same seeds, and the recordings land in a new
+    flight log NAME, beside the run's own policy files and everything else its index keeps (best model, training's
+    totals), so the viewer's Supercut and Watch training show the learned tower at work. Returns the exams filmed."""
+    import json
+    import logging
+
+    import jax
+    from rud_rl import bench
+
+    from catch import env as E
+    from catch import tower as T
+    from catch.exam import CatchExam
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    log = logging.getLogger("rud")
+    log.info("JAX devices: %s", jax.devices())
+    flights.reload()
+    src = Path("/flights") / run
+    index = json.loads((src / "index.json").read_text())
+    exam = CatchExam(T.booster_task(*bench.load_policy(Path("/flights") / f"{tower}.policy.bin", E.TOWER_OBS_SIZE)))
+    fly = exam.make()
+    dst = Path("/flights") / name
+    recorder = exam.recorder(dst, name, {**index.get("config", {}), "rerecorded": {"run": run, "tower": tower}})
+    if recorder.index["exams"]:
+        raise ValueError(f"{name} already holds exams; choose a new name")
+    for i, entry in enumerate(index["exams"]):
+        params, norm = bench.load_policy(src / f"{entry['name']}.policy.bin", E.OBS_SIZE)
+        frames, stats, worlds = exam.report(fly(params, T.steady(norm)))
+        recorder.write(
+            iteration=entry["iteration"], steps=entry["steps"], seconds=entry["seconds"], difficulty=entry["difficulty"],
+            difficulties=entry.get("difficulties"), frames=frames, stats=stats, params=params, norm=norm, worlds=worlds,
+        )
+        if "totals" in entry:
+            recorder.index["exams"][-1]["totals"] = entry["totals"]
+        context.progress(i + 1, total=len(index["exams"]))
+        log.info("%s: catch %.3f", entry["name"], exam.headline(stats, worlds)["catch_rate"])
+    for key in ("best_exam", "benchmark"):
+        if key in index:
+            recorder.index[key] = index[key]
+    recorder.flush()
+    flights.commit()
+    return len(index["exams"])
 
 
 @app.function(cpu=0.25, memory=512, timeout=86400).with_workflow_replay()

@@ -77,3 +77,20 @@ def test_a_tiny_benchmark_flies_and_scores_a_tower_pilot():
     result = tester(params, ppo.normalizer_init(env.TOWER_OBS_SIZE))
     assert 0 <= result["score"] <= 1
     assert math.isclose(result["score"], (result["realistic"]["catch_rate"] + result["ladder_rate"]) / 2)
+
+
+def test_a_booster_flies_beside_a_learned_tower_as_it_flew_in_that_tower_s_training():
+    """The same world, the same two pilots: whichever of them the task is for, the flight is the same."""
+    booster, booster_norm = booster_pilot()
+    tower_params = ppo.init_params(jax.random.PRNGKey(2), 32, env.TOWER_OBS_SIZE, env.TOWER_ACTION_SIZE)
+    tower_norm = ppo.normalizer_init(env.TOWER_OBS_SIZE)
+    towers, boosters = jax.jit(tower.make_task(booster, booster_norm).step), jax.jit(tower.booster_task(tower_params, tower_norm).step)
+    steady = tower.steady(booster_norm)
+    a, _ = env.reset(jax.random.PRNGKey(7), jnp.asarray(vector()))
+    b = a
+    for k in range(30):
+        key = jax.random.PRNGKey(200 + k)
+        a, *_ = towers(a, ppo.policy_mean(tower_params, ppo.normalize(tower_norm, env.tower_observation(a))), key)
+        b, *_ = boosters(b, ppo.policy_mean(booster, ppo.normalize(steady, tower.booster_observation(b))), key)
+    for x, y in zip(jax.tree.leaves(a), jax.tree.leaves(b)):
+        assert np.allclose(np.asarray(x), np.asarray(y))
