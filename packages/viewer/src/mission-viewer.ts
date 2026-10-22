@@ -519,7 +519,6 @@ export class MissionViewer<F extends CoreFrame, S, Name extends string> {
       run,
       plan,
       practiceFlights(run, plan.hero.exam, dt),
-      plan.first ? practiceFlights(run, plan.first.exam, dt) : 0,
       this.trainingTallies(run.exams[plan.hero.exam]?.totals),
     );
     this.setSpeed(1);

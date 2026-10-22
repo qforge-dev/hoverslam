@@ -117,17 +117,15 @@ export class SupercutPresenter {
     private readonly brand: string,
   ) {}
 
-  /** A new plan: the headline numbers. practice: flights up to the hero; firstPractice: up to the first landing. */
-  show(run: Run, plan: SupercutPlan, practice: number, firstPractice: number, real: Readonly<Record<string, number>> | null = null): void {
+  /** A new plan: the headline numbers. practice: flights up to the hero. */
+  show(run: Run, plan: SupercutPlan, practice: number, real: Readonly<Record<string, number>> | null = null): void {
     const e = run.exam(plan.hero.exam);
     this.real = real;
     this.story = { count: plan.others.length + 1, practice, seconds: e.seconds, hero: plan.hero.exam, landedAt: null };
     this.count.textContent = `${this.story.count} attempts`;
     this.sub.innerHTML = plan.hero.none
       ? `No landing yet in ${run.scenario(plan.scenario).title.toLowerCase()}`
-      : `Filmed out of <b>~${formatCount(practice)} practice flights</b> up to the best model<br>` +
-        (plan.first ? `First landing after ~${formatCount(firstPractice)} flights (${formatDuration(run.exam(plan.first.exam).seconds)}) · ` : "") +
-        `best model after ${formatDuration(e.seconds)} of training`;
+      : `Filmed out of <b>~${formatCount(practice)} practice flights</b> up to the best model`;
   }
 
   reset(): void {
